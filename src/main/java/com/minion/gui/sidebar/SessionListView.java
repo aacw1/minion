@@ -32,10 +32,14 @@ public class SessionListView extends ListView<SessionHandle> {
     private final SessionManager manager;
     /** 删除联动回调（MainWindow 用于移除页签）；创建/删除无 Listener 通知，UI 层自行刷新 */
     private final Consumer<SessionHandle> onDeleted;
+    /** 选中联动回调（MainWindow 用于把运行指示器立即绑定到被点击会话，不等视图异步加载完成） */
+    private final Consumer<SessionHandle> onSelected;
 
-    public SessionListView(final SessionManager manager, final Consumer<SessionHandle> onDeleted) {
+    public SessionListView(final SessionManager manager, final Consumer<SessionHandle> onDeleted,
+                           final Consumer<SessionHandle> onSelected) {
         this.manager = manager;
         this.onDeleted = onDeleted;
+        this.onSelected = onSelected;
         setCellFactory(v -> new SessionCell());
         // 相对时间周期刷新（60 秒）：5m/3h/2d 不停留初始值；Timeline 运行于 FX 线程，随应用退出自然停止
         javafx.animation.Timeline clock = new javafx.animation.Timeline(
@@ -45,10 +49,31 @@ public class SessionListView extends ListView<SessionHandle> {
         setOnMouseClicked(e -> {
             // 悬停按钮（✎/✕）的点击会冒泡到此 handler：跳过切换，避免误激活会话（按钮事件已由按钮自身处理）
             if (isHoverButton(e.getTarget())) return;
-            SessionHandle h = getSelectionModel().getSelectedItem();
-            if (h != null && e.getClickCount() == 1) manager.activateSession(h);
+            if (e.getClickCount() != 1) return;
+            // 取「实际被点的单元格」而非 selectionModel：选中态可能被排队的 refresh() 重置，
+            // 以点击目标为准才能保证点 B 就切到 B（指示器归属也同步用同一个句柄）
+            SessionHandle h = clickedItem(e.getTarget());
+            if (h == null) h = getSelectionModel().getSelectedItem();
+            if (h == null) return;
+            // 先切指示器归属（同步）：否则 activateSession 的视图加载/重放排队期间，
+            // 仍会显示上一个会话的「正在加载中」；事件按会话过滤后，旧会话事件也无法再点亮指示器
+            if (onSelected != null) onSelected.accept(h);
+            manager.activateSession(h);
         });
         Platform.runLater(() -> refresh()); // 初始恢复列表（restoreSessions 无 Listener 通知）
+    }
+
+    /** 事件目标（或其父链）所属会话项：命中 ListCell 时返回其 item；空白区/非单元格返回 null */
+    private SessionHandle clickedItem(Object target) {
+        Node n = target instanceof Node ? (Node) target : null;
+        while (n != null) {
+            if (n instanceof ListCell) {
+                Object item = ((ListCell<?>) n).getItem();
+                return item instanceof SessionHandle ? (SessionHandle) item : null;
+            }
+            n = n.getParent();
+        }
+        return null;
     }
 
     /** 事件目标（或其父链）是否为悬停操作按钮（btn-cell）：按钮内部命中 LabeledText 等子节点，故沿父链逐层判断 */

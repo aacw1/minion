@@ -1,6 +1,7 @@
 package com.minion.gui.session;
 
 import com.minion.core.agent.AgentLoop;
+import com.minion.core.agent.RetryProgress;
 import com.minion.core.agent.Session;
 import com.minion.core.llm.LlmClient;
 
@@ -58,6 +59,10 @@ public class SessionHandle {
     public volatile boolean askPending;
     /** AskUserQuestion 问题文本（回答模式占位提示用） */
     public volatile String askQuestion;
+    /** 上下文压缩中（会话级：切换会话后指示器按此恢复，不在非激活会话上渲染） */
+    public volatile boolean compressing;
+    /** 瞬时错误重试进度（会话级：attempt=0 表示非重试态；切换会话后按此恢复） */
+    public volatile RetryProgress retryProgress = RetryProgress.none();
 
     public SessionHandle(String id, String workspaceName, Session session,
                          AgentLoop loop, SessionController controller, String title,

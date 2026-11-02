@@ -33,7 +33,7 @@ com.minion
 | 类 | 职责 |
 |---|---|
 | MinionApp | JavaFX 启动（Application），静态注入 Config/WorkspaceManager/ModelManager/SessionManager |
-| MainWindow | 主窗口：无边框自绘标题栏（TitleBar）+ 固定 292px 侧栏（会话列表弹性 + 工作空间按内容高度收口，右侧页签栏+消息区+输入区（外包 StackPane 承载 ConfirmSheet））；关闭确认 confirmClose 由关闭按钮与系统关闭共用；右侧顶部页签栏（tabs-bar，空页签整行隐藏）selectedItem 监听激活会话（启动/切空间用 suppressingTabSelect 补齐页签防误激活，关页签自动激活邻接会话）；消息区贴底自动滚动经 AutoScrollPolicy；会话视图缓存为 `ViewCache`（LRU 上限 4，淘汰/删除/切空间回调 `bind(false)` 解绑事件流，防 20 个会话 = 4000 个 TextArea 常驻）；页签状态点/Tooltip 每页签复用同一节点（running 变化只 start/stopPulse，关闭时 stopPulse——旧实现每次 updateTab 新建 Circle 且不停旧 Timeline，每回合约泄漏一个无限动画）；消息区视口缓存按实际管线分流（sw 开 CacheHint.SPEED、es2 关，见 RenderPipeline） |
+| MainWindow | 主窗口：无边框自绘标题栏（TitleBar）+ 固定 292px 侧栏（会话列表弹性 + 工作空间按内容高度收口，右侧页签栏+消息区+输入区（外包 StackPane 承载 ConfirmSheet））；关闭确认 confirmClose 由关闭按钮与系统关闭共用；右侧顶部页签栏（tabs-bar，空页签整行隐藏）selectedItem 监听激活会话（启动/切空间用 suppressingTabSelect 补齐页签防误激活，关页签自动激活邻接会话）；消息区贴底自动滚动经 AutoScrollPolicy；会话视图缓存为 `ViewCache`（LRU 上限 4，淘汰/删除/切空间回调 `bind(false)` 解绑事件流，防 20 个会话 = 4000 个 TextArea 常驻）；页签状态点/Tooltip 每页签复用同一节点（running 变化只 start/stopPulse，关闭时 stopPulse——旧实现每次 updateTab 新建 Circle 且不停旧 Timeline，每回合约泄漏一个无限动画）；消息区视口缓存按实际管线分流（sw 开 CacheHint.SPEED、es2 关，见 RenderPipeline）；运行指示器归属 `indicatorSession`（点击会话行/页签立即切换、事件按句柄过滤；压缩/重试快照存于 SessionHandle，切换会话不串台） |
 | TitleBar | 自绘标题栏：珊瑚品牌标 + 应用名 + 静态模型 pill（绿点 + 模型名）+ 设置/最小化/最大化/关闭图标按钮（拖动移动/双击最大化；模型切换仍走设置窗） |
 | ResizeHelper | 无边框窗口边缘/四角拖拽缩放（8 个透明区域） |
 | RenderPipeline | 运行时管线探测（反射 `GraphicsPipeline.getPipeline()`，回退 `prism.order` 首项）：`isSoftware()` 决定消息区视口缓存开关（sw 开、es2 关）及渲染侧降级策略 |
@@ -51,7 +51,7 @@ com.minion
 | icon/IconFactory | SVG 图标工厂：24 个 Material Symbols Outlined 24×24 path 常量 + 工厂方法（每图标带 .icon-* 样式类）+ size() 等比缩放；全部界面图标集中于此，颜色/尺寸由 theme.css 控制，不依赖系统字体（Win7 缺字形环境不再显示方块）；RunningIndicator 齿轮亦经此迁移（IconFactory.gear + .running-indicator-gear） |
 | confirm/GuiConfirmUi | 确认交互实现：工具线程 ask → Platform.runLater 投递 ConfirmSheet → take() 无限阻塞等待点击（不阻塞 FX 线程；无 GUI 环境防御性 REJECT） |
 | session/SessionManager | 会话外壳与装配中枢（见 §3）；构造默认同步恢复（单测/基准），GUI 路径传 deferRestore=true 只建空间上下文，窗口显示后 `restoreAllSessionsAsync()` 后台恢复并通知 `Listener.onSessionsRestored()`（上下文 sessions 用 CopyOnWriteArrayList、技能缓存用 ConcurrentHashMap 保证并发安全） |
-| session/SessionHandle | 会话句柄（状态/id/title/running + 专属线程池 + loop/controller） |
+| session/SessionHandle | 会话句柄（状态/id/title/running/askPending/stopRequested + 指示器会话级快照 compressing/retryProgress + 专属线程池 + loop/controller） |
 | session/SessionController | 会话侧事件源，输出到该会话 EventList；onAskUserDone 把 AskUserQuestion 回答投递为 USER_SUPPLEMENT 事件（【输入】段，与提问成对显示）；子代理事件带编号路由（思考→THINKING、正文→CONTENT、工具→TOOL_CALL/TOOL_RESULT、提示→WARNING、起止→SUB_AGENT_START/DONE，均置 `Ev.subAgentId`）；replayHistory(List\<Message\>) 把历史消息转 Ev 灌入事件流（USER→USER_MESSAGE、ASSISTANT 非空 content→CONTENT、AskUserQuestion 的 TOOL 消息先重演回答再成功标记（内容以 `AskUserQuestionTool.INVALID_PREFIX` 开头的失败输出不重演为回答，避免伪装成用户发言）、跳过 SYSTEM/空消息），restoreSessions 恢复后调用 |
 | session/EventList | 事件缓冲：工作线程写、FX 线程读（`bind(true)` 全量重放）；`Ev.subAgentId`（0=主代理）区分事件主人，供渲染层加【子代理N】前缀与按 id 隔离流式缓冲；容量上限 `MAX_EVENTS=5000`（超限从头部丢弃最旧事件并把数量记入 `base`，视图游标是**绝对序号**、rebind 时钳制到 `base`：丢弃后不重放已丢历史、也不丢新事件；锁内快照因此封顶 5000 个引用） |
 | session/AutoScrollPolicy | 消息区自动滚动贴底策略（纯逻辑，无 JavaFX 依赖，归一化语义）：sync(vvalue,eps) 滚动位置变化重算贴底（动态容差 eps=screens×视口高/可滚动行程，screens 由 MainWindow.FOLLOW_SCREENS=2.0 给定，随内容变长收窄；eps>=1 恒贴底），forceFollow() 用户发消息强制贴底；MainWindow 监听 vvalue + 内容节点 layoutBounds 高度变化驱动置底（vmax 恒 1.0 不可用，无 onVmaxChanged） |

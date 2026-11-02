@@ -1,5 +1,6 @@
 package com.minion.gui.session;
 
+import com.minion.core.agent.RetryProgress;
 import com.minion.core.agent.Session;
 import com.minion.core.agent.TitleGenerator;
 import com.minion.core.config.Config;
@@ -125,6 +126,28 @@ public class SessionManagerTest {
         m.activateSession(h2);
         assertEquals(2, activated.size());
         assertEquals(h2, m.currentSession());
+    }
+
+    /** 压缩/重试状态存于会话句柄（会话级）：非激活期间切回可按句柄恢复，绝不串到另一会话 */
+    @Test
+    public void compressingAndRetryState_areSessionScoped() throws Exception {
+        SessionManager m = newManager();
+        SessionHandle a = m.createSession(null);
+        SessionHandle b = m.createSession(null);
+
+        a.controller.onCompressingChanged(true);
+        a.controller.onRetryProgress(RetryProgress.of(2, 500, "{\"e\":1}"));
+
+        assertTrue(a.compressing);
+        assertEquals(2, a.retryProgress.attempt);
+        assertEquals("{\"e\":1}", a.retryProgress.body);
+        assertFalse(b.compressing);                         // B 不被 A 的压缩态污染
+        assertEquals(0, b.retryProgress.attempt);           // B 不被 A 的重试态污染
+
+        a.controller.onCompressingChanged(false);
+        a.controller.onRetryProgress(RetryProgress.none());
+        assertFalse(a.compressing);
+        assertEquals(0, a.retryProgress.attempt);
     }
 
     /** 会话文件位于 jarDir/session/<工作空间名>/ 下 */

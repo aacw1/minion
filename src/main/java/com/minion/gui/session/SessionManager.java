@@ -236,9 +236,12 @@ public class SessionManager {
     private void notifyTitleChanged(SessionHandle h) {
         for (Listener l : listeners) l.onSessionTitleChanged(h);
     }
-    /** running 回调：会话空闲时顺带回收换模型遗留的旧客户端（防 okhttp 资源滞留） */
+    /** running 回调：会话空闲时顺带回收换模型遗留的旧客户端（防 okhttp 资源滞留）。
+     *  回合边界同时清会话级指示器子状态，防上一回合的压缩/重试态被带到下一回合。 */
     private void notifyRunningChanged(SessionHandle h, boolean running) {
         if (!running) h.closeRetired();
+        h.compressing = false;
+        h.retryProgress = RetryProgress.none();
         for (Listener l : listeners) l.onSessionRunningChanged(h, running);
     }
     private void notifyActivated(SessionHandle h) {
@@ -254,9 +257,11 @@ public class SessionManager {
         for (Listener l : listeners) l.onSessionAskChanged(h, asking, asking ? h.askQuestion : null);
     }
     private void notifyCompressingChanged(SessionHandle h, boolean compressing) {
+        h.compressing = compressing; // 会话级快照：非激活期间切换回来仍能恢复「上下文压缩中...」
         for (Listener l : listeners) l.onCompressingChanged(h, compressing);
     }
     private void notifyRetryProgress(SessionHandle h, RetryProgress p) {
+        h.retryProgress = p == null ? RetryProgress.none() : p; // 会话级快照：切回时恢复重试文案
         for (Listener l : listeners) l.onRetryProgress(h, p);
     }
     private void notifyContextStats(SessionHandle h, int used, int max) {

@@ -295,7 +295,10 @@ public class RunningIndicator extends HBox {
     }
 
     private void startRotateText() {
-        if (compressing || rotateText != null && rotateText.getStatus() == Animation.Status.RUNNING) return;
+        // 隐藏态（等待用户/弹窗遮挡/切到别的会话）不得启动轮换：可见性变化由 visible 监听统一停/启动，
+        // 否则 setStopping/setCompressing/setRetryProgress 的复位分支会在隐藏节点上重新起 Timeline 泄漏
+        if (!isVisible() || compressing || retryBase != null
+                || rotateText != null && rotateText.getStatus() == Animation.Status.RUNNING) return;
         rotateText = new Timeline(new KeyFrame(Duration.millis(ROTATE_INTERVAL_MS),
                 e -> {
                     // 轮换 tick 走统一重绘口径（renderText），但重试文案/复制反馈优先、不抢占：

@@ -76,6 +76,9 @@ public class MainWindow {
     private InputView inputView;
     /** 运行状态指示器（正文区左下角悬浮齿轮+动态文案；仅当前激活会话运行时显示） */
     private RunningIndicator runningIndicator;
+    /** 指示器当前归属的会话（FX 线程）：用户点选会话后立即切换，不等 ChatView 异步绑定完成。
+     *  running/压缩/重试/停止/等待等状态都从该句柄读取，避免 A 的运行态显示在 B 的视图上。 */
+    private SessionHandle indicatorSession;
     private TitleBar titleBar; // 自绘标题栏（openSettings 刷新顶部模型名用）
     private HBox tabsBar; // 右侧顶部页签栏（无会话时整行隐藏）
     /** 已打开会话 id 集合：页签存在性的唯一权威（页签 ⇔ openedIds 含 id）；切工作空间保留 */
@@ -127,6 +130,8 @@ public class MainWindow {
             if (!tabs.getTabs().contains(nv)) return;
             SessionHandle h = manager.findSession((String) id); // 跨所有工作空间查找
             if (h == null) return; // 已删会话的残留页签（理论上 onSessionDeleted 已清理）：忽略
+            // 先切指示器归属：页签点击的视图切换是异步的，不能等 ChatView 绑定完才隐藏上一会话的加载态
+            bindIndicator(h);
             if (!manager.workspaces().currentName().equals(h.workspaceName)) {
                 manager.switchWorkspace(h.workspaceName); // 页签与工作空间无关：自动切回所属空间
             }
@@ -147,8 +152,10 @@ public class MainWindow {
                     openedIds.remove(h.id); // 删除会话：打开标记一并清除
                     viewCache.remove(h.id); // 删除会话：缓存视图一并释放
                     if (chatView != null && chatView.handle() == h) clearChatPane();
+                    if (indicatorSession == h) resetIndicator(); // 指示器归属被删会话：立即复位，防残留
                     sessionList.refresh();
-                });
+                },
+                this::bindIndicator); // 点击会话行：先切指示器归属，再异步加载视图
         VBox.setVgrow(sessionList, Priority.ALWAYS);
         Label sessionTitle = new Label("会话");
         sessionTitle.getStyleClass().add("section-title");
@@ -224,7 +231,7 @@ public class MainWindow {
         // 与其它状态变化一样收敛到 syncIndicator：可见性口径由 SessionHandle/ConfirmSheet 单一真相推导，
         // 不再成对 suspend/resume（resume 与 setWaitingUser 共用可见性，两套入口会互相覆盖）
         ConfirmSheet.setVisibilityListener(showing -> Platform.runLater(() -> {
-            if (chatView != null) syncIndicator(chatView.handle());
+            syncIndicator(indicatorSession); // 遮挡态按指示器归属会话刷新（无归属时直接忽略）
         }));
 
         // 需求：侧栏固定 292px（不随窗口百分比拉伸），右侧占满剩余宽度
@@ -258,26 +265,22 @@ public class MainWindow {
                 Platform.runLater(() -> {
                     updateTab(h);
                     if (inputView != null) inputView.onRunningChanged(h, running);
-                    // 仅当前激活会话反映到指示器（chatView 字段 FX 线程读写）
-                    if (chatView != null && chatView.handle() == h) {
-                        syncIndicator(h);
-                        runningIndicator.setCompressing(false); // 运行结束复位压缩态
-                    }
+                    // 仅指示器当前归属的会话反映到指示器；其它会话（含后台运行中的 A）只更新页签/输入区。
+                    // syncIndicator 会按该句柄的 running/压缩/重试/停止/等待状态整体刷新（含运行结束复位）
+                    if (indicatorOwns(indicatorSession, h)) syncIndicator(h);
                 });
             }
             @Override public void onCompressingChanged(SessionHandle h, boolean compressing) {
                 if (inputView != null) inputView.setCompressing(h, compressing);
                 Platform.runLater(() -> {
-                    if (chatView != null && chatView.handle() == h) { // 仅当前激活会话
-                        runningIndicator.setCompressing(compressing);
-                    }
+                    // 仅指示器归属的会话；状态已存于 SessionHandle，切回该会话时由 syncIndicator 恢复
+                    if (indicatorOwns(indicatorSession, h)) runningIndicator.setCompressing(compressing);
                 });
             }
             @Override public void onRetryProgress(SessionHandle h, RetryProgress p) {
                 Platform.runLater(() -> {
-                    if (chatView != null && chatView.handle() == h) { // 仅当前激活会话
-                        runningIndicator.setRetryProgress(p);
-                    }
+                    // 仅指示器归属的会话；进度已存于 SessionHandle，切回该会话时由 syncIndicator 恢复
+                    if (indicatorOwns(indicatorSession, h)) runningIndicator.setRetryProgress(p);
                 });
             }
             @Override public void onContextStatsChanged(SessionHandle h, int used, int max) {
@@ -293,7 +296,13 @@ public class MainWindow {
                 Platform.runLater(() -> syncIndicator(h));
             }
             @Override public void onSessionActivated(SessionHandle h) {
+                // 立即切指示器归属（本回调通常来自 FX 点击事件）：视图加载/历史重放可能排队几十毫秒，
+                // 期间不能让上一会话的「正在加载中」继续显示在刚选中的空闲会话上
+                bindIndicatorOnFx(h);
                 Platform.runLater(() -> {
+                    // 跨工作空间切换会先经 onWorkspaceChanged→clearChatPane 清空指示器归属，
+                    // 本激活任务排队在后；若当前选中仍是 h，重新绑定，避免 B 运行态被清掉后不再恢复
+                    if (manager.currentSession() == h) bindIndicator(h);
                     if (!openedIds.contains(h.id)) {
                         openedIds.add(h.id); // 打开过的会话才有页签（懒加载）；无标题会话以「(新会话)」占位建页签，标题生成后 updateTab 刷新
                         addTab(h);
@@ -309,9 +318,8 @@ public class MainWindow {
                         chatScroll.setVvalue(chatView.savedVvalue());
                         if (inputView != null) inputView.bindSession(h);
                         sessionList.refresh(); // 激活即刷新该会话相对时间（不停留切换前旧值）
-                        // 切会话：按新会话运行态刷新指示器（必须在 chatView 赋值之后，否则 handle 过滤直接 return）
+                        // 切会话：按新会话的完整状态刷新指示器（归属已在点击时切到 h；若期间又切走则 guard 忽略）
                         syncIndicator(h);
-                        runningIndicator.setCompressing(false); // 切会话复位压缩态（压缩事件按会话隔离）
                         return;
                     }
                     chatView = ChatView.forSession(h);
@@ -354,9 +362,8 @@ public class MainWindow {
                     settle.play();
                     if (inputView != null) inputView.bindSession(h);
                     sessionList.refresh(); // 激活即刷新该会话相对时间（不停留切换前旧值）
-                    // 切会话：按新会话运行态刷新指示器（必须在 chatView 赋值之后，否则 handle 过滤直接 return）
+                    // 切会话：按新会话的完整状态刷新指示器（归属已在点击时切到 h；若期间又切走则 guard 忽略）
                     syncIndicator(h);
-                    runningIndicator.setCompressing(false); // 切会话复位压缩态（压缩事件按会话隔离）
                 });
             }
             @Override public void onWorkspaceChanged() {
@@ -373,6 +380,7 @@ public class MainWindow {
                     openedIds.remove(h.id);
                     viewCache.remove(h.id); // 死页签清理（幂等：与 SessionListView.onDeleted 回调共存）
                     if (chatView != null && chatView.handle() == h) clearChatPane();
+                    if (indicatorSession == h) resetIndicator(); // 指示器归属被删会话：复位（clearChatPane 已复位时幂等）
                 });
             }
             @Override public void onSessionsRestored() {
@@ -462,10 +470,7 @@ public class MainWindow {
         chatView = null;
         chatScroll.setContent(placeholder); // 无活动会话：空白占位
         if (inputView != null) inputView.bindSession(null); // current=null → 下次发送自动建会话
-        // 无活动会话：chatView 已置 null，syncIndicator 会直接 return，故此处保留显式复位
-        runningIndicator.setRunning(false); // 无活动会话：指示器隐藏并停动画
-        runningIndicator.setWaitingUser(false);
-        runningIndicator.setCompressing(false);
+        resetIndicator(); // 无活动会话：指示器清空归属并复位隐藏
     }
 
     /** 指示器可见条件（纯静态可单测）：运行中且不在等待用户操作（提问挂起/确认卡片） */
@@ -473,15 +478,52 @@ public class MainWindow {
         return running && !askPending && !confirmShowing;
     }
 
-    /** 指示器单一刷新入口：running/ask/确认卡片/停止态任何变化都走这里，避免多分支漂移。
-     *  须在 chatView 绑定完成后调用（按 chatView.handle() 过滤非当前会话） */
+    /** 指示器归属判定（纯静态可单测）：只有当前绑定会话的事件才能改变指示器。
+     *  后台运行中的其它会话（如 A）不参与，防「A 运行中，切到空闲 B 仍显示正在加载」 */
+    static boolean indicatorOwns(SessionHandle bound, SessionHandle event) {
+        return bound != null && bound == event;
+    }
+
+    /** 切换指示器归属（FX 线程）：先整体复位上一会话的 running/压缩/重试/停止/等待/遮挡状态
+     *  （RunningIndicator.setRunning(false) 会清全部子状态并停动画），再按目标句柄状态渲染。
+     *  这样两个会话交替运行时也不会串台（旧实现同 running=true 时 setRunning(true) 不重置重试态）。 */
+    private void bindIndicator(SessionHandle h) {
+        if (indicatorSession == h) {
+            syncIndicator(h); // 重复点选同一会话：仍按最新句柄状态刷新
+            return;
+        }
+        runningIndicator.setRunning(false); // 完整复位上一会话，防跨会话残留
+        indicatorSession = h;
+        if (h != null) syncIndicator(h);
+    }
+
+    /** 非 FX 线程的激活回调也安全：投递到 FX；已在 FX 则立即切换（点击后立刻隐藏上一会话加载态）。 */
+    private void bindIndicatorOnFx(final SessionHandle h) {
+        if (Platform.isFxApplicationThread()) bindIndicator(h);
+        else Platform.runLater(() -> bindIndicator(h));
+    }
+
+    /** 复位为「无归属会话」：清空归属并整体隐藏（FX 线程） */
+    private void resetIndicator() {
+        indicatorSession = null;
+        runningIndicator.setRunning(false);
+    }
+
+    /** 指示器单一刷新入口：只接受当前归属会话；running/ask/确认卡片/停止/压缩/重试任何变化都走这里。
+     *  子状态全部从 SessionHandle 读取（会话级），因此切换会话不会把 A 的加载/重试文案带到 B。 */
     private void syncIndicator(SessionHandle h) {
-        if (chatView == null || chatView.handle() != h) return;
+        if (!indicatorOwns(indicatorSession, h)) return;
         boolean allowed = indicatorAllowed(h.running, h.askPending, ConfirmSheet.isShowing());
         runningIndicator.setRunning(h.running);                       // 先刷运行态
         runningIndicator.setPausedByModal(ConfirmSheet.isShowing());  // 遮挡态由单一真相驱动（不依赖成对 suspend/resume）
         runningIndicator.setStopping(h.running && h.stopRequested);
         runningIndicator.setWaitingUser(h.running && !allowed);       // 再刷等待态（可覆盖可见性）
+        if (h.running) {
+            // 子状态也按会话恢复：压缩/重试事件在非激活期间只存句柄，切回时由本入口统一落地
+            runningIndicator.setCompressing(h.compressing);
+            RetryProgress p = h.retryProgress == null ? RetryProgress.none() : h.retryProgress;
+            runningIndicator.setRetryProgress(p);
+        }
     }
 
     /** 自动滚动节流：流式增长触发的 setVvalue(1.0) 合并为每 150ms 至多一次。
