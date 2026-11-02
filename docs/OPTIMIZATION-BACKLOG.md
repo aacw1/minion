@@ -139,6 +139,8 @@
 **验收**：两个会话并发触发高危工具时，第二个不再被第一个阻塞；关窗/删除会话能中断排队中的确认。
 
 ### P0-2 `[DONE]` 只 `continue` 不终止，最长挂 300 秒且回复不入历史
+> **状态（2026-11-02）**：已修复。`[DONE]` 立即正常收尾；单测覆盖「发完 [DONE] 后对端保持连接」。见 [设计](superpowers/specs/2026-11-02-回复数据异常丢弃与继续重试-design.md)。
+
 **位置**：`src/main/java/com/minion/core/llm/DeepSeekClient.java:178,181`
 **现状**：
 ```java
@@ -154,6 +156,8 @@ while ((line = source.readUtf8Line()) != null) {
 **验收**：新增单测——MockWebServer 发完 `[DONE]` 后保持连接不关闭，断言 `streamChat` 在 1 秒内正常返回且 `onFinish` 被调用。
 
 ### P0-3 畸形 SSE 帧抛出未受检异常，整轮失败且不重试
+> **状态（2026-11-02）**：已修复。整帧（解析 + 取值）容错跳过，连续 5 个才升级为可重试的 `MALFORMED_RESPONSE`；已收到正文时降级正常完成，已收到工具调用参数时绝不执行半截调用。见 [设计](superpowers/specs/2026-11-02-回复数据异常丢弃与继续重试-design.md)。
+
 **位置**：`src/main/java/com/minion/core/llm/DeepSeekClient.java:182,223`
 **现状**：`JsonParser.parseString(data).getAsJsonObject()` 在循环内，而循环外只 `catch (IOException e)`。`JsonSyntaxException` / `IllegalStateException` 不是 IOException，直接穿透 `streamChat`；`AgentLoop` 只 catch `LlmException`（:568），最终落到外层 `catch (Exception)`（:753）→ 界面显示「异常: com.google.gson…」，**不重试、不落盘、已流出的内容全部丢弃**。
 **影响**：网关/代理在流中插入半截帧、心跳帧（`data: ping`）、HTML 错误页、截断 JSON —— 这些在真实网关后是常态。一旦发生，整轮对话报废。
@@ -376,6 +380,8 @@ o.flush();          // 三个独立调用，PrintStream 只保证"单方法"同�
 **验收**：`runUserTurn` ≤ 80 行；`LlmTurnRunner`/`ToolBatchExecutor` 各有独立单测；全量测试保持绿。
 
 ### P2-2 主/子循环约 250 行重复，且已语义漂移
+> **状态（2026-11-02）**：已完整修复。外层回合循环由 `TurnEngine` 统一（`MainTurnHost`/`SubTurnHost` 只保留系统提示、消息归属、UI 通道、工具白名单与报告落盘等固有差异）；`ModelTurnRunner` / `ToolBatch` / `ToolCallExecutor` / `CompressionCheckpoint` / `Interruptible` 主/子共用。见 [设计](superpowers/specs/2026-11-02-回复数据异常丢弃与继续重试-design.md)。
+
 **位置**：`AgentLoop.java:526-633,774-817,855-884` vs `SubAgentLoop.java:114-212,328-341,356-392`；`ContextCompressor.java:90-103`
 **现状**：同构代码至少 5 组——流式 handler、瞬时错误长重试、零增量闸门、可中断等待（**三份**：`AgentLoop.sleepWithInterruptCheck` / `SubAgentLoop.sleepWithInterruptCheck` / `ContextCompressor.sleepWithInterruptCheck`）、工具执行（parse→confirm→execute→gate→UI）。
 **已发生的漂移**：子代理缺 `finish=="error"` 判定、缺 usage 记账、缺轮数上限、缺图片降级/空回复重试/卡住提醒。
@@ -385,6 +391,8 @@ o.flush();          // 三个独立调用，PrintStream 只保证"单方法"同�
 **验收**：重复代码行数下降 ≥200；主/子两路共用同一 `RetryPolicy` 单测。
 
 ### P2-3 子代理无轮数上限/无止损/用量不记账
+> **状态（2026-11-02）**：已修复。子代理继承父代理 `roundLimit`、共用 30 次连续失败止损、usage 记入父会话 tracker。见 [设计](superpowers/specs/2026-11-02-回复数据异常丢弃与继续重试-design.md)。
+
 **位置**：`SubAgentLoop.java:86`（`while (true)`）、`:114-138`、`:235-242`
 **现状**：主循环有 `roundLimit=1000`（:485）与 `STUCK_THRESHOLD=30`（:738），子代理**两者都没有**；`usage[0]` 只在 `onFinish` 存下来用于判空，**从不 `record`** 到 `session.usage`。
 **影响**：模型反复调用同一失败工具时子代理永不退出（只能手动停止或等压缩失败）；`/tokens` 与统计行长期低报——子代理往往是 token 消耗的大头，成本判断失真。

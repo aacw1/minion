@@ -1,0 +1,270 @@
+package com.minion.core.agent;
+
+import com.google.gson.JsonObject;
+import com.minion.core.llm.LlmClient;
+import com.minion.core.llm.LlmException;
+import com.minion.core.llm.Message;
+import com.minion.core.llm.StreamHandler;
+import com.minion.core.llm.ToolCall;
+import com.minion.core.llm.Usage;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+
+/**
+ * 单次模型回合：流式 + 瞬时错误长重试 + 零增量闸门 + 回复数据异常自动继续。
+ * 主代理与子代理共用一份实现，从根上消除“重试/空回复策略改一处漏一处”的漂移。
+ *
+ * <p>异常判定：正文为空白（含纯空白）且无工具调用，无论有没有思考，均视为数据异常：
+ * 丢弃该回复（不写历史），界面给系统提示，并在请求副本末尾临时追加一条 {@code user("继续")}
+ * 后重试，最多连续 {@link #MAX_ABNORMAL_REPLIES} 次。计数只存在于本次调用内：
+ * 收到有效回复即结束；限流/超时等瞬时错误走长重试，不计数也不重置。</p>
+ */
+final class ModelTurnRunner {
+
+    /** 连续数据异常的最大继续重试次数（不含首次请求） */
+    static final int MAX_ABNORMAL_REPLIES = 2;
+
+    private ModelTurnRunner() { }
+
+    /** 一次模型回合的结果：成功、被停止、失败或异常重试耗尽。 */
+    static final class Outcome {
+        String content = "";
+        String thinking = "";
+        List<ToolCall> toolCalls = Collections.emptyList();
+        String finish;
+        /** 每次尝试的 usage（含被丢弃的异常回复），由调用方统一记账 */
+        final List<Usage> usages = new ArrayList<Usage>();
+        LlmException error;
+        /** 长重试总结/非瞬时失败的展示文案（已通过 ui 输出；子代理用它拼返回文本） */
+        String errorDisplay;
+        boolean interrupted;
+        /** 失败文案已在内部通过 ui 输出（长重试总结/非瞬时失败），调用方不得重复报错 */
+        boolean errorShown;
+        /** 连续数据异常已用满 2 次，最终错误已通过 ui.onError 输出 */
+        boolean abnormalExhausted;
+    }
+
+    /** 单次请求的累加器（异常继续时整体换新，避免上一轮的正文/思考串入） */
+    private static final class Acc {
+        final StringBuilder content = new StringBuilder();
+        final StringBuilder thinking = new StringBuilder();
+        List<ToolCall> toolCalls;
+        String finish;
+        LlmException callbackError;
+        boolean inRetry;
+
+        StreamHandler handler(AgentUi ui, List<Usage> usages) {
+            return new StreamHandler() {
+                @Override public void onThinking(String delta) {
+                    resetRetryIndicator(ui);
+                    thinking.append(delta);
+                    ui.onThinking(delta);
+                }
+                @Override public void onContent(String delta) {
+                    resetRetryIndicator(ui);
+                    content.append(delta);
+                    ui.onContent(delta);
+                }
+                @Override public void onFinish(String finishReason, Usage usage, List<ToolCall> tcs) {
+                    resetRetryIndicator(ui);
+                    finish = finishReason;
+                    if (usage != null) usages.add(usage);
+                    toolCalls = tcs;
+                }
+                @Override public void onError(LlmException e) {
+                    finish = "error";
+                    callbackError = e;
+                }
+            };
+        }
+
+        /** 重试成功后的首个流式回调：立即复位指示器（与旧主循环语义一致） */
+        void resetRetryIndicator(AgentUi ui) {
+            if (inRetry) {
+                inRetry = false;
+                ui.onRetryProgress(RetryProgress.none());
+            }
+        }
+
+        boolean noOutput() {
+            return content.length() == 0 && thinking.length() == 0;
+        }
+    }
+
+    static Outcome run(LlmClient llm, List<Message> baseRequest, List<JsonObject> tools,
+                       RetryPolicy policy, AgentUi ui, BooleanSupplier stopped) {
+        Outcome out = new Outcome();
+        List<Message> current = baseRequest;
+        int abnormal = 0;
+        while (true) {
+            if (stopped.getAsBoolean()) {
+                out.interrupted = true;
+                return out;
+            }
+            if (!attempt(llm, current, tools, policy, ui, stopped, out)) return out;
+            boolean blank = out.content.trim().isEmpty() && out.toolCalls.isEmpty();
+            if (!blank) return out;
+            if (abnormal >= MAX_ABNORMAL_REPLIES) {
+                ui.onError("模型回复数据异常：连续 " + MAX_ABNORMAL_REPLIES
+                        + " 次自动重试仍无正文输出，本轮已停止（可重试、切换模型或关闭思考模式）");
+                out.abnormalExhausted = true;
+                return out;
+            }
+            abnormal++;
+            ui.onWarning("模型回复数据异常（" + blankReason(out) + "），已丢弃该回复并自动继续重试（"
+                    + abnormal + "/" + MAX_ABNORMAL_REPLIES + "）");
+            // 每次重建请求副本，只追加一条「继续」，不累加；session 历史/落盘/气泡都不出现
+            current = new ArrayList<Message>(baseRequest);
+            current.add(Message.user("继续"));
+        }
+    }
+
+    private static String blankReason(Outcome out) {
+        String reason = out.thinking.trim().isEmpty() ? "无正文、无思考" : "仅有思考、正文为空";
+        return out.finish == null ? reason : reason + "，finish=" + out.finish;
+    }
+
+    /** 执行一次请求（含瞬时错误长重试/快速重试）；返回 false 时 out 已设置 interrupted 或 error。 */
+    private static boolean attempt(LlmClient llm, List<Message> request, List<JsonObject> tools,
+                                   RetryPolicy policy, AgentUi ui, BooleanSupplier stopped, Outcome out) {
+        out.content = "";
+        out.thinking = "";
+        out.toolCalls = Collections.emptyList();
+        out.finish = null;
+        out.error = null;
+        out.errorDisplay = null;
+        out.errorShown = false;
+
+        Acc acc = new Acc();
+        StreamHandler handler = acc.handler(ui, out.usages);
+        int quickRetries = 0;
+        while (true) {
+            try {
+                llm.streamChat(request, tools, handler);
+                break;
+            } catch (LlmException e) {
+                if (stopped.getAsBoolean()) {
+                    copy(acc, out);
+                    out.interrupted = true;
+                    return false;
+                }
+                if (RetryPolicy.isTransient(e) && acc.noOutput()) {
+                    if (!longRetry(llm, request, tools, policy, ui, stopped, out, acc, e)) return false;
+                    break;
+                }
+                if (e.retryable && quickRetries < 1 && acc.noOutput()) {
+                    // 兜底：可重试但未归类错误（现主流错误均已被长重试覆盖，此分支实际不可达）
+                    quickRetries++;
+                    ui.onWarning("请求失败（" + e.getMessage() + "），自动重试 1 次");
+                    try {
+                        // 退避与旧实现一致：429 限流 2s，其余（网络/超时）0.5s
+                        if (!Interruptible.sleep(
+                                e.type == LlmException.Type.RATE_LIMIT ? 2000 : 500, stopped)) {
+                            copy(acc, out);
+                            out.interrupted = true;
+                            return false;
+                        }
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        copy(acc, out);
+                        out.interrupted = true;
+                        return false;
+                    }
+                    continue;
+                }
+                copy(acc, out);
+                out.error = e;
+                return false;
+            }
+        }
+
+        if ("error".equals(acc.finish)) {
+            copy(acc, out);
+            out.error = acc.callbackError != null ? acc.callbackError
+                    : new LlmException(LlmException.Type.OTHER, "请求失败", false);
+            return false;
+        }
+        copy(acc, out);
+        return true;
+    }
+
+    /**
+     * 瞬时错误长重试：按最近一次错误类别等待（429/超时/网络 5s、500 类/空响应/数据异常 30s），
+     * 墙钟总时长 12 分钟；零增量闸门由调用方保证（已吐字不进入）。
+     * 返回 true 表示重试成功，false 时 out 已设置 interrupted / error（含已输出文案的 errorShown）。
+     */
+    private static boolean longRetry(LlmClient llm, List<Message> request, List<JsonObject> tools,
+                                     RetryPolicy policy, AgentUi ui, BooleanSupplier stopped,
+                                     Outcome out, Acc acc, LlmException first) {
+        int attempts = 0;
+        long retryStart = System.currentTimeMillis();
+        LlmException last = first;
+        acc.inRetry = true;
+        try {
+            while (true) {
+                attempts++;
+                long delay = policy.delayMs(RetryPolicy.kindOf(last));
+                ui.onRetryProgress(RetryProgress.from(attempts, last, delay));
+                try {
+                    if (!Interruptible.sleep(delay, stopped)) {
+                        copy(acc, out);
+                        out.interrupted = true;
+                        return false;
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    copy(acc, out);
+                    out.interrupted = true;
+                    return false;
+                }
+                long elapsed = System.currentTimeMillis() - retryStart;
+                if (policy.isExhausted(elapsed)) {
+                    String summary = RetryProgress.tag(last) + " 重试了 " + attempts + " 次，持续 "
+                            + (elapsed / 60000) + " 分钟仍失败，已停止重试";
+                    ui.onError(summary);
+                    copy(acc, out);
+                    out.error = last;
+                    out.errorDisplay = summary;
+                    out.errorShown = true;
+                    return false;
+                }
+                try {
+                    llm.streamChat(request, tools, acc.handler(ui, out.usages));
+                    return true;
+                } catch (LlmException re) {
+                    if (stopped.getAsBoolean()) {
+                        copy(acc, out);
+                        out.interrupted = true;
+                        return false;
+                    }
+                    if (!RetryPolicy.isTransient(re) || !acc.noOutput()) {
+                        String text = "请求失败: " + re.getMessage();
+                        ui.onError(text);
+                        copy(acc, out);
+                        out.error = re;
+                        out.errorDisplay = text;
+                        out.errorShown = true;
+                        return false;
+                    }
+                    last = re; // 仍可重试：指示器标签/等待时长随最近一次失败更新
+                }
+            }
+        } finally {
+            // 与旧主循环一致：首个流式增量/onFinish 已复位时不再重复发 none（否则指示器序列多一个 0）
+            if (acc.inRetry) {
+                acc.inRetry = false;
+                ui.onRetryProgress(RetryProgress.none());
+            }
+        }
+    }
+
+    private static void copy(Acc acc, Outcome out) {
+        out.content = acc.content.toString();
+        out.thinking = acc.thinking.toString();
+        out.toolCalls = acc.toolCalls == null ? Collections.<ToolCall>emptyList() : acc.toolCalls;
+        out.finish = acc.finish;
+    }
+}

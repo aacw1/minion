@@ -32,6 +32,10 @@ public class DeepSeekClient implements LlmClient {
     /** 首增量等待上限默认值：60s 内没收到任何有效增量即判定请求卡死 */
     private static final long DEFAULT_FIRST_TOKEN_TIMEOUT_MS = 60_000L;
 
+    /** 连续畸形 SSE 帧阈值：网关/代理插入心跳、半截 JSON、HTML 错误页时跳过；
+     *  连续达到该值才升级为可重试异常（零输出）或降级为正常完成（已有正文/思考） */
+    static final int MAX_CONSECUTIVE_MALFORMED_FRAMES = 5;
+
     /** 首增量（首个非空 delta）超时阈值：超时即抛 TIMEOUT 交调用方长重试。
      *  包级可见供单测改小；与 CONNECT/READ_TIMEOUT 同风格，硬编码不进 config.properties */
     long firstTokenTimeoutMs = DEFAULT_FIRST_TOKEN_TIMEOUT_MS;
@@ -200,49 +204,63 @@ public class DeepSeekClient implements LlmClient {
             }
             BufferedSource source = response.body().source();
             String line;
+            int malformedFrames = 0; // 连续畸形帧计数（有效帧即清零）
             while ((line = source.readUtf8Line()) != null) {
                 if (!line.startsWith("data:")) continue;
                 String data = line.substring(5).trim();
-                if (data.isEmpty() || data.equals("[DONE]")) continue;
-                JsonObject chunk = JsonParser.parseString(data).getAsJsonObject();
-                JsonArray choices = chunk.has("choices") && chunk.get("choices").isJsonArray()
-                        ? chunk.getAsJsonArray("choices") : null;
-                if (choices != null && choices.size() > 0) {
-                    JsonObject choice = choices.get(0).getAsJsonObject();
-                    JsonObject delta = choice.has("delta") && choice.get("delta").isJsonObject()
-                            ? choice.getAsJsonObject("delta") : null;
-                    if (delta != null) {
-                        // 空字符串增量不转发：qwen 流式每 chunk 的 delta 同时携带 content 与
-                        // reasoning_content 字段（另一个为空字符串，非 null）——若空串也回调，
-                        // ChatView 每正文 chunk 追加一段，界面表现为"同一段回复不停重复"
-                        if (delta.has("reasoning_content") && !delta.get("reasoning_content").isJsonNull()) {
-                            String d = delta.get("reasoning_content").getAsString();
-                            if (!d.isEmpty()) {
-                                watchdog.cancel(false); // 首个有效增量到达：计时职责交回 READ_TIMEOUT
-                                thinkingSb.append(d);
-                                handler.onThinking(d);
+                if (data.isEmpty()) continue;            // 空 data 事件（心跳/保活）
+                if ("[DONE]".equals(data)) break;        // 协议终止：立即收尾，不等对端关连接
+                try {
+                    // 整帧（解析 + 取值）一起容错：不仅 JSON 语法错误，choices/delta/content
+                    // 结构畸形的合法 JSON 同样不得穿透成未受检异常
+                    JsonObject chunk = JsonParser.parseString(data).getAsJsonObject();
+                    JsonArray choices = chunk.has("choices") && chunk.get("choices").isJsonArray()
+                            ? chunk.getAsJsonArray("choices") : null;
+                    if (choices != null && choices.size() > 0) {
+                        JsonObject choice = choices.get(0).getAsJsonObject();
+                        JsonObject delta = choice.has("delta") && choice.get("delta").isJsonObject()
+                                ? choice.getAsJsonObject("delta") : null;
+                        if (delta != null) {
+                            // 空字符串增量不转发：qwen 流式每 chunk 的 delta 同时携带 content 与
+                            // reasoning_content 字段（另一个为空字符串，非 null）——若空串也回调，
+                            // ChatView 每正文 chunk 追加一段，界面表现为"同一段回复不停重复"
+                            if (delta.has("reasoning_content") && !delta.get("reasoning_content").isJsonNull()) {
+                                String d = delta.get("reasoning_content").getAsString();
+                                if (!d.isEmpty()) {
+                                    watchdog.cancel(false); // 首个有效增量到达：计时职责交回 READ_TIMEOUT
+                                    thinkingSb.append(d);
+                                    handler.onThinking(d);
+                                }
+                            }
+                            if (delta.has("content") && !delta.get("content").isJsonNull()) {
+                                String d = delta.get("content").getAsString();
+                                if (!d.isEmpty()) {
+                                    watchdog.cancel(false);
+                                    content.append(d);
+                                    handler.onContent(d);
+                                }
+                            }
+                            if (delta.has("tool_calls") && delta.get("tool_calls").isJsonArray()) {
+                                watchdog.cancel(false); // 工具调用增量同样是"模型已产出"的信号
+                                accumulateToolCalls(delta.getAsJsonArray("tool_calls"), acc);
                             }
                         }
-                        if (delta.has("content") && !delta.get("content").isJsonNull()) {
-                            String d = delta.get("content").getAsString();
-                            if (!d.isEmpty()) {
-                                watchdog.cancel(false);
-                                content.append(d);
-                                handler.onContent(d);
-                            }
-                        }
-                        if (delta.has("tool_calls") && delta.get("tool_calls").isJsonArray()) {
-                            watchdog.cancel(false); // 工具调用增量同样是"模型已产出"的信号
-                            accumulateToolCalls(delta.getAsJsonArray("tool_calls"), acc);
+                        if (choice.has("finish_reason") && !choice.get("finish_reason").isJsonNull()) {
+                            finish = choice.get("finish_reason").getAsString();
                         }
                     }
-                    if (choice.has("finish_reason") && !choice.get("finish_reason").isJsonNull()) {
-                        finish = choice.get("finish_reason").getAsString();
+                    if (chunk.has("usage") && chunk.get("usage").isJsonObject()
+                            && !chunk.get("usage").isJsonNull()) {
+                        usage = Usage.fromJson(chunk.getAsJsonObject("usage"));
                     }
-                }
-                if (chunk.has("usage") && chunk.get("usage").isJsonObject()
-                        && !chunk.get("usage").isJsonNull()) {
-                    usage = Usage.fromJson(chunk.getAsJsonObject("usage"));
+                    malformedFrames = 0;
+                } catch (RuntimeException e) {
+                    // 畸形帧（data: ping / 截断 JSON / HTML 错误页 / 结构不符）：跳过，不杀整条流。
+                    // 连续多个才升级：已吐正文/思考且无工具调用 → 降级为正常完成；
+                    // 零输出或工具参数可能被截断 → 抛可重试异常（绝不执行截断的 tool_calls）
+                    malformedFrames++;
+                    if (escalateMalformedFrame(malformedFrames, content, thinkingSb, acc)) break;
+                    continue;
                 }
             }
         } catch (IOException e) {
@@ -279,6 +297,16 @@ public class DeepSeekClient implements LlmClient {
         }
         handler.onUsage(usage);
         handler.onFinish(finish, usage, acc);
+    }
+
+    /** 连续畸形帧升级：返回 true 表示已收到正文/思考且无工具调用，调用方按 [DONE] 语义降级完成；
+     *  否则达到阈值时抛可重试异常（零输出，或工具参数可能被截断——绝不返回半截 tool_calls）。 */
+    private boolean escalateMalformedFrame(int count, StringBuilder content, StringBuilder thinking,
+                                           List<ToolCall> acc) throws LlmException {
+        if (count < MAX_CONSECUTIVE_MALFORMED_FRAMES) return false;
+        if ((content.length() > 0 || thinking.length() > 0) && acc.isEmpty()) return true;
+        throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
+                "响应数据异常（连续 " + count + " 个畸形 SSE 帧）", true);
     }
 
     private void accumulateToolCalls(JsonArray deltas, List<ToolCall> acc) {

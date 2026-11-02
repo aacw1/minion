@@ -1728,39 +1728,105 @@ public class AgentLoopTest {
         assertEquals("处理完成", loop.messages().get(3).content);
     }
 
-    /** 空回复（无正文无思考无工具）→ 自动重发一次，第二次成功 */
+    /** 数据异常（无正文无思考无工具）→ 丢弃 + 自动继续重试（1/2），第二次成功 */
     @Test
-    public void emptyReply_retriesOnceThenSucceeds() {
+    public void emptyReply_autoContinueThenSucceeds() {
         llm.addTurn("");
         llm.addTurn("好的");
         AgentLoop loop = newLoop();
         loop.runUserTurn("你好");
         assertEquals(2, llm.requests.size()); // 首次 + 重试
-        assertTrue(ui.warnings.stream().anyMatch(w -> w.contains("空回复")));
+        assertTrue("应有数据异常系统提示: " + ui.warnings,
+                ui.warnings.stream().anyMatch(w -> w.contains("模型回复数据异常") && w.contains("1/2")));
+        // 「继续」只进请求副本，不入历史、不显示为用户消息
+        List<Message> retryReq = llm.requests.get(1).messages;
+        assertEquals("继续", retryReq.get(retryReq.size() - 1).content);
+        assertEquals(1, ui.userMessages.size());
         assertEquals("好的", loop.messages().get(1).content);
-        assertTrue("空回复不得入历史", loop.messages().size() == 2);
+        assertEquals("空回复不得入历史", 2, loop.messages().size());
+        for (Message m : loop.messages()) assertNotEquals("继续", m.content);
     }
 
-    /** 连续两次空回复 → 明确报错并结束，不静默 */
+    /** 连续 3 次数据异常（首次 + 2 次重试）→ 明确报错并结束，历史只有 user */
     @Test
-    public void emptyReplyTwice_reportsError() {
+    public void emptyReplyThreeTimes_reportsError() {
         llm.addTurn("");
         llm.addTurn("");
+        llm.addTurn("");
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("你好");
+        assertEquals(3, llm.requests.size()); // 首次 + 2 次继续重试
+        assertTrue(ui.errors.stream().anyMatch(e -> e.contains("模型回复数据异常")));
+        assertEquals(1, loop.messages().size()); // 只有 user
+        // 每次重试请求只带一条「继续」（不累加）
+        for (int i = 1; i < llm.requests.size(); i++) {
+            List<Message> req = llm.requests.get(i).messages;
+            int continues = 0;
+            for (Message m : req) if ("继续".equals(m.content)) continues++;
+            assertEquals("第 " + i + " 次重试应只带一条「继续」", 1, continues);
+        }
+    }
+
+    /** 仅思考无正文 → 同样算数据异常：丢弃并继续重试，2 次后明确报错 */
+    @Test
+    public void thinkingOnlyReply_autoContinueThenReportsError() {
+        llm.addTurnWithTools(null, "", "只想了没写");
+        llm.addTurnWithTools(null, "", "还是只想");
+        llm.addTurnWithTools(null, "", "第三次");
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("你好");
+        assertEquals(3, llm.requests.size());
+        assertTrue("提示应说明仅有思考: " + ui.warnings,
+                ui.warnings.stream().anyMatch(w -> w.contains("仅有思考")));
+        assertTrue(ui.errors.stream().anyMatch(e -> e.contains("模型回复数据异常")));
+        assertEquals(1, loop.messages().size());
+    }
+
+    /** 纯空白正文按空处理：不入历史、走数据异常重试 */
+    @Test
+    public void whitespaceReply_treatedAsAbnormal_notStored() {
+        llm.addTurn("  \n\t");
+        llm.addTurn("正常");
         AgentLoop loop = newLoop();
         loop.runUserTurn("你好");
         assertEquals(2, llm.requests.size());
-        assertTrue(ui.errors.stream().anyMatch(e -> e.contains("空回复")));
-        assertEquals(1, loop.messages().size()); // 只有 user
+        assertEquals("正常", loop.messages().get(1).content);
+        assertEquals(2, loop.messages().size());
     }
 
-    /** 仅思考无正文 → 不重试（重试会重复渲染思考），直接报错 */
+    /** 限流等瞬时错误不清零/不消耗「数据异常 2 次」额度：中间夹一次 429 仍可继续 */
     @Test
-    public void thinkingOnlyReply_noRetry_reportsError() {
-        llm.addTurnWithTools(null, "", "只想了没写");
+    public void rateLimitBetweenAbnormalReplies_doesNotConsumeQuota() {
+        llm.addTurn("");                                        // 异常 1/2
+        llm.addTurnThrow(new LlmException(LlmException.Type.RATE_LIMIT, "请求过于频繁(429)", true));
+        llm.addTurn("");                                        // 长重试成功，仍是异常 2/2
+        llm.addTurn("完成");
         AgentLoop loop = newLoop();
+        loop.retryPolicy = new RetryPolicy(10, 10, 60000);       // 测试短退避
         loop.runUserTurn("你好");
-        assertEquals(1, llm.requests.size());
-        assertTrue(ui.errors.stream().anyMatch(e -> e.contains("空回复")));
+        assertEquals(4, llm.requests.size());
+        assertTrue(ui.errors.isEmpty()); // 2 次额度用满前拿到有效回复
+        assertTrue(ui.warnings.stream().anyMatch(w -> w.contains("2/2")));
+        assertEquals("完成", loop.messages().get(1).content);
+    }
+
+    /** 有效工具调用回复会结束本次异常计数：后续新异常重新从 1/2 起算 */
+    @Test
+    public void validToolReply_resetsAbnormalQuota() {
+        ToolCall tc = new ToolCall();
+        tc.id = "c1";
+        tc.name = "example";
+        tc.arguments = "{\"text\":\"x\"}";
+        llm.addTurn("");                                        // 异常 1/2
+        llm.addTurnWithTools(Collections.singletonList(tc), null); // 有效回复（工具调用）
+        llm.addTurn("");                                        // 新异常 1/2
+        llm.addTurn("");                                        // 新异常 2/2
+        llm.addTurn("完成");
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("做");
+        assertEquals(5, llm.requests.size());
+        assertTrue(ui.errors.isEmpty());
+        assertEquals("完成", loop.messages().get(loop.messages().size() - 1).content);
     }
 
     /** 非中断异常退出（如 UI 回调抛 RuntimeException）也不得留下半轮 toolCalls。
@@ -1801,7 +1867,7 @@ public class AgentLoopTest {
                 new java.util.concurrent.FutureTask<ToolResult>(
                         () -> ToolResult.success("x")); // 永不 run
         long start = System.currentTimeMillis();
-        ToolResult r = AgentLoop.awaitToolResult(never, () -> true, 50);
+        ToolResult r = Interruptible.await(never, () -> true, 50);
         assertNull(r);
         assertTrue(System.currentTimeMillis() - start < 1000);
     }
@@ -1813,7 +1879,7 @@ public class AgentLoopTest {
                 new java.util.concurrent.FutureTask<ToolResult>(
                         () -> ToolResult.success("ok"));
         ft.run();
-        assertEquals("ok", AgentLoop.awaitToolResult(ft, () -> false, 50).output);
+        assertEquals("ok", Interruptible.await(ft, () -> false, 50).output);
     }
 
     /** 可中断等待：Future 正常完成但结果为 null 时兜底为错误结果，不得被当成「已停止」 */
@@ -1823,7 +1889,7 @@ public class AgentLoopTest {
                 new java.util.concurrent.FutureTask<ToolResult>(
                         () -> null);
         ft.run();
-        ToolResult r = AgentLoop.awaitToolResult(ft, () -> false, 50);
+        ToolResult r = Interruptible.await(ft, () -> false, 50);
         assertNotNull("null 只应保留给已停止/已取消：", r);
         assertFalse(r.ok);
         assertEquals("工具执行失败", r.output);

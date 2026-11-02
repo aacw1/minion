@@ -8,6 +8,7 @@ import com.minion.core.llm.FakeLlmClient;
 import com.minion.core.llm.LlmException;
 import com.minion.core.llm.Message;
 import com.minion.core.llm.ToolCall;
+import com.minion.core.llm.UsageTracker;
 import com.minion.core.tools.confirm.ConfirmGate;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.Workspace;
@@ -866,7 +867,8 @@ public class SubAgentLoopTest {
                 llm, registry, confirm, ui, reportDir.toString(), 2);
         String result = sub.run();
 
-        assertEquals("子代理失败: 模型返回空报告（任务未完成）", result);
+        // 数据异常（空报告）自动继续 2 次仍空 → 失败返回；空报告不落盘
+        assertEquals("子代理失败: 模型回复数据异常（连续 2 次无正文输出）", result);
         assertTrue("空报告不得发 DONE: " + ui.subDones, ui.subDones.isEmpty());
         try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.list(reportDir)) {
             assertFalse("空报告不得落盘", s.findAny().isPresent());
@@ -1211,6 +1213,132 @@ public class SubAgentLoopTest {
         assertTrue("工具应执行: " + ui.subToolCalls, ui.subToolCalls.contains("1:example"));
     }
 
+    /** 仅有思考 → 与主代理一致：丢弃 + 自动继续，第二次有效回复成功；「继续」不落历史 */
+    @Test
+    public void subAgent_thinkingOnly_autoContinuesThenSucceeds() {
+        Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient llm = new FakeLlmClient();
+        ToolRegistry registry = new ToolRegistry();
+        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
+        RecordingUi ui = new RecordingUi();
+        llm.addTurnWithTools(null, "", "只想不写");
+        llm.addTurn("子任务完成");
+
+        SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
+                llm, registry, confirm, ui, null, 1);
+        String r = sub.run();
+
+        assertEquals("子任务完成", r);
+        assertEquals(2, llm.requests.size());
+        assertTrue("应提示模型回复数据异常: " + ui.subNotices,
+                ui.subNotices.stream().anyMatch(n -> n.contains("模型回复数据异常")));
+        List<Message> retry = llm.requests.get(1).messages;
+        assertEquals("继续", retry.get(retry.size() - 1).content);
+        for (Message m : sub.messages()) {
+            assertNotEquals("「继续」不得写入子代理历史", "继续", m.content);
+            if (m.role == Message.Role.ASSISTANT) {
+                assertNotNull("空 assistant 不得入历史", m.content);
+            }
+        }
+        assertEquals(1, ui.subDones.size());
+    }
+
+    /** 子代理 usage 记入父会话 tracker（P2-3：/tokens 不再低报子代理消耗） */
+    @Test
+    public void subAgent_usageRecordedIntoParentTracker() {
+        Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient llm = new FakeLlmClient();
+        ToolRegistry registry = new ToolRegistry();
+        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
+        RecordingUi ui = new RecordingUi();
+        UsageTracker tracker = new UsageTracker();
+        llm.addTurn("报告");
+
+        SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
+                llm, registry, confirm, ui, null, 1, tracker);
+        assertEquals("报告", sub.run());
+        assertEquals(10, tracker.sessionInput());  // FakeLlmClient: inputTokens=10
+        assertEquals(5, tracker.sessionOutput());  // FakeLlmClient: outputTokens=5
+    }
+
+    /** 子代理轮数上限：达到后明确失败并提示，不再无上限空转 */
+    @Test
+    public void subAgent_roundLimitStopsWithFailure() {
+        Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient llm = new FakeLlmClient();
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new com.minion.core.tools.example.ExampleTool());
+        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
+        RecordingUi ui = new RecordingUi();
+        ToolCall tc = new ToolCall();
+        tc.id = "s1";
+        tc.name = "example";
+        tc.arguments = "{\"text\":\"x\"}";
+        llm.addTurnWithTools(Collections.singletonList(tc), null);
+
+        SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
+                llm, registry, confirm, ui, null, 1);
+        sub.roundLimit = 1;
+        String r = sub.run();
+
+        assertTrue("应明确失败: " + r, r.contains("达到工具轮数上限(1)"));
+        assertEquals(1, ui.subToolCalls.size());
+        assertTrue(ui.subNotices.stream().anyMatch(n -> n.contains("达到工具轮数上限")));
+    }
+
+    /** 连续工具失败达到阈值 → 注入系统提醒并提示（与主代理同口径） */
+    @Test
+    public void subAgent_consecutiveToolFailures_injectStuckHint() {
+        Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient llm = new FakeLlmClient();
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new AgentLoopTest.FailingTool());
+        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
+        RecordingUi ui = new RecordingUi();
+        ToolCall tc = new ToolCall();
+        tc.id = "s1";
+        tc.name = "failing";
+        tc.arguments = "{}";
+        llm.addTurnWithTools(Collections.singletonList(tc), null);
+        llm.addTurnWithTools(Collections.singletonList(tc), null);
+        llm.addTurn("结束");
+
+        SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
+                llm, registry, confirm, ui, null, 1);
+        sub.stuckThreshold = 2;
+        String r = sub.run();
+
+        assertEquals("结束", r);
+        assertTrue("应提示工具连续失败: " + ui.subNotices,
+                ui.subNotices.stream().anyMatch(n -> n.contains("工具连续失败")));
+        boolean hint = false;
+        for (Message m : sub.messages()) {
+            if (m.content != null && m.content.startsWith("[系统提醒] 你已连续 2 次")) hint = true;
+        }
+        assertTrue("应注入系统提醒", hint);
+    }
+
+    /** 上下文 ≥95% 且无可压缩内容 → 子代理同样不发请求（P2-2 硬闸补齐） */
+    @Test
+    public void subAgent_contextHardLimit_blocksRequest() {
+        Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient llm = new FakeLlmClient();
+        ToolRegistry registry = new ToolRegistry();
+        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
+        RecordingUi ui = new RecordingUi();
+        llm.addTurn("不会用到");
+
+        SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
+                llm, registry, confirm, ui, null, 1);
+        sub.contextManager = new ContextManager(10, llm, 0); // 任务/system 已超 95%
+        String r = sub.run();
+
+        assertTrue("应明确失败: " + r, r.contains("上下文已占满窗口"));
+        assertTrue("硬闸后不得发送请求", llm.requests.isEmpty());
+        assertTrue("应提示 ≥95%: " + ui.subNotices,
+                ui.subNotices.stream().anyMatch(n -> n.contains("≥95%")));
+    }
+
     /** 空报告不得按成功返回（否则主代理误判子任务完成） */
     @Test
     public void subAgent_emptyReport_returnsFailure() {
@@ -1225,6 +1353,7 @@ public class SubAgentLoopTest {
         String r = sub.run();
         assertTrue("空报告应报失败: " + r, r.startsWith("子代理失败"));
         assertTrue("不得发 DONE: " + ui.subDones, ui.subDones.isEmpty());
-        assertTrue(ui.subNotices.stream().anyMatch(n -> n.contains("空报告")));
+        assertTrue("空回复应按数据异常处理并提示: " + ui.subNotices,
+                ui.subNotices.stream().anyMatch(n -> n.contains("模型回复数据异常")));
     }
 }

@@ -41,6 +41,7 @@ public class RetryPolicyTest {
         assertTrue(RetryPolicy.isTransient(LlmException.of(503, "x")));
         assertTrue(RetryPolicy.isTransient(LlmException.of(504, "x")));
         assertTrue(RetryPolicy.isTransient(new LlmException(LlmException.Type.EMPTY_RESPONSE, "空响应", true)));
+        assertTrue(RetryPolicy.isTransient(new LlmException(LlmException.Type.MALFORMED_RESPONSE, "数据异常", true)));
         assertFalse(RetryPolicy.isTransient(new LlmException(LlmException.Type.NETWORK, "dns", false)));
         assertFalse(RetryPolicy.isTransient(LlmException.of(400, "bad")));
         assertFalse(RetryPolicy.isTransient(LlmException.of(401, "auth")));
@@ -59,5 +60,7 @@ public class RetryPolicyTest {
         assertEquals(RetryPolicy.Kind.LONG, RetryPolicy.kindOf(LlmException.of(503, "x")));
         assertEquals(RetryPolicy.Kind.LONG,
                 RetryPolicy.kindOf(new LlmException(LlmException.Type.EMPTY_RESPONSE, "空响应", true)));
+        assertEquals(RetryPolicy.Kind.LONG,
+                RetryPolicy.kindOf(new LlmException(LlmException.Type.MALFORMED_RESPONSE, "数据异常", true)));
     }
 }

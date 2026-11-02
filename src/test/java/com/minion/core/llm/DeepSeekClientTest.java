@@ -593,6 +593,168 @@ public class DeepSeekClientTest {
         assertEquals("tool_calls", out.get(0));
     }
 
+    /** P0-2：服务端发完 [DONE] 后保持连接（Content-Length 不补足）时，必须在 [DONE] 立即收尾，
+     *  而不是阻塞到 READ_TIMEOUT（旧实现 300s 后抛 TIMEOUT，已渲染回复不入历史）。 */
+    @Test
+    public void streamChat_doneFrame_endsEvenIfPeerKeepsConnectionOpen() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"完整回复\"}}]}\n\n"
+                + "data: [DONE]\n\n";
+        MockResponse resp = new MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody(sse)
+                .setSocketPolicy(SocketPolicy.KEEP_OPEN);
+        // setBody 会写真实 Content-Length；手工调大模拟“对端不再补数据也不关连接”
+        resp.setHeader("Content-Length", String.valueOf(sse.length() + 8192));
+        server.enqueue(resp);
+
+        final DeepSeekClient client = newClient();
+        final StringBuilder content = new StringBuilder();
+        final LlmException[] thrown = new LlmException[1];
+        final CountDownLatch finished = new CountDownLatch(1);
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                            new StreamHandler() {
+                                @Override public void onContent(String delta) { content.append(delta); }
+                                @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { }
+                            });
+                } catch (LlmException e) {
+                    thrown[0] = e;
+                } finally {
+                    finished.countDown();
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+        try {
+            assertTrue("[DONE] 后应立即收尾，不得阻塞等对端关连接",
+                    finished.await(2, TimeUnit.SECONDS));
+        } finally {
+            client.cancel();
+            client.close();
+            t.join(2000);
+        }
+        assertNull(thrown[0]);
+        assertEquals("完整回复", content.toString());
+    }
+
+    /** P0-2：`[DONE]` 之后即使还有 data 帧也不再追加（协议已终止） */
+    @Test
+    public void streamChat_dataAfterDone_ignored() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"前\"}}]}\n\n"
+                + "data: [DONE]\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"后\"}}]}\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        final StringBuilder content = new StringBuilder();
+        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                new StreamHandler() {
+                    @Override public void onContent(String delta) { content.append(delta); }
+                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { }
+                });
+        assertEquals("前", content.toString());
+    }
+
+    /** P0-3：畸形帧（ping/截断 JSON/HTML）跳过，后续正常帧照常完成 */
+    @Test
+    public void streamChat_malformedFramesSkipped_thenCompletes() throws Exception {
+        String sse = "data: ping\n\n"
+                + "data: {\"choices\":[\n\n"
+                + "data: <html>502 Bad Gateway</html>\n\n"
+                + "data: {\"choices\":[1]}\n\n"   // 合法 JSON 但 choices 元素不是对象：同样不得穿透
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        final StringBuilder content = new StringBuilder();
+        final List<Object> finishes = new ArrayList<Object>();
+        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                new StreamHandler() {
+                    @Override public void onContent(String delta) { content.append(delta); }
+                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { finishes.add(f); }
+                });
+        assertEquals("ok", content.toString());
+        assertEquals(1, finishes.size());
+    }
+
+    /** P0-3：零输出 + 连续 5 个畸形帧 → 可重试的 MALFORMED_RESPONSE（交给长重试） */
+    @Test
+    public void streamChat_consecutiveMalformedFrames_noOutput_throwsMalformed() throws Exception {
+        StringBuilder sse = new StringBuilder();
+        for (int i = 0; i < DeepSeekClient.MAX_CONSECUTIVE_MALFORMED_FRAMES; i++) {
+            sse.append("data: ping\n\n");
+        }
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setChunkedBody(sse.toString(), 1));
+        DeepSeekClient client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { }
+                    });
+            fail("连续畸形帧应抛 MALFORMED_RESPONSE");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
+            assertTrue(e.retryable);
+            assertTrue(e.getMessage(), e.getMessage().contains("畸形 SSE 帧"));
+        } finally {
+            client.close();
+        }
+    }
+
+    /** P0-3：已收到正文后连续畸形帧 → 降级为正常完成，正文保留 */
+    @Test
+    public void streamChat_malformedAfterContent_degradesToComplete() throws Exception {
+        StringBuilder sse = new StringBuilder("data: {\"choices\":[{\"delta\":{\"content\":\"正文\"}}]}\n\n");
+        for (int i = 0; i < DeepSeekClient.MAX_CONSECUTIVE_MALFORMED_FRAMES; i++) {
+            sse.append("data: ping\n\n");
+        }
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setChunkedBody(sse.toString(), 1));
+        final StringBuilder content = new StringBuilder();
+        final List<Object> finishes = new ArrayList<Object>();
+        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                new StreamHandler() {
+                    @Override public void onContent(String delta) { content.append(delta); }
+                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { finishes.add(f); }
+                });
+        assertEquals("正文", content.toString());
+        assertEquals(1, finishes.size());
+    }
+
+    /** P0-3：工具调用参数可能被截断时绝不降级完成（不返回半截 tool_calls），抛可重试异常 */
+    @Test
+    public void streamChat_malformedAfterToolCalls_throwsMalformed() throws Exception {
+        StringBuilder sse = new StringBuilder(
+                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\","
+                        + "\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"a\""
+                        + "}}]}}]}\n\n");
+        for (int i = 0; i < DeepSeekClient.MAX_CONSECUTIVE_MALFORMED_FRAMES; i++) {
+            sse.append("data: ping\n\n");
+        }
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setChunkedBody(sse.toString(), 1));
+        DeepSeekClient client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { }
+                    });
+            fail("工具调用参数可能被截断时必须抛 MALFORMED_RESPONSE");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
+        } finally {
+            client.close();
+        }
+    }
+
     /** 懒初始化：构造/关闭不创建 OkHttpClient（启动恢复历史会话时不触发 JDK SSL/JCE 初始化） */
     @Test
     public void constructor_doesNotCreateHttpClientUntilFirstUse() {

@@ -80,6 +80,16 @@ public class RetryProgressTest {
         assertNull(RetryProgress.none().label);
     }
 
+    /** 连续畸形帧：中文标签 + tag 前缀（LONG 类瞬时错误） */
+    @Test
+    public void from_malformedResponse_mapsToLabel() {
+        LlmException e = new LlmException(LlmException.Type.MALFORMED_RESPONSE,
+                "响应数据异常（连续 5 个畸形 SSE 帧）", true);
+        assertEquals("数据异常", RetryProgress.from(2, e).label);
+        assertEquals("数据异常", RetryProgress.tag(e));
+        assertEquals(0, RetryProgress.from(2, e).httpCode);
+    }
+
     /** 空响应：中文标签 + tag 前缀（LONG 类瞬时错误） */
     @Test
     public void from_emptyResponse_mapsToLabel() {

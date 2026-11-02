@@ -2,7 +2,8 @@ package com.minion.core.llm;
 
 public class LlmException extends Exception {
 
-    public enum Type { AUTH, RATE_LIMIT, BAD_REQUEST, NETWORK, TIMEOUT, OTHER, EMPTY_RESPONSE }
+    /** MALFORMED_RESPONSE：SSE 帧连续畸形（网关插帧/半截 JSON），按可重试的响应数据异常处理 */
+    public enum Type { AUTH, RATE_LIMIT, BAD_REQUEST, NETWORK, TIMEOUT, OTHER, EMPTY_RESPONSE, MALFORMED_RESPONSE }
 
     public final Type type;
     public final boolean retryable;

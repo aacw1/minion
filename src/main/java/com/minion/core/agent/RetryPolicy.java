@@ -37,19 +37,22 @@ public class RetryPolicy {
         return elapsedMs >= maxTotalMs;
     }
 
-    /** 可进长重试的瞬时错误：429 / 超时 / 可恢复网络错误 / 500 类（含 503/504 等其他 5xx）/ 空响应。
-     *  DNS 解析失败（NETWORK 且 retryable=false）与 400/401/403 等永久性错误不放行 */
+    /** 可进长重试的瞬时错误：429 / 超时 / 可恢复网络错误 / 500 类（含 503/504 等其他 5xx）/
+     *  空响应 / 连续畸形 SSE 帧。DNS 解析失败（NETWORK 且 retryable=false）与 400/401/403
+     *  等永久性错误不放行 */
     public static boolean isTransient(LlmException e) {
-        if (e.type == LlmException.Type.EMPTY_RESPONSE) return true;
+        if (e.type == LlmException.Type.EMPTY_RESPONSE
+                || e.type == LlmException.Type.MALFORMED_RESPONSE) return true;
         if (e.type == LlmException.Type.RATE_LIMIT
                 || e.type == LlmException.Type.TIMEOUT) return true;
         if (e.type == LlmException.Type.NETWORK) return e.retryable;
         return e.httpCode >= 500;
     }
 
-    /** 错误类别（仅对 isTransient 为真的错误有意义）：500 类与空响应 LONG，其余瞬时错误 SHORT */
+    /** 错误类别（仅对 isTransient 为真的错误有意义）：500 类/空响应/响应数据异常 LONG，其余瞬时错误 SHORT */
     public static Kind kindOf(LlmException e) {
-        if (e.type == LlmException.Type.EMPTY_RESPONSE) return Kind.LONG;
+        if (e.type == LlmException.Type.EMPTY_RESPONSE
+                || e.type == LlmException.Type.MALFORMED_RESPONSE) return Kind.LONG;
         if (e.type == LlmException.Type.RATE_LIMIT
                 || e.type == LlmException.Type.TIMEOUT
                 || e.type == LlmException.Type.NETWORK) return Kind.SHORT;

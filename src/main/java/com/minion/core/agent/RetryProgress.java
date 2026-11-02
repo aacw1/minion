@@ -54,6 +54,9 @@ public final class RetryProgress {
         if (e.type == LlmException.Type.EMPTY_RESPONSE) {
             return ofNetwork(attempt, "空响应", e.getMessage());
         }
+        if (e.type == LlmException.Type.MALFORMED_RESPONSE) {
+            return ofNetwork(attempt, "数据异常", e.getMessage());
+        }
         if (e.type == LlmException.Type.RATE_LIMIT && e.httpCode <= 0) {
             // 类型已表明 HTTP 429（与 tag() 的归一化一致；真实异常恒带 429，此处为防御）
             return of(attempt, 429, e.body);
@@ -66,6 +69,7 @@ public final class RetryProgress {
         if (e.type == LlmException.Type.TIMEOUT) return "网络超时";
         if (e.type == LlmException.Type.NETWORK) return "网络错误";
         if (e.type == LlmException.Type.EMPTY_RESPONSE) return "空响应";
+        if (e.type == LlmException.Type.MALFORMED_RESPONSE) return "数据异常";
         if (e.type == LlmException.Type.RATE_LIMIT) return "429";
         return String.valueOf(e.httpCode);
     }
