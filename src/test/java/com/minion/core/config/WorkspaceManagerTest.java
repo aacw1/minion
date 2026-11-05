@@ -220,6 +220,18 @@ public class WorkspaceManagerTest {
                 StandardCharsets.UTF_8));
     }
 
+    /** JSON 缺 currentWorkspaceName 键：列表非空 → 回落第一个空间，保持「非空即当前」不变量 */
+    @Test
+    public void load_missingCurrentName_fallsBackToFirst() throws IOException {
+        Path dir = jarDir();
+        String json = "{\"workspaces\":[{\"workSpaceName\":\"A\",\"workDir\":\".\"}]}";
+        Files.write(dir.resolve("workspace.json"), json.getBytes(StandardCharsets.UTF_8));
+        WorkspaceManager m = WorkspaceManager.load(dir);
+        assertEquals(1, m.list().size());
+        assertEquals("A", m.currentName());
+        assertNotNull(m.current());
+    }
+
     /** 移动顺序：列表重排 + 落盘持久化 */
     @Test
     public void move_reordersAndPersists() throws IOException {

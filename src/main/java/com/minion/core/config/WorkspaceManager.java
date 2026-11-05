@@ -38,8 +38,9 @@ public class WorkspaceManager {
                 backupCorrupt(m.file);
             }
         }
-        // 无默认补建：空列表交给正文空状态引导用户显式创建；当前名失效时回落
-        if (m.currentName != null && m.get(m.currentName) == null) {
+        // 无默认补建：空列表交给正文空状态引导用户显式创建；当前名缺失/失效时回落到第一个空间
+        // （列表非空 ⇒ 必须有当前空间，缺 currentWorkspaceName 键的外部手改配置也归一）
+        if (m.currentName == null || m.get(m.currentName) == null) {
             m.currentName = m.workspaces.isEmpty() ? null : m.workspaces.get(0).workSpaceName;
         }
         return m;
