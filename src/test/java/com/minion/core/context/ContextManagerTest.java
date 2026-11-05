@@ -94,7 +94,6 @@ public class ContextManagerTest {
     public void hardcoded_metrics() {
         ContextManager cm = new ContextManager(100, new FakeLlmClient(), 0);
         assertEquals(0.69, cm.threshold(), 1e-9);
-        assertEquals(5000, ContextManager.SUMMARY_MAX_CHARS);
         assertEquals("保留区预算比例（0.20×max）", 0.29, ContextManager.KEEP_BUDGET_RATIO, 1e-9);
         assertEquals("常态保底保留最近 4 组", 4, ContextManager.KEEP_MIN_GROUPS);
         assertEquals("危险区保底降为最新 1 组", 1, ContextManager.KEEP_CRITICAL_GROUPS);
@@ -407,15 +406,31 @@ public class ContextManagerTest {
         }
     }
 
-    /** 压缩 system 提示词携带固定 5000 字上限 */
+    /** 压缩 system 提示词携带固定小节骨架（结构化交接摘要；不再有字数上限） */
     @Test
-    public void compress_prompt_carriesSummaryLimit() throws Exception {
+    public void compress_prompt_carriesSectionSkeleton() throws Exception {
         FakeLlmClient llm = new FakeLlmClient();
         llm.compressResult = "【摘要】要点";
         ContextManager cm = new ContextManager(100, llm, 0);
         cm.compress(chains(12, "问题"));
         String systemPrompt = llm.lastRequestMessages.get(0).content;
-        assertTrue("提示词应写明 5000 字以内", systemPrompt.contains("5000 字以内"));
+        assertTrue("提示词应含固定小节标题", systemPrompt.contains("## 目标与约束"));
+        assertTrue("提示词应要求空节写 (none)", systemPrompt.contains("(none)"));
+        assertTrue("提示词应要求原样保留路径与命令", systemPrompt.contains("原样保留"));
+        assertFalse("已删除字数上限", systemPrompt.contains("字以内"));
+    }
+
+    /** 摘要包装语：声明为既定背景、要求不复述（对齐 harness 的 checkpoint 包装段） */
+    @Test
+    public void compress_summaryMessageCarriesBackgroundWrapper() throws Exception {
+        FakeLlmClient llm = new FakeLlmClient();
+        llm.compressResult = "【摘要】要点";
+        ContextManager cm = new ContextManager(100, llm, 0);
+        List<Message> result = cm.compress(chains(12, "问题"));
+        assertTrue(result.get(0).summary);
+        assertTrue("摘要消息以固定标记开头",
+                result.get(0).content.startsWith("【历史对话摘要】"));
+        assertTrue("摘要消息声明为既定背景", result.get(0).content.contains("视为既定背景"));
     }
 
     @Test
@@ -454,14 +469,13 @@ public class ContextManagerTest {
         assertTrue(llm.lastRequestMessages.get(0).content.startsWith("你是 minion 的上下文压缩器"));
     }
 
-    /** 子代理定制指令：访问器返回构造时注入的指令，且文案保留 5000 字上限（压缩输出不得失控） */
+    /** 子代理定制指令：访问器返回构造时注入的指令，且文案保留「落盘」字样（字数上限已删除；子代理版改写见后续任务） */
     @Test
-    public void subAgentCompressSystem_carriesSummaryLimit() {
+    public void subAgentCompressSystem_noCharLimit() {
         ContextManager cm = new ContextManager(50, new FakeLlmClient(), 0,
                 ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
         assertEquals(ContextManager.SUB_AGENT_COMPRESS_SYSTEM, cm.compressSystem());
-        assertTrue("指令应写明 5000 字以内",
-                ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains("5000 字以内"));
+        assertFalse("字数上限已删除", ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains("字以内"));
         assertTrue("指令应强调已落盘路径（后续汇报要引用）",
                 ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains("落盘"));
     }

@@ -10,7 +10,7 @@ import java.util.List;
 
 /** 上下文管理：token 估算、阈值判断、单次压缩（保留区外的早期原子组 → 摘要置前）。
  *  阈值 0.69 / 保留区预算 0.20×max（＝阈值 × KEEP_BUDGET_RATIO）/ 保留区常态保底最近 4 组
- *  （危险区 estimate ≥ 85%×max 时降为 1 组）/ 摘要上限 5000 字
+ *  （危险区 estimate ≥ 85%×max 时降为 1 组）/ 摘要为固定小节结构化文本（不设字数上限）
  *  为硬编码常量（不进模型配置，只保留 maxContextTokens）。
  *  压缩失败不再降级：直接抛 LlmException，由 AgentLoop 按重试策略处理。
  *  压缩指令可定制（默认主代理版；子代理用 SUB_AGENT_COMPRESS_SYSTEM 强调任务目标/进度/落盘路径）。
@@ -26,8 +26,6 @@ import java.util.List;
  */
 public class ContextManager {
 
-    /** 摘要输出上限（字符）：写入压缩器 system 提示词 */
-    static final int SUMMARY_MAX_CHARS = 5000;
     /** 触发阈值（estimate >= maxContextTokens × THRESHOLD） */
     static final double THRESHOLD = 0.69;
     /** 保留区预算比例：保留区 token 预算 = maxContextTokens × THRESHOLD × 本值 = 0.2001×max ≈ 0.20×max
@@ -56,10 +54,26 @@ public class ContextManager {
     static final double CALIBRATION_MAX_RATIO = 3.0;
 
     private static final String COMPRESS_SYSTEM =
-            "你是 minion 的上下文压缩器。把用户提供的对话历史压缩成一段中文摘要，保留："
-          + "未完成的任务与目标、已做出的关键决策及原因、使用过的工具与结果要点、"
-          + "相关文件路径、代码约定、用户偏好。只输出摘要正文，不要客套，"
-          + SUMMARY_MAX_CHARS + " 字以内。";
+            "你是 minion 的上下文压缩器：把下面的对话历史压成一份结构化交接摘要，供后续轮次直接接着干。\n"
+          + "输出严格使用下列小节，标题原样保留、按序输出，不得省略或改名；空节写 (none)：\n"
+          + "## 目标与约束\n"
+          + "- 用户要什么、验收标准、明确指令与禁忌\n"
+          + "## 已完成与决策\n"
+          + "- 已完成的步骤与结论；关键决策及其原因\n"
+          + "## 关键文件与命令\n"
+          + "- 完整文件路径、关键类/函数名、可复跑的命令\n"
+          + "## 错误与修复\n"
+          + "- 报错原文要点、根因、已采取或待采取的修复\n"
+          + "## 待办\n"
+          + "- 未完成事项，按优先级\n"
+          + "## 当前进行中与下一步\n"
+          + "- 正在做的事、下一步唯一动作\n"
+          + "规则：\n"
+          + "- 短条目，不写段落，不写前言与客套，只输出摘要正文，不要调用工具\n"
+          + "- 路径、命令、错误串、标识符、数值、函数签名、关键代码片段一律原样保留，不改写不翻译\n"
+          + "- 忠实保留用户的原话指令与纠正，尤其是指出错误的地方，不要美化或省略\n"
+          + "- 只使用给定历史，不推断不编造；拿不准的写\"未确认\"\n"
+          + "- 输入若带旧摘要：合并更新，保留仍然成立的事实、丢弃已过期的，不要整段照抄";
 
     /** 子代理压缩指令：与主代理版（用户偏好/代码约定导向）不同——子代理一次只做一个任务，
      *  压缩后必须还能继续干活/汇报，故强调任务目标与验收标准、已完成步骤与结论、
@@ -67,8 +81,7 @@ public class ContextManager {
     public static final String SUB_AGENT_COMPRESS_SYSTEM =
             "你是 minion 子代理的上下文压缩器。把对话历史压缩成一段中文摘要，保留："
           + "当前任务目标与验收标准、已完成的步骤与结论、已落盘文件的完整路径、"
-          + "遇到的错误与未完成项。只输出摘要正文，不要客套，"
-          + SUMMARY_MAX_CHARS + " 字以内。";
+          + "遇到的错误与未完成项。只输出摘要正文，不要客套。";
 
     // FX 线程 update/setLlm 写入、会话工作线程 shouldCompress/compress 读取——volatile 防 JMM 数据竞争
     private volatile int maxContextTokens;
@@ -429,7 +442,8 @@ public class ContextManager {
     }
 
     private static Message summaryMsg(String text) {
-        Message m = Message.user("【历史对话摘要】\n" + text);
+        Message m = Message.user("【历史对话摘要】以下是更早对话的结构化摘要，视为既定背景直接继续工作："
+                + "不要复述摘要内容、不要就压缩致谢。\n" + text);
         m.summary = true;
         return m;
     }
