@@ -747,3 +747,30 @@
     -fx-cursor: hand;
 }
 .btn-approve:hover { -fx-background-color: linear-gradient(to bottom, #FFB08F, #FF8A65); }
+/* ===== 无工作空间空状态（2026-11-05） ===== */
+/* 正文中央引导：无 workspaces 时替代空白占位；输入区隐藏由 MainWindow 控制 */
+.ws-empty { -fx-alignment: center; -fx-padding: 24 24 40 24; }
+.ws-empty-title { -fx-text-fill: #F1F5FA; -fx-font-size: 21px; -fx-font-weight: bold; }
+.ws-empty-sub { -fx-text-fill: #7E8B9E; -fx-font-size: 13.5px; -fx-padding: 10 0 0 0; }
+.ws-empty-points { -fx-padding: 22 0 0 0; -fx-spacing: 11; }
+.ws-empty-point { -fx-spacing: 10; -fx-alignment: top-left; }
+.ws-empty-point .dot {
+    -fx-min-width: 16; -fx-pref-width: 16; -fx-max-width: 16;
+    -fx-min-height: 16; -fx-pref-height: 16; -fx-max-height: 16;
+    -fx-background-color: rgba(255,138,101,0.10);
+    -fx-border-color: rgba(255,138,101,0.22);
+    -fx-border-width: 1;
+    -fx-background-radius: 5; -fx-border-radius: 5;
+}
+.ws-empty-point .dot .icon-check { -fx-fill: #FFA184; }
+.ws-empty-point .txt { -fx-text-fill: #C6D2E1; -fx-font-size: 14px; }
+.ws-empty-btn {
+    -fx-background-color: linear-gradient(to bottom, #FFA07D, #FF7A59);
+    -fx-text-fill: #23100A; -fx-font-weight: bold; -fx-font-size: 15px;
+    -fx-background-radius: 8; -fx-padding: 9 20 9 20;
+    -fx-graphic-text-gap: 7; -fx-cursor: hand;
+}
+.ws-empty-btn:hover { -fx-background-color: linear-gradient(to bottom, #FFB08F, #FF8A65); }
+.ws-empty-btn .icon-plus { -fx-fill: #23100A; }
+.ws-empty-note { -fx-text-fill: #5F6C7E; -fx-font-size: 12px; -fx-padding: 16 0 0 0; }
+.sb-empty { -fx-text-fill: #5F6C7E; -fx-font-size: 13px; -fx-padding: 10 10 10 10; }
