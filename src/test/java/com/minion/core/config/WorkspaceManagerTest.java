@@ -50,21 +50,34 @@ public class WorkspaceManagerTest {
         return "./" + name;
     }
 
-    /** 无文件时生成默认工作空间并落盘 */
+    /** 无 workspace.json：空列表、无当前空间、不落盘（不再自动建 default） */
     @Test
-    public void load_createsDefaultWorkspace() throws IOException {
+    public void load_withoutFile_leavesEmpty() throws IOException {
         Path dir = jarDir();
         WorkspaceManager m = WorkspaceManager.load(dir);
-        assertEquals(1, m.list().size());
-        assertEquals("default", m.list().get(0).workSpaceName);
-        assertEquals(".", m.list().get(0).workDir);
-        assertTrue(Files.exists(dir.resolve("workspace.json")));
+        assertEquals(0, m.list().size());
+        assertNull(m.current());
+        assertNull(m.currentName());
+        assertFalse(Files.exists(dir.resolve("workspace.json")));
+    }
+
+    /** 首个工作空间自动成为当前（否则新建后还要再点一次列表） */
+    @Test
+    public void add_firstWorkspaceBecomesCurrent() throws IOException {
+        Path dir = jarDir();
+        WorkspaceManager m = WorkspaceManager.load(dir);
+        assertNull(m.currentName());
+        String a = dir("a");
+        assertTrue(m.add("projA", a, "", null));
+        assertEquals("projA", m.currentName());
+        WorkspaceManager m2 = WorkspaceManager.load(dir);
+        assertEquals("projA", m2.currentName());
     }
 
     /** 新增：重名/非法字符/空名拒绝 */
     @Test
     public void add_rejectsDuplicateAndIllegalNames() throws IOException {
-        WorkspaceManager m = WorkspaceManager.load(jarDir());
+        WorkspaceManager m = withDefault(jarDir());
         String a = dir("a");
         assertTrue(m.add("projA", a, mdIn(a, "project.md"), null));
         assertFalse(m.add("projA", dir("b"), "", null));        // 重名
@@ -78,7 +91,7 @@ public class WorkspaceManagerTest {
     @Test
     public void load_restoresPersistedState() throws IOException {
         Path dir = jarDir();
-        WorkspaceManager m = WorkspaceManager.load(dir);
+        WorkspaceManager m = withDefault(dir);
         String a = dir("a");
         m.add("projA", a, mdIn(a, "p.md"), null);
         m.setCurrent("projA");
@@ -91,7 +104,7 @@ public class WorkspaceManagerTest {
     @Test
     public void rename_migratesSessionDir() throws IOException {
         Path dir = jarDir();
-        WorkspaceManager m = WorkspaceManager.load(dir);
+        WorkspaceManager m = withDefault(dir);
         m.add("projA", dir("a"), "", null);
         Files.createDirectories(WorkspaceManager.sessionDirFor(dir, "projA"));
         Files.write(WorkspaceManager.sessionDirFor(dir, "projA").resolve("s1.json"),
@@ -107,7 +120,7 @@ public class WorkspaceManagerTest {
     @Test
     public void rename_rejectsExistingName() throws IOException {
         Path dir = jarDir();
-        WorkspaceManager m = WorkspaceManager.load(dir);
+        WorkspaceManager m = withDefault(dir);
         m.add("projA", dir("a"), "", null);
         m.add("projB", dir("b"), "", null);
         assertFalse(m.rename("projA", "projB"));
@@ -118,7 +131,7 @@ public class WorkspaceManagerTest {
     @Test
     public void remove_deletesSessionDir() throws IOException {
         Path dir = jarDir();
-        WorkspaceManager m = WorkspaceManager.load(dir);
+        WorkspaceManager m = withDefault(dir);
         m.add("projA", dir("a"), "", null);
         Path sdir = WorkspaceManager.sessionDirFor(dir, "projA");
         Files.createDirectories(sdir);
@@ -127,13 +140,14 @@ public class WorkspaceManagerTest {
         assertFalse(Files.exists(sdir));
     }
 
-    /** 损坏文件：备份 .bak + 重建默认 */
+    /** 损坏文件：备份 .bak 后停在空态（不再重建默认空间） */
     @Test
-    public void load_corruptFileBacksUpAndRebuilds() throws IOException {
+    public void load_corruptFile_backsUpAndStaysEmpty() throws IOException {
         Path dir = jarDir();
         Files.write(dir.resolve("workspace.json"), "{broken".getBytes(StandardCharsets.UTF_8));
         WorkspaceManager m = WorkspaceManager.load(dir);
-        assertEquals(1, m.list().size());
+        assertEquals(0, m.list().size());
+        assertNull(m.currentName());
         assertTrue(Files.exists(dir.resolve("workspace.json.bak")));
     }
 
@@ -141,7 +155,7 @@ public class WorkspaceManagerTest {
     @Test
     public void load_currentFallsBackWhenDeleted() throws IOException {
         Path dir = jarDir();
-        WorkspaceManager m = WorkspaceManager.load(dir);
+        WorkspaceManager m = withDefault(dir);
         m.add("projA", dir("a"), "", null);
         m.setCurrent("projA");
         m.remove("projA");
@@ -154,34 +168,38 @@ public class WorkspaceManagerTest {
     public void update_persistsWorkDirAndProjectMd() throws IOException {
         Path dir = jarDir();
         String x = dir("x");
-        WorkspaceManager m = WorkspaceManager.load(dir);
+        WorkspaceManager m = withDefault(dir);
         assertTrue(m.update("default", x, mdIn(x, "x.md"), null));
         WorkspaceManager m2 = WorkspaceManager.load(dir);
         assertEquals(x, m2.current().workDir);
         assertEquals("./x.md", m2.current().projectMd);
     }
 
-    /** 只剩一个工作空间时 remove 拒绝，列表不变 */
+    /** 删除最后一个工作空间后为空态（空列表是合法状态） */
     @Test
-    public void remove_lastWorkspaceRejected() throws IOException {
+    public void remove_lastWorkspaceAllowed() throws IOException {
         Path dir = jarDir();
-        WorkspaceManager m = WorkspaceManager.load(dir);
-        assertFalse(m.remove("default"));
-        assertEquals(1, m.list().size());
-        assertNotNull(m.get("default"));
+        WorkspaceManager m = withDefault(dir);
+        assertTrue(m.remove("default"));
+        assertEquals(0, m.list().size());
+        assertNull(m.currentName());
+        assertNull(m.current());
+        WorkspaceManager m2 = WorkspaceManager.load(dir);
+        assertEquals(0, m2.list().size());
+        assertNull(m2.currentName());
     }
 
     /** rename 不存在的名字返回 false */
     @Test
     public void rename_missingNameReturnsFalse() throws IOException {
-        WorkspaceManager m = WorkspaceManager.load(jarDir());
+        WorkspaceManager m = withDefault(jarDir());
         assertFalse(m.rename("nope", "newname"));
     }
 
     /** 大小写不敏感重名拒绝（Windows 上 session 目录同路径串扰防护） */
     @Test
     public void add_caseInsensitiveDuplicateRejected() throws IOException {
-        WorkspaceManager m = WorkspaceManager.load(jarDir());
+        WorkspaceManager m = withDefault(jarDir());
         assertTrue(m.add("projA", dir("a"), "", null));
         assertFalse(m.add("ProjA", dir("b"), "", null));
         assertFalse(m.add("PROJA", dir("c"), "", null));
@@ -197,6 +215,7 @@ public class WorkspaceManagerTest {
         WorkspaceManager m = WorkspaceManager.load(dir);
         assertEquals(0, m.list().size());
         assertNull(m.current());
+        assertNull(m.currentName()); // currentWorkspaceName="none" 不在列表中 → 回落 null
         assertEquals(json, new String(Files.readAllBytes(dir.resolve("workspace.json")),
                 StandardCharsets.UTF_8));
     }
@@ -205,7 +224,7 @@ public class WorkspaceManagerTest {
     @Test
     public void move_reordersAndPersists() throws IOException {
         Path dir = jarDir();
-        WorkspaceManager m = WorkspaceManager.load(dir);
+        WorkspaceManager m = withDefault(dir);
         m.add("projA", dir("a"), "", null);
         m.add("projB", dir("b"), "", null);
         assertTrue(m.move("default", 2)); // 移到末尾
@@ -220,7 +239,7 @@ public class WorkspaceManagerTest {
     /** 越界/不存在返回 false；位置不变返回 true 且列表不变 */
     @Test
     public void move_rejectsInvalidIndexAndMissingName() throws IOException {
-        WorkspaceManager m = WorkspaceManager.load(jarDir());
+        WorkspaceManager m = withDefault(jarDir());
         m.add("projA", dir("a"), "", null);
         assertFalse(m.move("nope", 0));     // 不存在
         assertFalse(m.move("projA", -1));   // 越界
@@ -234,7 +253,7 @@ public class WorkspaceManagerTest {
     public void projectSkillsDir_persistsAndUpdateOverwrites() throws IOException {
         String s1 = dir("s1");
         String s2 = dir("s2");
-        WorkspaceManager m = WorkspaceManager.load(jarDir());
+        WorkspaceManager m = withDefault(jarDir());
         assertTrue(m.add("projS", s1, mdIn(s1, "project.md"), sub(s1, "skills")));
         assertEquals(s1 + File.separator + "skills", m.get("projS").projectSkillsDir);
         m.update("projS", s2, mdIn(s2, "README.md"), sub(s2, ".skills"));
@@ -248,7 +267,7 @@ public class WorkspaceManagerTest {
     @Test
     public void blankWorkDir_rejectedByAddAndUpdate() throws IOException {
         Path dir = jarDir();
-        WorkspaceManager m = WorkspaceManager.load(dir);
+        WorkspaceManager m = withDefault(dir);
         assertFalse(m.add("noDir", "   ", "./project.md", null));
         assertNull(m.get("noDir"));
         assertEquals(1, m.list().size()); // 默认空间之外没多出条目（add 未落盘）
@@ -270,7 +289,7 @@ public class WorkspaceManagerTest {
     @Test
     public void nonDirectoryPath_rejected() throws IOException {
         Path dir = jarDir();
-        WorkspaceManager m = WorkspaceManager.load(dir);
+        WorkspaceManager m = withDefault(dir);
         String real = dir("real");
         String missing = dir("root") + File.separator + "not-created-yet";
         File file = tmp.newFile("plain.txt");
@@ -302,7 +321,7 @@ public class WorkspaceManagerTest {
     /** 技能路径的相对写法按该空间项目路径解析后再判断是否为文件夹；落盘存原样写法 */
     @Test
     public void relativeSkillsDir_resolvedAgainstWorkDir() throws IOException {
-        WorkspaceManager m = WorkspaceManager.load(jarDir());
+        WorkspaceManager m = withDefault(jarDir());
         String root = dir("proj");
         assertFalse(m.add("rel", root, "", "./no-such-dir"));   // 解析后不存在 → 拒绝
         assertTrue(new File(root, "skills").mkdirs());
@@ -310,12 +329,13 @@ public class WorkspaceManagerTest {
         assertEquals("./skills", m.get("rel2").projectSkillsDir);
     }
 
-    /** 首次启动生成的 default 空间：主说明文件留空（不预置 ./project.md 假路径） */
+    /** 新建空间的主说明文件留空（不预置 ./project.md 假路径） */
     @Test
-    public void load_defaultWorkspace_leavesProjectMdBlank() throws IOException {
-        WorkspaceManager m = WorkspaceManager.load(jarDir());
+    public void add_leavesProjectMdBlank() throws IOException {
+        Path dir = jarDir();
+        WorkspaceManager m = withDefault(dir);
         assertNull(m.get("default").projectMd);
-        WorkspaceManager m2 = WorkspaceManager.load(jarDir2()); // 重载走落盘回读，同样为空
+        WorkspaceManager m2 = WorkspaceManager.load(dir);
         assertNull(m2.get("default").projectMd);
     }
 
@@ -325,7 +345,7 @@ public class WorkspaceManagerTest {
      */
     @Test
     public void projectMd_mustBeExistingFile() throws IOException {
-        WorkspaceManager m = WorkspaceManager.load(jarDir());
+        WorkspaceManager m = withDefault(jarDir());
         String root = dir("mdproj");
 
         // 留空（含纯空格）合法：表示不使用主说明文件
@@ -354,8 +374,10 @@ public class WorkspaceManagerTest {
         assertNull(m.get("okMd").projectMd);
     }
 
-    /** 造一个独立的 jar 目录（避免与 jarDir() 用例互相回读） */
-    private Path jarDir2() throws IOException {
-        return tmp.newFolder("jar2").toPath();
+    /** load 后显式建一个 default 空间（组件不再自动建默认空间，多数用例的基线） */
+    private WorkspaceManager withDefault(Path jar) throws IOException {
+        WorkspaceManager m = WorkspaceManager.load(jar);
+        assertTrue(m.add("default", jar.toString(), null, null));
+        return m;
     }
 }

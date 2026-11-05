@@ -13,19 +13,19 @@ import java.util.List;
 public class WorkspaceManager {
 
     public static final String FILE_NAME = "workspace.json";
-    private static final String DEFAULT_NAME = "default";
     private static final String ILLEGAL_CHARS = "[\\\\/:*?\"<>|]";
 
     private final Path file;
     private final List<WorkspaceConfig> workspaces = new ArrayList<WorkspaceConfig>();
-    private String currentName = DEFAULT_NAME;
+    /** 当前工作空间名；无工作空间时为 null（空列表是合法状态，2026-11-05） */
+    private String currentName;
 
     private WorkspaceManager(Path file) { this.file = file; }
 
-    /** jar 同目录 workspace.json；缺失生成默认，损坏备份 .bak 后重建；空列表是合法状态不重建 */
+    /** jar 同目录 workspace.json；缺失/损坏 → 空列表（合法的「无工作空间」态，不建默认、不落盘）；
+     *  损坏备份 .bak；workspaces 键存在（含空数组）即采用 */
     public static WorkspaceManager load(Path jarDir) {
         WorkspaceManager m = new WorkspaceManager(jarDir.resolve(FILE_NAME));
-        boolean loaded = false;
         if (Files.exists(m.file)) {
             try {
                 String json = new String(Files.readAllBytes(m.file), StandardCharsets.UTF_8);
@@ -33,20 +33,14 @@ public class WorkspaceManager {
                 if (h != null && h.workspaces != null) { // workspaces 键存在（含空数组）即采用
                     m.workspaces.addAll(h.workspaces);
                     if (h.currentWorkspaceName != null) m.currentName = h.currentWorkspaceName;
-                    loaded = true;
                 }
             } catch (Exception e) {
                 backupCorrupt(m.file);
             }
         }
-        if (!loaded) {
-            // 主说明文件留空（null = 不使用）：不预置 ./project.md 这种可能不存在的路径
-            m.workspaces.add(new WorkspaceConfig(DEFAULT_NAME, ".", null, null));
-            m.currentName = DEFAULT_NAME;
-            m.save();
-        }
-        if (m.get(m.currentName) == null && !m.workspaces.isEmpty()) {
-            m.currentName = m.workspaces.get(0).workSpaceName;
+        // 无默认补建：空列表交给正文空状态引导用户显式创建；当前名失效时回落
+        if (m.currentName != null && m.get(m.currentName) == null) {
+            m.currentName = m.workspaces.isEmpty() ? null : m.workspaces.get(0).workSpaceName;
         }
         return m;
     }
@@ -92,6 +86,7 @@ public class WorkspaceManager {
                 trimOrNull(projectSkillsDir));
         if (!pathsUsable(c)) return false;
         workspaces.add(c);
+        if (currentName == null) currentName = name; // 首个空间自动成为当前，省一次点击
         save();
         return true;
     }
@@ -127,7 +122,7 @@ public class WorkspaceManager {
                 return false;
             }
         }
-        if (currentName.equals(oldName)) currentName = newName;
+        if (oldName.equals(currentName)) currentName = newName;
         save();
         return true;
     }
@@ -150,10 +145,16 @@ public class WorkspaceManager {
         return true;
     }
 
+    /** 删除工作空间：允许删到空列表（空列表 = 回到正文空状态引导） */
     public boolean remove(String name) {
-        if (get(name) == null || workspaces.size() <= 1) return false;
-        workspaces.remove(get(name));
-        if (currentName.equals(name)) currentName = workspaces.get(0).workSpaceName;
+        WorkspaceConfig w = get(name);
+        if (w == null) return false;
+        int idx = workspaces.indexOf(w);
+        workspaces.remove(idx);
+        if (name.equals(currentName)) { // 反向写：currentName 为 null 时不 NPE
+            currentName = workspaces.isEmpty() ? null
+                    : workspaces.get(Math.min(idx, workspaces.size() - 1)).workSpaceName;
+        }
         try {
             deleteRecursively(sessionDirFor(file.getParent(), name));
         } catch (IOException ignored) {
