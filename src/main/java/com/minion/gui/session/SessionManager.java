@@ -174,6 +174,11 @@ public class SessionManager {
         }
     }
 
+    /** 当前空间上下文；无当前空间（工作空间列表为空）返回 null —— CHM.get(null) 会 NPE，统一在此收口 */
+    private WorkspaceCtx currentCtx() {
+        return currentWorkspaceName == null ? null : ctxByName.get(currentWorkspaceName);
+    }
+
     /** 只装工作空间上下文（Workspace/SessionStore/ConfirmGate），不恢复历史会话（毫秒级） */
     private void buildWorkspaceContexts() {
         for (WorkspaceConfig w : workspaces.list()) {
@@ -473,8 +478,8 @@ public class SessionManager {
 
     /** 创建会话（恢复会话传 title；新建传 null → titlePending） */
     public SessionHandle createSession(String title) {
-        WorkspaceCtx ctx = ctxByName.get(currentWorkspaceName);
-        if (ctx == null) return null; // 终审修复：deleteWorkspace 有运行中会话时 ctx 先移除、currentWorkspaceName 后台回退（≤5s 窗口），防 FX 线程 NPE
+        WorkspaceCtx ctx = currentCtx();
+        if (ctx == null) return null; // 无当前空间（工作空间列表为空）：空状态引导用户先建空间
         ModelConfig mc = models.current();
         Session s = Session.create(ctx.workspace.workDir(), mc.modelName);
         s.title = title;
@@ -539,6 +544,7 @@ public class SessionManager {
      * 配置变更（updateWorkspace/renameWorkspace/deleteWorkspace）时失效。
      */
     private SkillSet.Result skillsOf(String workspaceName) {
+        if (workspaceName == null) return skillSet.resolve(null); // 无空间：仅内置技能，不写缓存（null key 会 NPE）
         SkillSet.Result hit = skillCache.get(workspaceName);
         if (hit != null) return hit;
         SkillSet.Result r = skillSet.resolve(projectSkillsDirOf(workspaceName));
@@ -600,7 +606,7 @@ public class SessionManager {
     }
 
     public List<SessionHandle> sessions() {
-        WorkspaceCtx ctx = ctxByName.get(currentWorkspaceName);
+        WorkspaceCtx ctx = currentCtx();
         return ctx == null ? new ArrayList<SessionHandle>() : new ArrayList<SessionHandle>(ctx.sessions);
     }
 
@@ -647,7 +653,7 @@ public class SessionManager {
 
     public void activateSession(SessionHandle h) {
         if (h.deleted) return; // 已删句柄不可再激活（防已删会话残留激活态/后续 send 落空）
-        if (!currentWorkspaceName.equals(h.workspaceName)) return; // 非当前工作空间的句柄不激活
+        if (!h.workspaceName.equals(currentWorkspaceName)) return; // 非当前工作空间的句柄不激活
         if (currentSession == h) return; // 重复激活（页签选中/左侧点击重叠）幂等跳过，避免重放闪烁
         if (currentSession != null) currentSession.controller.eventList().setActive(false, null);
         currentSession = h;
@@ -667,6 +673,7 @@ public class SessionManager {
 
     /** 工作空间切换（UI 层负责换绑视图；此处切上下文与激活态） */
     public void switchWorkspace(String name) {
+        if (name == null) return; // 无工作空间空状态：UI 传 null 不得抛（CHM.get(null) NPE）
         if (ctxByName.get(name) == null) return;
         if (currentSession != null) currentSession.controller.eventList().setActive(false, null);
         currentWorkspaceName = name;
@@ -675,10 +682,16 @@ public class SessionManager {
         notifyWorkspaceChanged();
     }
 
-    /** 新建工作空间：配置落盘 + 建上下文（不自动切换，用户点击列表项切换）。false=名称非法或重名 */
+    /** 新建工作空间：配置落盘 + 建上下文（首个空间自动成为当前并通知 UI 退出空状态） */
     public boolean addWorkspace(String name, String workDir, String projectMd, String projectSkillsDir) {
+        boolean first = workspaces.list().isEmpty(); // 先取：add 之后必然非空
         if (!workspaces.add(name, workDir, projectMd, projectSkillsDir)) return false;
         ctxByName.put(name, buildCtx(workspaces.get(name)));
+        if (first) {
+            workspaces.setCurrent(name); // 与 WorkspaceManager.add 的自动当前保持同步（幂等）
+            currentWorkspaceName = name;
+            notifyWorkspaceChanged();
+        }
         return true;
     }
 
@@ -698,7 +711,7 @@ public class SessionManager {
         ctx.workspace.setExtraReadDirs(              // 只读放行目录同步新路径（防旧目录复活）
                 java.util.Collections.singletonList(newSessionDir.toString()));
         for (SessionHandle h : ctx.sessions) h.workspaceName = newName;
-        if (currentWorkspaceName.equals(oldName)) currentWorkspaceName = newName;
+        if (oldName.equals(currentWorkspaceName)) currentWorkspaceName = newName;
         notifyWorkspaceChanged();
         return true;
     }
@@ -736,12 +749,11 @@ public class SessionManager {
      * 顺序不可颠倒：AgentLoop 所有退出路径无条件 persistSession（createDirectories 复活目录），
      * 必须先等会话退出完再删目录。运行中会话的等待最长 DELETE_TERMINATE_TIMEOUT_SECONDS 秒；
      * 可能被 FX 线程调用（右键菜单 onAction），有运行中会话时整个终止+删除流程放后台
-     * daemon 线程执行，FX 线程只发起。false=空间不存在或删最后一个被拒绝
+     * daemon 线程执行，FX 线程只发起。false=空间不存在。允许删最后一个（空列表 = 回到正文空状态）
      */
     public boolean deleteWorkspace(final String name) {
         WorkspaceCtx ctx = ctxByName.get(name);
         if (ctx == null) return false;
-        if (workspaces.list().size() <= 1) return false; // 删最后一个被拒（与 remove 同判据），会话上下文不动
         boolean hasRunning = false;
         for (SessionHandle h : ctx.sessions) {
             h.deleted = true; // 先置位：send 中据此中止，防已删除会话的文件/事件复活
@@ -782,8 +794,8 @@ public class SessionManager {
             }
         }
         if (!workspaces.remove(name)) return; // 理论不可达（前面已校验），防御
-        if (currentWorkspaceName.equals(name)) {
-            currentWorkspaceName = workspaces.currentName(); // remove 已回落 currentName
+        if (name.equals(currentWorkspaceName)) {
+            currentWorkspaceName = workspaces.currentName(); // remove 已回落 currentName（删到空 → null）
             currentSession = null;
             notifyWorkspaceChanged();
         }
@@ -871,7 +883,7 @@ public class SessionManager {
 
     /** 当前工作空间 workDir（文件补全遍历根；无当前空间返回 null） */
     public String currentWorkspaceDir() {
-        WorkspaceCtx ctx = ctxByName.get(currentWorkspaceName);
+        WorkspaceCtx ctx = currentCtx();
         return ctx == null ? null : ctx.workspace.workDir();
     }
 

@@ -1240,4 +1240,58 @@ public class SessionManagerTest {
 
         assertFalse("删除会话必须连带删除落盘信息", Files.exists(tmpDir));
     }
+
+    /** 构造一个「无任何工作空间」的 manager（workspace.json 缺失，组件不补默认空间） */
+    private SessionManager newManagerWithoutWorkspace() throws Exception {
+        Path jar = tmp.newFolder("jarEmpty").toPath();
+        Config config = Config.load(jar);
+        WorkspaceManager ws = WorkspaceManager.load(jar);
+        ModelManager models = ModelManager.load(jar);
+        return new SessionManager(FAKE_UI, config, jar, ws, models,
+                new ArrayList<Skill>(), null, null);
+    }
+
+    /** 无工作空间：各入口均为空态且不抛 NPE（CHM.get(null) 是主要雷点） */
+    @Test
+    public void noWorkspace_isSafeAndEmpty() throws Exception {
+        SessionManager m = newManagerWithoutWorkspace();
+        assertEquals(0, m.sessions().size());
+        assertNull(m.createSession(null));
+        assertTrue(m.currentSkills().isEmpty());
+        assertNull(m.currentWorkspaceDir());
+        m.switchWorkspace(null);   // 空参数不抛
+        m.switchWorkspace("nope"); // 不存在不抛
+        assertNull(m.currentSession());
+    }
+
+    /** 无工作空间时新建首个空间：自动成为当前 + 通知 UI + 可建会话 */
+    @Test
+    public void addFirstWorkspace_becomesCurrentAndNotifies() throws Exception {
+        final int[] changed = {0};
+        SessionManager m = newManagerWithoutWorkspace();
+        m.addListener(new SessionManager.Listener() {
+            @Override public void onSessionTitleChanged(SessionHandle h) { }
+            @Override public void onSessionRunningChanged(SessionHandle h, boolean running) { }
+            @Override public void onSessionActivated(SessionHandle h) { }
+            @Override public void onWorkspaceChanged() { changed[0]++; }
+            @Override public void onError(String message) { fail(message); }
+        });
+        Path proj = tmp.newFolder("projFirst").toPath();
+        assertTrue(m.addWorkspace("p1", proj.toString(), null, null));
+        assertEquals(1, changed[0]);                       // UI 据此退出空状态
+        assertEquals("p1", m.workspaces().currentName());
+        assertEquals(proj.toString(), m.currentWorkspaceDir());
+        assertNotNull(m.createSession(null));
+    }
+
+    /** 删除最后一个工作空间：允许，回到无空间空态 */
+    @Test
+    public void deleteLastWorkspace_allowsEmpty() throws Exception {
+        SessionManager m = newManager(); // 仅 default
+        assertNotNull(m.createSession(null));
+        assertTrue(m.deleteWorkspace("default"));
+        assertEquals(0, m.workspaces().list().size());
+        assertEquals(0, m.sessions().size());
+        assertNull(m.createSession(null));
+    }
 }
