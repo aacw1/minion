@@ -346,6 +346,7 @@ public class MainWindow {
                         chatScroll.setVvalue(chatView.savedVvalue());
                         if (inputView != null) inputView.bindSession(h);
                         sessionList.refresh(); // 激活即刷新该会话相对时间（不停留切换前旧值）
+                        refreshSidebarHints(); // 输入区自动建会话（首个会话）后要让「暂无会话」提示消失
                         // 切会话：按新会话的完整状态刷新指示器（归属已在点击时切到 h；若期间又切走则 guard 忽略）
                         syncIndicator(h);
                         return;
@@ -390,6 +391,7 @@ public class MainWindow {
                     settle.play();
                     if (inputView != null) inputView.bindSession(h);
                     sessionList.refresh(); // 激活即刷新该会话相对时间（不停留切换前旧值）
+                    refreshSidebarHints(); // 输入区自动建会话（首个会话）后要让「暂无会话」提示消失
                     // 切会话：按新会话的完整状态刷新指示器（归属已在点击时切到 h；若期间又切走则 guard 忽略）
                     syncIndicator(h);
                 });
@@ -441,9 +443,9 @@ public class MainWindow {
 
         ResizeHelper.attach(stage, frame); // 无边框窗口边缘/四角缩放
 
-        stage.show();
-
+        // 先应用空状态再 show：Glass 的 setVisible(true) 与渲染线程并行，放在 show 之后首帧可能闪一下输入区
         applyWorkspaceAvailability(); // 首屏：无工作空间时直接进入空状态（不建默认空间）
+        stage.show();
 
         // 历史会话后台恢复（P1，2026-10-31）：恢复成本随会话数线性增长（JSON + AgentLoop + 事件重放），
         // 不再压在首屏之前——窗口先可用，侧栏随后经 onSessionsRestored 填充。
