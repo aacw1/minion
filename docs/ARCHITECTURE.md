@@ -127,7 +127,7 @@ com.minion
 - `SessionStore`：会话 JSON 落盘（原子写；每次 API 请求完成后写盘），目录 `session/<workSpaceName>/`
 - `SessionTempCleaner`：启动孤儿兜底清理——`.session/tmp` 下无对应 `session/*/*.json` 且 mtime 超 1 小时的会话目录递归删除（正常删除由 SessionManager 删会话/工作空间时递归清理；生命周期=会话生命周期，取代旧 3 天过期）
 - `Config`：config.properties（classpath 默认值 + jar 同目录外部覆盖，首次运行自动生成）
-- `WorkspaceManager` / `ModelManager`：workspace.json / model.json（jar 同目录，单文件多条目；**缺失或损坏 → 空列表 + `.bak` 备份，不再自动建默认工作空间**：无工作空间时正文显示 `EmptyWorkspaceView` 引导创建，输入区隐藏；`currentName` 可为 null）；workspace.json 数组顺序即侧栏显示顺序，`WorkspaceManager.move(name, newIndex)` 拖拽排序持久化（越界返回 false 不改列表；SessionManager.moveWorkspace 转发但不发通知，避免拖拽时清空聊天区）
+- `WorkspaceManager` / `ModelManager`：workspace.json / model.json（jar 同目录，单文件多条目）；`workspace.json` **缺失或损坏 → 空列表 + `.bak` 备份，不再自动建默认工作空间**（无工作空间时正文显示 `EmptyWorkspaceView` 引导创建，输入区隐藏；`currentName` 可为 null），数组顺序即侧栏显示顺序，`WorkspaceManager.move(name, newIndex)` 拖拽排序持久化（越界返回 false 不改列表；SessionManager.moveWorkspace 转发但不发通知，避免拖拽时清空聊天区）；`model.json` 缺失自动生成、损坏备份后重建
 
 ## 3. 会话管理与线程模型（gui/session/SessionManager）
 
