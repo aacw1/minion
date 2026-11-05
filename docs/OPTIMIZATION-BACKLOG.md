@@ -409,6 +409,7 @@ o.flush();          // 三个独立调用，PrintStream 只保证"单方法"同�
 **验收**：停止后立即再次发送，断言两次写操作不重叠（用临时文件时间戳探针）。
 
 ### P2-5 压缩批次无上限、摘要不截断、危险区可每轮空转
+> 2026-11-05：`SUMMARY_MAX_CHARS` 已按设计决策删除（对齐 harness：不设字数上限），本条「①」作废。
 **位置**：`src/main/java/com/minion/core/context/ContextManager.java:20,144,195-198,214-224`；`AgentLoop.java:489-519`
 **现状**：①`SUMMARY_MAX_CHARS=5000` 只拼进 system 提示，`callLlm` 返回 `s.trim()` **不检查长度**——摘要消息在 `chunkGroups` 里被永久豁免（:103），只能作为 `existingSummaryText` 喂给下次压缩，越滚越大；②`buildBatch(groups, 0, take)` 把 take 组全量拼成**一次** `completeChat`，危险区 take≈全部历史，压缩请求本身可能先超窗 → 400 非瞬时 → 本轮中止，形成"最需要压缩时压缩必失败"；③危险区（≥85%）**无条件**返回 true，绕过 5% 收益门槛，若保底组+常驻内容已占满，每轮仍会调一次压缩 LLM。
 **影响**：压缩成本失控；危险区可能出现"每轮压一次、每轮都不降"的空转。

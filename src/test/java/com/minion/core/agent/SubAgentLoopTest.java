@@ -194,14 +194,17 @@ public class SubAgentLoopTest {
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
                 llm, registry, confirm, ui, null, 1);
         sub.contextManager = cm;
-        Message pin = Message.user(ascii(4000)); // 1000 token
+        Message pin = Message.user(ascii(3000)); // 750 + 4 开销 = 754 token（不进原子组）
         pin.pinned = true;
         sub.messages().add(pin);
-        // TokenCounter 口径（每消息 +4）：9 条「x」+19 个填充字符 = 9 token、21 条「问N?」+16 个填充字符 = 10 token，
-        // 合计 291；保留区预算 0.2001×max = 240 只容最近 24 组（240）→ 可压量 54 token（恰为最旧 6 个 9-token 组），
-        // 既 > 0 又 < 门槛 60，危险区强制压缩才真正有内容可压。
+        // 实测 token 口径（每消息 +4）：9 条「x」+19 个填充字符 = 9 token、21 条「问N?」+16 个填充字符 = 10 token，
+        // 合计 291；system+任务提示 42、pin 754 → estimate 1087 ≈ 91%（阈值 828、危险区 1020、硬闸 1140）：
+        // 落在 [85%,95%) 危险区内且不触硬闸。保留区预算 0.2001×max = 240 只容最近 24 组（237）→ 可压量 54 token
+        // （恰为最旧 6 个 9-token 组），既 > 0 又 < 门槛 60，危险区强制压缩才真正有内容可压。
         // 旧版每组 5/6 token（合计 171）在新预算 240 下会全部落进保留区 → 可压量 0、「强制压缩一次」无法成立，
         // 故按实测 token 口径补填充字符把总量拉回区间（阈值/预算/断言语义不变）。
+        // pin 取 3000 字符（旧值 4000 → estimate 1337 ≈ 111%，越过硬闸 1140）：本用例只测「危险区 + 低收益」，
+        // 估值落在 85%~95% 区间才贴合场景，故按实测收窄。
         for (int i = 0; i < 30; i++) {
             sub.messages().add(Message.user(i < 9 ? "x" + ascii(19) : "问" + (i % 10) + "?" + ascii(16)));
         }
@@ -211,7 +214,7 @@ public class SubAgentLoopTest {
         llm.addTurn("子任务完成");
         assertEquals("子任务完成", sub.run());
         assertEquals("危险区强制压缩一次", 1, llm.completeChatRequests.size());
-        // 本场景压后 estimate ≈1200 仍 ≥ 阈值 → 命中 v2 事后分支：文案逐字锁定 + 全程只提示一次（不阻塞）
+        // 本场景压后 estimate ≈1086（≈90%）仍 ≥ 阈值 828 → 命中 v2 事后分支：文案逐字锁定 + 全程只提示一次（不阻塞）
         assertTrue("压后仍超阈值应提示 v2 文案（逐字）: " + ui.subNotices,
                 ui.subNotices.stream()
                         .filter(n -> n.matches("压缩后上下文仍占 \\d+%（大输出占满保留区）；有新内容可压时自动重试"))

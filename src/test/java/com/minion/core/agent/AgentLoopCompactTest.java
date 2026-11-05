@@ -127,7 +127,8 @@ public class AgentLoopCompactTest {
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
         loop.roundLimit = 25;
         // 每轮 1 个 example 工具，text 30000 字符 → 组 ≈ 15k token（arguments 7.5k + tool 结果 7.5k）；
-        // 保底 4 组（≈60k）：第 9 轮后 135k 触发首压 → 之后每 5 轮再涨 ≈75k 可再压 → 20 轮共 ≥2 次
+        // 阈值 138k、保底 4 组（≈60k）：第 9 轮 ≈135k 未达阈值，第 10 轮 ≈150k 触发首压 → 压后 ≈60k，
+        // 再攒约 6 轮（≈90k）又达阈值 → 20 轮共 ≥2 次（断言只要求 ≥2，不锁具体轮次）
         for (int r = 0; r < 20; r++) {
             ToolCall tc = new ToolCall();
             tc.id = "m" + r;

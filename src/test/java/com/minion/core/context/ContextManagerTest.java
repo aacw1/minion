@@ -342,10 +342,10 @@ public class ContextManagerTest {
         ContextManager cm = new ContextManager(400, llm, 0);
         List<Message> msgs = new ArrayList<Message>();
         for (int i = 0; i < 8; i++) {
-            msgs.add(Message.user("一二三四五六七八九十"));                        // 11 token
+            msgs.add(Message.user("一二三四五六七八九十"));                        // 12 token
             msgs.add(assistantWithTools("Read"));                                // 6 token
-            msgs.add(Message.toolResult("c_Read", "Read", "一二三四五六七八九十")); // 11 token
-            msgs.add(Message.assistant("一二三四五六七八九十"));                   // 11 token
+            msgs.add(Message.toolResult("c_Read", "Read", "一二三四五六七八九十")); // 12 token
+            msgs.add(Message.assistant("一二三四五六七八九十"));                   // 12 token
         }
         assertEquals("每链 3 组（user / 工具组 / 终答），共 24 组",
                 24, ContextManager.chunkGroups(msgs).size());
@@ -414,7 +414,14 @@ public class ContextManagerTest {
         ContextManager cm = new ContextManager(100, llm, 0);
         cm.compress(chains(12, "问题"));
         String systemPrompt = llm.lastRequestMessages.get(0).content;
-        assertTrue("提示词应含固定小节标题", systemPrompt.contains("## 目标与约束"));
+        String[] titles = {
+                "## 目标与约束", "## 已完成与决策", "## 关键文件与命令",
+                "## 错误与修复", "## 待办", "## 当前进行中与下一步"
+        };
+        for (String title : titles) {
+            assertTrue("提示词缺少固定小节标题: " + title, systemPrompt.contains(title));
+        }
+        assertTrue("提示词应要求旧摘要合并时不整段照抄", systemPrompt.contains("不要整段照抄"));
         assertTrue("提示词应要求空节写 (none)", systemPrompt.contains("(none)"));
         assertTrue("提示词应要求原样保留路径与命令", systemPrompt.contains("原样保留"));
         assertFalse("已删除字数上限", systemPrompt.contains("字以内"));
@@ -475,8 +482,16 @@ public class ContextManagerTest {
         ContextManager cm = new ContextManager(50, new FakeLlmClient(), 0,
                 ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
         assertEquals(ContextManager.SUB_AGENT_COMPRESS_SYSTEM, cm.compressSystem());
-        assertTrue("指令应含子代理小节骨架",
-                ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains("## 任务目标与验收标准"));
+        String[] titles = {
+                "## 任务目标与验收标准", "## 已完成步骤与结论", "## 已落盘文件的完整路径",
+                "## 错误与未完成项", "## 下一步"
+        };
+        for (String title : titles) {
+            assertTrue("子代理指令缺少固定小节标题: " + title,
+                    ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains(title));
+        }
+        assertTrue("子代理指令应要求旧摘要合并不整段照抄",
+                ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains("不要整段照抄"));
         assertTrue("指令应强调已落盘路径（后续汇报要引用）",
                 ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains("落盘"));
         assertFalse("子代理版同样不设字数上限",

@@ -36,7 +36,7 @@ public class ContextManager {
     /** 危险区保底：estimate ≥ 85%×max 时降为最新 1 组（保命压缩优先于保真） */
     static final int KEEP_CRITICAL_GROUPS = 1;
     /** 事前收益门槛：可压量 ≥ maxContextTokens × 本值 才值得压缩
-     *  （摘要输出本身 ~2-3.5k token，压少了净收益为负） */
+     *  （摘要含 6 个小节、逐节需条目，压少了净收益为负） */
     static final double MIN_COMPRESSIBLE_RATIO = 0.05;
     /** 危险区豁免：estimate ≥ maxContextTokens × 本值（贴近窗口）时无视门槛强制压缩保命 */
     static final double FORCE_COMPRESS_RATIO = 0.85;
