@@ -203,7 +203,7 @@ public class WorkspaceListView extends ListView<String> {
         Optional<ButtonType> r = a.showAndWait();
         if (r.isPresent() && r.get() == ButtonType.OK) {
             if (!manager.deleteWorkspace(name)) {
-                error("删除失败", "至少保留一个工作空间");
+                error("删除失败", "工作空间不存在或已被删除");
             }
             refresh();
         }

@@ -52,6 +52,7 @@ import javafx.stage.StageStyle;
 import javafx.util.Duration;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -74,6 +75,17 @@ public class MainWindow {
     /** 无活动会话时的空白占位（clearChatPane 后 setContent 用；视图内容保留在缓存中不销毁） */
     private final Region placeholder = new Region();
     private InputView inputView;
+    /** 无工作空间时的正文空状态（workspaces 为空才挂载；输入区同时隐藏） */
+    private EmptyWorkspaceView emptyWorkspaceView;
+    /** 侧栏会话「新建」按钮：无工作空间时禁用（点击会 createSession 返回 null） */
+    private Button newSessionBtn;
+    /** 新建按钮的两种 Tooltip（缓存复用：applyWorkspaceAvailability 会被反复调用，不能每次 new） */
+    private Tooltip tipNewSession;
+    private Tooltip tipNeedWorkspace;
+    private Label sessionEmptyHint;
+    private Label wsEmptyHint;
+    /** 工作空间列表提升为字段：空提示与刷新共用 */
+    private WorkspaceListView wsList;
     /** 运行状态指示器（正文区左下角悬浮齿轮+动态文案；仅当前激活会话运行时显示） */
     private RunningIndicator runningIndicator;
     /** 指示器当前归属的会话（FX 线程）：用户点选会话后立即切换，不等 ChatView 异步绑定完成。
@@ -132,7 +144,7 @@ public class MainWindow {
             if (h == null) return; // 已删会话的残留页签（理论上 onSessionDeleted 已清理）：忽略
             // 先切指示器归属：页签点击的视图切换是异步的，不能等 ChatView 绑定完才隐藏上一会话的加载态
             bindIndicator(h);
-            if (!manager.workspaces().currentName().equals(h.workspaceName)) {
+            if (!h.workspaceName.equals(manager.workspaces().currentName())) {
                 manager.switchWorkspace(h.workspaceName); // 页签与工作空间无关：自动切回所属空间
             }
             manager.activateSession(h); // deleted/空间守卫由 activateSession 内部处理
@@ -154,26 +166,33 @@ public class MainWindow {
                     if (chatView != null && chatView.handle() == h) clearChatPane();
                     if (indicatorSession == h) resetIndicator(); // 指示器归属被删会话：立即复位，防残留
                     sessionList.refresh();
+                    refreshSidebarHints();
                 },
                 this::bindIndicator); // 点击会话行：先切指示器归属，再异步加载视图
-        VBox.setVgrow(sessionList, Priority.ALWAYS);
         Label sessionTitle = new Label("会话");
         sessionTitle.getStyleClass().add("section-title");
         Region sessionSpacer = new Region();
         HBox.setHgrow(sessionSpacer, Priority.ALWAYS);
         SVGPath newSessionIcon = IconFactory.plus();
         IconFactory.size(newSessionIcon, 12);
-        Button newSession = new Button("新建");
-        newSession.setGraphic(newSessionIcon);
-        newSession.getStyleClass().add("btn-new");
-        newSession.setTooltip(new Tooltip("新建会话"));
-        newSession.setOnAction(e -> onNewSession());
-        HBox sessionHeader = new HBox(7, sessionTitle, sessionSpacer, newSession);
+        newSessionBtn = new Button("新建");
+        newSessionBtn.setGraphic(newSessionIcon);
+        newSessionBtn.getStyleClass().add("btn-new");
+        newSessionBtn.setTooltip(new Tooltip("新建会话"));
+        newSessionBtn.setOnAction(e -> onNewSession());
+        HBox sessionHeader = new HBox(7, sessionTitle, sessionSpacer, newSessionBtn);
         sessionHeader.setAlignment(Pos.CENTER_LEFT);
         sessionHeader.getStyleClass().add("sb-header");
-        VBox sessionBox = new VBox(6, sessionHeader, sessionList);
+        sessionEmptyHint = new Label("暂无会话");
+        sessionEmptyHint.getStyleClass().add("sb-empty");
+        sessionEmptyHint.setMouseTransparent(true);
+        sessionEmptyHint.setVisible(false);
+        StackPane sessionStack = new StackPane(sessionList, sessionEmptyHint);
+        StackPane.setAlignment(sessionEmptyHint, Pos.TOP_LEFT);
+        VBox.setVgrow(sessionStack, Priority.ALWAYS); // 原 sessionList 的 vgrow 移交 StackPane：会话区仍铺满侧栏上部
+        VBox sessionBox = new VBox(6, sessionHeader, sessionStack);
         VBox.setVgrow(sessionBox, Priority.ALWAYS);
-        final WorkspaceListView wsList = new WorkspaceListView(manager);
+        wsList = new WorkspaceListView(manager);
         Label wsTitle = new Label("工作空间");
         wsTitle.getStyleClass().add("section-title");
         Region wsSpacer = new Region();
@@ -188,7 +207,13 @@ public class MainWindow {
         HBox wsHeader = new HBox(7, wsTitle, wsSpacer, newWs);
         wsHeader.setAlignment(Pos.CENTER_LEFT);
         wsHeader.getStyleClass().add("sb-header");
-        VBox wsBox = new VBox(6, wsHeader, wsList);
+        wsEmptyHint = new Label("暂无工作空间");
+        wsEmptyHint.getStyleClass().add("sb-empty");
+        wsEmptyHint.setMouseTransparent(true);
+        wsEmptyHint.setVisible(false);
+        StackPane wsStack = new StackPane(wsList, wsEmptyHint);
+        StackPane.setAlignment(wsEmptyHint, Pos.TOP_LEFT);
+        VBox wsBox = new VBox(6, wsHeader, wsStack);
         sidebar.getChildren().setAll(sessionBox, wsBox);
 
         // 右侧：页签栏（会话 Tab）+ 消息区（ChatView）+ 输入区；间距 0，由各自内边距分隔
@@ -203,6 +228,9 @@ public class MainWindow {
         setupAutoScroll();
         WheelScrollAccelerator.attach(chatScroll); // 滚轮加速：每格固定像素滚动（替换 JavaFX 8 默认慢速比例滚动）
         inputView = new InputView(manager, MinionApp.config());
+        emptyWorkspaceView = new EmptyWorkspaceView(new Runnable() {
+            @Override public void run() { onNewWorkspace(wsList); } // 与侧栏「＋」同一入口
+        });
         // 运行状态指示器：正文区左下角悬浮（齿轮+动态文案），StackPane 叠加于消息区之上，不占布局
         runningIndicator = new RunningIndicator();
         StackPane chatHost = new StackPane(chatScroll, runningIndicator);
@@ -372,6 +400,7 @@ public class MainWindow {
                     viewCache.clear(); // 工作空间切换：不跨空间残留缓存视图；openedIds 保留（页签与空间无关）
                     wsList.refresh();
                     sessionList.refresh();
+                    applyWorkspaceAvailability(); // 工作空间增删：进入/退出空状态
                 });
             }
             @Override public void onSessionDeleted(SessionHandle h) {
@@ -381,12 +410,14 @@ public class MainWindow {
                     viewCache.remove(h.id); // 死页签清理（幂等：与 SessionListView.onDeleted 回调共存）
                     if (chatView != null && chatView.handle() == h) clearChatPane();
                     if (indicatorSession == h) resetIndicator(); // 指示器归属被删会话：复位（clearChatPane 已复位时幂等）
+                    refreshSidebarHints();
                 });
             }
             @Override public void onSessionsRestored() {
                 // 后台恢复完成（可能来自后台线程）：侧栏列表从空填充为历史会话
                 Platform.runLater(() -> {
                     if (sessionList != null) sessionList.refresh();
+                    refreshSidebarHints();
                 });
             }
             @Override public void onError(String message) {
@@ -411,6 +442,8 @@ public class MainWindow {
         ResizeHelper.attach(stage, frame); // 无边框窗口边缘/四角缩放
 
         stage.show();
+
+        applyWorkspaceAvailability(); // 首屏：无工作空间时直接进入空状态（不建默认空间）
 
         // 历史会话后台恢复（P1，2026-10-31）：恢复成本随会话数线性增长（JSON + AgentLoop + 事件重放），
         // 不再压在首屏之前——窗口先可用，侧栏随后经 onSessionsRestored 填充。
@@ -608,16 +641,57 @@ public class MainWindow {
         return scrollable <= 0 ? 1.0 : screens * viewport / scrollable;
     }
 
+    /** 无工作空间空状态判定（纯函数，供单测） */
+    static boolean showWorkspaceEmptyState(List<WorkspaceConfig> workspaces) {
+        return workspaces == null || workspaces.isEmpty();
+    }
+
+    /** 无工作空间时的界面态：唯一入口（启动、工作空间增删、切换后调用） */
+    private void applyWorkspaceAvailability() {
+        boolean none = showWorkspaceEmptyState(manager.workspaces().list());
+        if (inputView != null) {
+            inputView.setVisible(!none); // 整块隐藏（含占位），不占布局
+            inputView.setManaged(!none);
+        }
+        if (newSessionBtn != null) {
+            newSessionBtn.setDisable(none);
+            // Tooltip 缓存复用（幂等要求）：本方法在每次工作空间增删后都会调用，
+            // 每次 new Tooltip 会持续产生短命节点（同 applyTabHead 的 Tooltip 复用修法）
+            if (tipNewSession == null) {
+                tipNewSession = new Tooltip("新建会话");
+                tipNeedWorkspace = new Tooltip("请先创建工作空间");
+            }
+            newSessionBtn.setTooltip(none ? tipNeedWorkspace : tipNewSession);
+        }
+        if (none) {
+            if (chatView != null) { // 保险：无空间时不应存在激活会话
+                chatView.bind(false);
+                chatView = null;
+            }
+            chatScroll.setContent(emptyWorkspaceView);
+        } else if (chatView == null) {
+            chatScroll.setContent(placeholder); // 有空间但无会话：保持原空白占位
+        }
+        refreshSidebarHints();
+    }
+
+    /** 侧栏空提示：列表为空时显示（叠加在列表顶部，不改变列表高度规则） */
+    private void refreshSidebarHints() {
+        if (sessionEmptyHint != null) sessionEmptyHint.setVisible(manager.sessions().isEmpty());
+        if (wsEmptyHint != null) wsEmptyHint.setVisible(manager.workspaces().list().isEmpty());
+    }
+
     private void onNewSession() {
         SessionHandle h = manager.createSession(null); // titlePending，无页签
         if (h == null) return; // 终审修复：当前空间删除中（后台 awaitTermination ≤5s）被点击，createSession 返回 null，忽略即可
         sessionList.refresh(); // createSession 无 Listener 通知，UI 层自行刷新
+        refreshSidebarHints();
         manager.activateSession(h);
         // 会话激活后，onSessionActivated 回调在 show() 注册的监听器中绑定消息区与输入区
     }
 
     /** 新建工作空间弹窗（表单抽到 WorkspaceFormDialog：项目路径/主说明文件/技能路径 + 名称预校验） */
-    private void onNewWorkspace(WorkspaceListView wsList) {
+    private void onNewWorkspace(WorkspaceListView listView) {
         java.util.List<String> existing = new java.util.ArrayList<String>();
         for (WorkspaceConfig w : manager.workspaces().list()) existing.add(w.workSpaceName);
         WorkspaceFormDialog d = new WorkspaceFormDialog("新建工作空间",
@@ -634,7 +708,9 @@ public class MainWindow {
             a.setTitle("新建失败");
             a.showAndWait();
         }
-        wsList.refresh();
+        listView.refresh();
+        applyWorkspaceAvailability();                 // 首个空间：退出空状态（notifyWorkspaceChanged 已做一次，此处兜底）
+        if (inputView.isVisible()) inputView.focusInput();
     }
 
     private static final int TAB_TITLE_MAX = 16; // 页签标题截取长度（过长撑宽页签栏致标题栏错乱）

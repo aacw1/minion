@@ -597,6 +597,9 @@ public class InputView extends VBox {
         });
     }
 
+    /** 外部把焦点交还输入框（空状态新建工作空间成功后调用） */
+    public void focusInput() { input.requestFocus(); }
+
     /** 运行状态变化（MainWindow 转发，**调用方保证 FX 线程**）：P1-5 去掉内部 runLater——
      *  与页签/指示器共用同一次 FX 投递，同一次状态变化不再重复排队 3 个任务 */
     public void onRunningChanged(SessionHandle h, boolean running) {
