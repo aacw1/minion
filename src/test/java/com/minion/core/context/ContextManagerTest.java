@@ -93,15 +93,15 @@ public class ContextManagerTest {
     @Test
     public void hardcoded_metrics() {
         ContextManager cm = new ContextManager(100, new FakeLlmClient(), 0);
-        assertEquals(0.65, cm.threshold(), 1e-9);
+        assertEquals(0.69, cm.threshold(), 1e-9);
         assertEquals(5000, ContextManager.SUMMARY_MAX_CHARS);
-        assertEquals("保留区预算比例（0.13×max）", 0.2, ContextManager.KEEP_BUDGET_RATIO, 1e-9);
+        assertEquals("保留区预算比例（0.20×max）", 0.29, ContextManager.KEEP_BUDGET_RATIO, 1e-9);
         assertEquals("常态保底保留最近 4 组", 4, ContextManager.KEEP_MIN_GROUPS);
         assertEquals("危险区保底降为最新 1 组", 1, ContextManager.KEEP_CRITICAL_GROUPS);
         assertEquals("事前收益门槛", 0.05, ContextManager.MIN_COMPRESSIBLE_RATIO, 1e-9);
         assertEquals("危险区豁免", 0.85, ContextManager.FORCE_COMPRESS_RATIO, 1e-9);
-        assertTrue(cm.shouldCompress(chains(5, "问题")));   // 5 链（90 token）> 100×0.65
-        assertFalse(cm.shouldCompress(chains(2, "问题")));  // 2 链（36 token）< 65
+        assertTrue(cm.shouldCompress(chains(5, "问题")));   // 5 链（90 token）> 100×0.69
+        assertFalse(cm.shouldCompress(chains(2, "问题")));  // 2 链（36 token）< 69
     }
 
     /** systemTokens 计入 estimate（差值断言，不依赖具体 token 精度） */
@@ -112,31 +112,40 @@ public class ContextManagerTest {
         assertEquals(50, cm50.estimate(chains(2, "问题")) - cm0.estimate(chains(2, "问题")));
     }
 
-    /** 常态保底最近 4 组（超预算仍保）：max=260（阈值 169、保留预算 33＝33.8 截断、危险区 221），
-     *  chains(12) 24 组 216 token ∈ [169, 221) → 常态；从最新往前累加（12/6 交替）到 36 > 预算 33 仍继续，
-     *  保底满 4 组才允许 break → keep=4（4 条消息，超预算也保留）、take=20。
-     *  偏离说明（brief 原稿 max=100、8 条消息、超预算 13）：原稿下 204/216 token ≥ 危险区 85/221，
-     *  「未进危险区」前提不成立（实测保底会降为 1 组）；且 chains 每组仅 1 条消息（4 组 = 4 条消息，非 8 条）——
-     *  按实测口径（每链 18 token）校准窗口与数字，语义不变。 */
+    /** 常态保底最近 4 组（超预算仍保）：max=300（阈值 207、保留预算 60、危险区 255），
+     *  5 链 × 46 token（user「问题N」6 + assistant 51 个汉字 40）= 230 token ∈ [207, 255) → 常态；
+     *  从最新往前累加 40/6 交替 → 4 组 92 > 预算 60，但保底未满 4 组不许 break → keep=4、take=6 */
     @Test
     public void compress_keepsNewestFourGroupsEvenOverBudget() throws Exception {
         FakeLlmClient llm = new FakeLlmClient();
         llm.compressResult = "【摘要】要点";
-        ContextManager cm = new ContextManager(260, llm, 0);
-        List<Message> input = chains(12, "问题"); // 24 组 216 token
-        assertTrue("场景前提：超阈值且未进危险区（216 ∈ [169, 221)）",
-                cm.shouldCompress(input) && cm.estimate(input) < 221);
+        ContextManager cm = new ContextManager(300, llm, 0);
+        List<Message> input = chainsOf(5, 51); // 5 链 10 组 230 token
+        assertTrue("场景前提：超阈值且未进危险区（230 ∈ [207, 255)）",
+                cm.shouldCompress(input) && cm.estimate(input) < 255);
         List<Message> result = cm.compress(input);
         assertTrue(result.get(0).summary);
         List<Message> kept = result.subList(1, result.size());
         assertEquals("常态保底：最近 4 组（4 条消息）", 4, kept.size());
-        assertTrue("保底组自身超预算 33（截断前 33.8；36 token）也不压",
-                TokenCounter.estimateMessages(kept) > 33);
+        assertTrue("保底组自身超预算 60（92 token）也不压",
+                TokenCounter.estimateMessages(kept) > 60);
         assertSameSequence(lastN(input, kept.size()), kept); // 原消息连续后缀（组边界切割）
         assertTrue("早期组已压缩", llm.completeChatRequests.get(0).contains("[USER] 问题0"));
     }
 
-    /** 预算能装下最近多组时尽量多留（K>1）：max=1000（阈值 650、预算 130），chains(40) 80 组 720 token */
+    /** 每链 2 组（user「问题N」6 token + assistant 指定个数的汉字），大组场景用 */
+    private static List<Message> chainsOf(int chainCount, int assistantCjkChars) {
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < assistantCjkChars; i++) body.append('一');
+        List<Message> msgs = new ArrayList<Message>();
+        for (int i = 0; i < chainCount; i++) {
+            msgs.add(Message.user("问题" + i));
+            msgs.add(Message.assistant(body.toString()));
+        }
+        return msgs;
+    }
+
+    /** 预算能装下最近多组时尽量多留（K>1）：max=1000（阈值 690、预算 200），chains(40) 80 组 720 token */
     @Test
     public void compress_keepsMultipleGroupsWithinBudget() throws Exception {
         FakeLlmClient llm = new FakeLlmClient();
@@ -146,7 +155,7 @@ public class ContextManagerTest {
         assertTrue(cm.shouldCompress(input));
         List<Message> result = cm.compress(input);
         List<Message> kept = result.subList(1, result.size());
-        assertTrue("保留区不得超预算 130", TokenCounter.estimateMessages(kept) <= 130);
+        assertTrue("保留区不得超预算 200", TokenCounter.estimateMessages(kept) <= 200);
         assertTrue("应保留多组（不是保底 1 组）: " + kept.size(), kept.size() >= 2);
         assertSameSequence(lastN(input, kept.size()), kept);
     }
@@ -155,20 +164,20 @@ public class ContextManagerTest {
     @Test
     public void compress_allGroupsWithinBudget_returnsSameInstance() throws Exception {
         FakeLlmClient llm = new FakeLlmClient();
-        ContextManager cm = new ContextManager(10000, llm, 0); // 预算 1300 >> 全部组 216 token
+        ContextManager cm = new ContextManager(10000, llm, 0); // 预算 2001 >> 全部组 216 token
         List<Message> input = chains(12, "问题");
         assertSame(input, cm.compress(input));
         assertTrue(llm.completeChatRequests.isEmpty());
     }
 
-    /** 常态（未进危险区）：最新组自身超预算也保底 4 组：max=70（阈值 45.5、保留预算 9＝9.1 截断、危险区 59.5），
-     *  chains(3) = 6 组 54 token ∈ [45.5, 59.5) → keep=4（后 4 条消息），take=2、可压量 = 前 2 组 18 */
+    /** 常态（未进危险区）：最新组自身超预算也保底 4 组：max=70（阈值 48.3、保留预算 14、危险区 59.5），
+     *  chains(3) = 6 组 54 token ∈ [48.3, 59.5) → keep=4（后 4 条消息），take=2、可压量 = 前 2 组 18 */
     @Test
     public void compress_keepsNewestFourGroupsWhenNewestOverBudget() throws Exception {
         FakeLlmClient llm = new FakeLlmClient();
         llm.compressResult = "【摘要】要点";
         ContextManager cm = new ContextManager(70, llm, 0);
-        List<Message> input = chains(3, "问题"); // 6 组 54 token（实测，brief 推演 51）
+        List<Message> input = chains(3, "问题"); // 6 组 54 token（实测）
         assertTrue("场景前提：超阈值且未进危险区（54 < 59.5）",
                 cm.shouldCompress(input) && cm.estimate(input) < 59.5);
         List<Message> result = cm.compress(input);
@@ -180,15 +189,15 @@ public class ContextManagerTest {
     /** 危险区（≥85%×max）保底降为最新 1 组：同一历史常态保 4 组、危险区只保 1 组 */
     @Test
     public void compress_dangerZone_downgradesKeepToOneGroup() throws Exception {
-        List<Message> input = chains(4, "问题"); // 8 组 72 token（实测，brief 推演 68）
+        List<Message> input = chains(4, "问题"); // 8 组 72 token（实测）
         FakeLlmClient normalLlm = new FakeLlmClient();
         normalLlm.compressResult = "【摘要】要点";
-        ContextManager normal = new ContextManager(100, normalLlm, 0); // 阈值 65、危险区 85
+        ContextManager normal = new ContextManager(100, normalLlm, 0); // 阈值 69、危险区 85
         assertTrue(normal.shouldCompress(input));
         assertEquals("常态：72 < 危险区 85 → 保底 4 组", 4, normal.compress(input).size() - 1);
         FakeLlmClient dangerLlm = new FakeLlmClient();
         dangerLlm.compressResult = "【摘要】要点";
-        ContextManager danger = new ContextManager(60, dangerLlm, 0); // 阈值 39、危险区 51：72 ≥ 51
+        ContextManager danger = new ContextManager(60, dangerLlm, 0); // 阈值 41.4、危险区 51：72 ≥ 51
         assertTrue("场景前提：危险区（72 ≥ 51）", danger.estimate(input) >= 51);
         List<Message> result = danger.compress(input);
         assertEquals("危险区：降为保底最新 1 组", 2, result.size());
@@ -201,7 +210,7 @@ public class ContextManagerTest {
     public void compressibleTokens_matchesCompressedVolume() throws Exception {
         FakeLlmClient llm = new FakeLlmClient();
         llm.compressResult = "【摘要】要点";
-        ContextManager cm = new ContextManager(100, llm, 0); // 预算 13
+        ContextManager cm = new ContextManager(100, llm, 0); // 预算 20
         List<Message> input = chains(12, "问题");
         int total = TokenCounter.estimateMessages(input);
         long compressible = cm.compressibleTokens(input);
@@ -215,8 +224,8 @@ public class ContextManagerTest {
     @Test
     public void compress_groupCountAtOrBelowMinKeep_returnsSameInstance() throws Exception {
         FakeLlmClient llm = new FakeLlmClient();
-        ContextManager cm = new ContextManager(50, llm, 0); // 阈值 32.5、危险区 42.5
-        List<Message> input = chains(2, "问题"); // 4 组 36 token ∈ [32.5, 42.5)（实测，brief 推演 34）
+        ContextManager cm = new ContextManager(50, llm, 0); // max=50：阈值 34.5、危险区 42.5
+        List<Message> input = chains(2, "问题"); // 4 组 36 token ∈ [34.5, 42.5)
         assertTrue("场景前提：超阈值且未进危险区",
                 cm.shouldCompress(input) && cm.estimate(input) < 42.5);
         assertEquals("组数 ≤ 4：可压量 0", 0L, cm.compressibleTokens(input));
@@ -243,16 +252,16 @@ public class ContextManagerTest {
     /** worthCompressing：可压量不足门槛且未进危险区 → false；进入危险区（≥85%×max）→ true */
     @Test
     public void worthCompressing_dangerZoneForcesEvenIfYieldIsLow() {
-        // pinned 3200 字符 = 800 token（+4 overhead = 804）；30 组 = 9×5 + 21×6 = 171 token → 总量 975；
-        // max=1200：阈值 780、门槛 60、危险区 1020、保留预算 156 → 可压量仅 15（未进危险区）
+        // pinned 2800 字符 = 700 token（+4 overhead = 704）；46 组「问题N」= 276 → 总量 980；
+        // max=1300：阈值 897、门槛 65、危险区 1105、保留预算 260 → keep=43 组 258、可压量 18（< 65，未进危险区）
         List<Message> input = new ArrayList<Message>();
-        input.add(pinned(3200));
-        for (int i = 0; i < 30; i++) input.add(Message.user(i < 9 ? "x" : "问题" + i));
-        ContextManager low = new ContextManager(1200, new FakeLlmClient(), 0);
+        input.add(pinned(2800));
+        for (int i = 0; i < 46; i++) input.add(Message.user("问题" + i));
+        ContextManager low = new ContextManager(1300, new FakeLlmClient(), 0);
         assertTrue("场景前提：超阈值", low.shouldCompress(input));
-        assertEquals("场景前提：可压量仅 15", 15L, low.compressibleTokens(input));
+        assertEquals("场景前提：可压量仅 18", 18L, low.compressibleTokens(input));
         assertFalse("危险区外不压", low.worthCompressing(input));
-        ContextManager high = new ContextManager(1000, new FakeLlmClient(), 0); // 危险区 850
+        ContextManager high = new ContextManager(1100, new FakeLlmClient(), 0); // 危险区 935
         assertTrue("危险区（≥85%）强制压", high.worthCompressing(input));
     }
 
@@ -324,8 +333,9 @@ public class ContextManagerTest {
     }
 
     /** 切割边界只落在原子组边界：保留区是原消息的连续后缀，且 assistant(tool_calls) 的工具结果紧随其后。
-     *  8 链（每链 3 组：user 11 token / 工具组[assistant 6 + tool 11] 17 token / 终答 11 token）共 24 组 312 token，
-     *  max=400（阈值 260、保留预算 52、门槛 20）：从最新往前累计 50 ≤ 52 → keep=4（组 20..23）、take=20 */
+     *  8 链（每链 3 组：user 12 token / 工具组[assistant 6 + tool 12] 18 token / 终答 12 token）共 24 组 336 token，
+     *  max=400（阈值 276、保留预算 80、门槛 20）：从最新往前累计 12+18+12+12+18 = 72 ≤ 80 → 下一组 12 → 84 > 80
+     *  → keep=5（组 19..23）、take=19 */
     @Test
     public void compress_boundaryFallsOnGroupBoundary_keepsToolPairing() throws Exception {
         FakeLlmClient llm = new FakeLlmClient();

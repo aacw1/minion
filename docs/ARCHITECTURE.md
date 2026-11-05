@@ -122,7 +122,7 @@ com.minion
 
 - `SkillManager`：扫描 `skills/<名>/SKILL.md`（superpowers 格式）或 `skills/<名>.skill.md`，YAML frontmatter 解析；`scanTree(root, maxDepth, maxCount)` 递归扫描任意目录树（跳过 .git/node_modules/target 等噪声目录，深度/数量触顶截断并回告警，不抛异常），产出带 `[项目]` 来源标注的技能
 - `SkillSet`：内置技能 + 项目级技能合并器——`resolve(projectDir)` 每次实扫（SkillSet 自身无缓存；调用方 `SessionManager` 按空间缓存扫描结果、配置变更时失效），同名（忽略大小写）项目级覆盖内置，产出**不可变快照**；`[项目]` 技能排在内置之前
-- `ContextManager` / `TokenCounter`：上下文压缩（达 maxContextTokens×0.65 触发；按**原子组**切割——有工具调用的 assistant 与其后 tool 结果捆一组、普通 user/assistant 各自一组，保留区按 token 预算 0.13×max（比例 0.2×触发阈值）从最新往前保留、常态保底最近 4 组（危险区降 1 组），其余早期组整体并入摘要；`compressibleTokens`（可压量）/ `worthCompressing`（5%×max 收益门槛、85%×max 危险区豁免）；摘要置前、上限 5000 字，全部旧摘要并入输入；单次调用不递归，失败抛 LlmException 由调用方按重试策略处理，耗尽中止本轮）；压缩指令可定制（默认主代理版，子代理传 `SUB_AGENT_COMPRESS_SYSTEM` 定制版）；**P1-3**：`evaluate(messages)` 一次扫描返回 `Evaluation{used/max/groups/keep/take/compressible/shouldCompress/worthCompressing/forceZone/hardLimit/percent}`（兼容入口 shouldCompress/worthCompressing/compressibleTokens/estimate 内部委托，语义不变）；`calibrate(actualInputTokens, 请求前估算)` 用真实 usage 修正估算（比值 clamp 0.8~1.5、EMA 0.5，usage < 200 token 或比值越界 0.5~3.0 时忽略）；`HARD_LIMIT_RATIO=0.95` 发送前硬闸；`TokenCounter` 按 code point 估算、CJK 覆盖假名/谚文/扩展 A-B/兼容与全角区、emoji 1.5 token/个（ASCII 与 BMP 汉字权重不变）
+- `ContextManager` / `TokenCounter`：上下文压缩（达 maxContextTokens×0.69 触发；按**原子组**切割——有工具调用的 assistant 与其后 tool 结果捆一组、普通 user/assistant 各自一组，保留区按 token 预算 0.2001×max ≈ 0.20×max（比例 0.29×触发阈值）从最新往前保留、常态保底最近 4 组（危险区降 1 组），其余早期组整体并入摘要；`compressibleTokens`（可压量）/ `worthCompressing`（5%×max 收益门槛、85%×max 危险区豁免）；摘要置前、上限 5000 字，全部旧摘要并入输入；单次调用不递归，失败抛 LlmException 由调用方按重试策略处理，耗尽中止本轮）；压缩指令可定制（默认主代理版，子代理传 `SUB_AGENT_COMPRESS_SYSTEM` 定制版）；**P1-3**：`evaluate(messages)` 一次扫描返回 `Evaluation{used/max/groups/keep/take/compressible/shouldCompress/worthCompressing/forceZone/hardLimit/percent}`（兼容入口 shouldCompress/worthCompressing/compressibleTokens/estimate 内部委托，语义不变）；`calibrate(actualInputTokens, 请求前估算)` 用真实 usage 修正估算（比值 clamp 0.8~1.5、EMA 0.5，usage < 200 token 或比值越界 0.5~3.0 时忽略）；`HARD_LIMIT_RATIO=0.95` 发送前硬闸；`TokenCounter` 按 code point 估算、CJK 覆盖假名/谚文/扩展 A-B/兼容与全角区、emoji 1.5 token/个（ASCII 与 BMP 汉字权重不变）
 - `ContextCompressor`：压缩执行器（单次 `compress` + 瞬时错误长重试——分类间隔/墙钟 12 分钟/100ms 中断轮询；主代理自动压缩、/compact 与子代理压缩共用，成功/无可压缩/失败/中断由 `Result` 返回，文案由调用方决定）
 - `SessionStore`：会话 JSON 落盘（原子写；每次 API 请求完成后写盘），目录 `session/<workSpaceName>/`
 - `SessionTempCleaner`：启动孤儿兜底清理——`.session/tmp` 下无对应 `session/*/*.json` 且 mtime 超 1 小时的会话目录递归删除（正常删除由 SessionManager 删会话/工作空间时递归清理；生命周期=会话生命周期，取代旧 3 天过期）
@@ -225,7 +225,7 @@ com.minion
 | Read full 单次输出上限 | 100000 | ReadTool |
 | 入历史闸门 Read 放宽上限 | 100000 | ToolOutputGate |
 | DB 工具结果超限落盘 tmpDir | `<jarDir>/.session/tmp/<sessionId>/db-*.md` | OutputDump |
-| 压缩保留区预算（=max×0.65×0.2）/ 保底组数 / 收益门槛 / 危险区 / 发送前硬闸 | 0.13×max（配比 0.2）/ 常态 4 组（危险区 1 组）/ 5%×max / 85%×max / 95%×max | ContextManager |
+| 压缩保留区预算（=max×0.69×0.29）/ 保底组数 / 收益门槛 / 危险区 / 发送前硬闸 | 0.2001×max ≈ 0.20×max（配比 0.29）/ 常态 4 组（危险区 1 组）/ 5%×max / 85%×max / 95%×max | ContextManager |
 | token 估算校准系数区间 / 可信度闸门 | 0.8~1.5（EMA 0.5）/ 真实 ≥200 token 且比值 0.5~3.0 | ContextManager |
 | 流式合并窗口（按累计字符） / 事件缓冲上限 / 视图缓存上限 | 80 / 150 / 250ms（2 万 / 5 万字符起） / 5000 条 / 4 个 | ChatView.StreamFlushPolicy / EventList / ViewCache |
 | 文件补全单次遍历上限 / 目录缓存 TTL | 20000 条 / 5 分钟 | FileSuggester |

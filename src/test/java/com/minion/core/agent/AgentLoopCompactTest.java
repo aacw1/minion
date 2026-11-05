@@ -27,9 +27,9 @@ public class AgentLoopCompactTest {
     public TemporaryFolder tmp = new TemporaryFolder();
 
     /** 预置 4 轮普通历史 = 8 个原子组（48 token；每条「历史N」/「回复N」= 2 中文 + 1 数字 ≈ 1.65 → 2 token，
-     *  加每消息 4 开销 = 6）：max=50 时 48+本轮 user 7 = 55 ≥ 阈值 32.5，
-     *  且已进危险区（≥50×0.85=42.5）→ 强制压缩；max=100 时 48+6 = 54 < 阈值 65 → 不自动压缩，
-     *  仅手动 /compact 时按保留区预算（13 token）保留、保底最近 4 组（新语义）：此时消息含本轮
+     *  加每消息 4 开销 = 6）：max=50 时 48+本轮 user 7 = 55 ≥ 阈值 34.5，
+     *  且已进危险区（≥50×0.85=42.5）→ 强制压缩；max=100 时 48+6 = 54 < 阈值 69 → 不自动压缩，
+     *  仅手动 /compact 时按保留区预算（20 token）保留、保底最近 4 组（新语义）：此时消息含本轮
      *  user/回复共 10 组×6 token，keep=4 → 可压 6 组 = 36 token（若仅 seed 8 组则可压 4 组） */
     private static void seedHistory(AgentLoop loop) {
         for (int i = 0; i < 4; i++) {
@@ -47,7 +47,7 @@ public class AgentLoopCompactTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
         ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
-        // 小上下文上限，快速触发压缩（50×0.65=32.5；seed 8 组 48 + 本轮 user「触发压缩」7 = 55 ≥ 危险区 42.5 → 强制压缩）
+        // 小上下文上限，快速触发压缩（50×0.69=34.5；seed 8 组 48 + 本轮 user「触发压缩」7 = 55 ≥ 危险区 42.5 → 强制压缩）
         ContextManager cm = new ContextManager(50, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
@@ -74,7 +74,7 @@ public class AgentLoopCompactTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
         ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
-        ContextManager cm = new ContextManager(200000, llm, 0); // 阈值 130k、门槛 10k、预算 26k、危险区 170k
+        ContextManager cm = new ContextManager(200000, llm, 0); // 阈值 138k、门槛 10k、预算 40k、危险区 170k
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
                 confirm, ui, cm,
@@ -82,10 +82,10 @@ public class AgentLoopCompactTest {
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
         loop.roundLimit = 20;
-        // pinned 120k token（480000 字符）+ 4 组各 3k（12000 字符）：可压量 ≈ 3k < 门槛 10k，estimate ≈ 132k ∈ [130k,170k)
-        // 说明：brief 原给的 pin 420000 字符实测仅 105004 token，pin+4 组 = 117020 < 阈值 130000，
-        // 场景前提不成立（大窗口 + 小历史本就无任何可压量），故按实际 token 口径改为 480000 字符。
-        Message pin = Message.user(ascii(480000));
+        // pinned 135k token（540000 字符）+ 4 组各 3k（12000 字符）= 147020 ∈ [138k,170k)：可压量 0 < 门槛 10k
+        // 说明：原 480000 字符实测 120004 token，总量 132020 < 新阈值 138000，场景前提不成立，故加量到 540000。
+        // 加本轮 user 15k 后 ≈162k 仍 < 危险区 170k（保住「暂缓」而非「危险区强制压」的前提）。
+        Message pin = Message.user(ascii(540000));
         pin.pinned = true;
         loop.messages().add(pin);
         for (int i = 0; i < 4; i++) loop.messages().add(Message.user(ascii(12000)));
@@ -118,7 +118,7 @@ public class AgentLoopCompactTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
         ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
-        ContextManager cm = new ContextManager(200000, llm, 0); // 阈值 130k、门槛 10k、预算 26k、危险区 170k
+        ContextManager cm = new ContextManager(200000, llm, 0); // 阈值 138k、门槛 10k、预算 40k、危险区 170k
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
                 confirm, ui, cm,
@@ -144,7 +144,13 @@ public class AgentLoopCompactTest {
         assertEquals("完成", loop.messages().get(loop.messages().size() - 1).content);
     }
 
-    /** 危险区（≥85%×max）：可压量不足门槛也强制压缩一次（保命） */
+    /** 危险区（≥85%×max）：可压量不足门槛也强制压缩一次（保命）。
+     *  实测 token 口径（max=1200：阈值 828、门槛 60、保留预算 0.2001×max = 240、危险区 1020、硬闸 1140）：
+     *  - pinned 3200 字符 = 800 + 4 开销 = 804；30 组各 9 token（「x」+19 个填充字符 = 20 ASCII →
+     *    ceil(5.0)+4；「问N」+16 个填充字符 → ceil(0.7+0.25+4.0)+4）→ 804 + 270 = 1074
+     *    ∈ [1020, 1140)：危险区但未触硬闸；
+     *  - 保留预算 240 只容 26 组（234）→ keep=26、take=4、可压量 36（> 0 且 < 门槛 60）；
+     *  - 加本轮 user「触发压缩」7 → 1081，keep=26、take=5 → 危险区强制压缩一次（可压量仍不足门槛）。 */
     @Test
     public void autoCompress_dangerZone_compressesDespiteLowYield() throws Exception {
         Config config = Config.load(tmp.getRoot().toPath());
@@ -154,7 +160,7 @@ public class AgentLoopCompactTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
         ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
-        ContextManager cm = new ContextManager(1200, llm, 0); // 阈值 780、门槛 60、预算 156、危险区 1020
+        ContextManager cm = new ContextManager(1200, llm, 0); // 阈值 828、门槛 60、预算 240、危险区 1020
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
                 confirm, ui, cm,
@@ -162,21 +168,24 @@ public class AgentLoopCompactTest {
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
         loop.roundLimit = 20;
-        Message pin = Message.user(ascii(4000)); // 1000 token → estimate ≥ 危险区
+        Message pin = Message.user(ascii(3200)); // 804 token（pinned 不入组，只抬总量）
         pin.pinned = true;
         loop.messages().add(pin);
-        for (int i = 0; i < 30; i++) loop.messages().add(Message.user(i < 9 ? "x" : "问" + (i % 10)));
+        for (int i = 0; i < 30; i++) {
+            // 每组 9 token：旧版每组 5 token（30 组 150 < 新预算 240）会全部落进保留区 → 可压量 0、压不动
+            loop.messages().add(Message.user(i < 9 ? "x" + ascii(19) : "问" + (i % 10) + ascii(16)));
+        }
         assertTrue("场景前提：超阈值", cm.shouldCompress(loop.messages()));
         assertTrue("场景前提：进危险区", cm.estimate(loop.messages()) >= 1020);
         assertTrue("场景前提：强制压", cm.worthCompressing(loop.messages()));
-        assertTrue("场景前提：可压量不足门槛", cm.compressibleTokens(loop.messages()) < 60);
+        assertTrue("场景前提：可压量不足门槛（36）", cm.compressibleTokens(loop.messages()) < 60);
         llm.addTurn("压缩后回复");
         loop.runUserTurn("触发压缩");
         assertEquals("危险区强制压缩一次", 1, llm.completeChatRequests.size());
     }
 
-    /** 事故回归（设计 §3.2-1）：max=200000（阈值 130k、保留预算 26k、门槛 10k、危险区 170k），
-     *  6 组各 25004 token（总 150024 ∈ [130k,170k)）→ 一次压缩后 estimate < 阈值，提示「降低至」且不含「仍占」 */
+    /** 事故回归（设计 §3.2-1）：max=200000（阈值 138k、保留预算 40k、门槛 10k、危险区 170k），
+     *  6 组各 25004 token（总 150024 ∈ [138k,170k)）→ 一次压缩后 estimate < 阈值，提示「降低至」且不含「仍占」 */
     @Test
     public void autoCompress_regressionScenario_compressesBelowThreshold() throws Exception {
         Config config = Config.load(tmp.getRoot().toPath());
@@ -197,7 +206,7 @@ public class AgentLoopCompactTest {
         for (int i = 0; i < 6; i++) loop.messages().add(Message.user(ascii(100000)));
         assertTrue("场景前提：超阈值未进危险区",
                 cm.shouldCompress(loop.messages()) && cm.estimate(loop.messages()) < 170000);
-        assertEquals("场景前提：常态保底 4 组（预算 26000 只容 1 组，保底 4 组 × 25004 = 100016），本次压掉前 2 组",
+        assertEquals("场景前提：常态保底 4 组（预算 40020 只容 1 组 25004，保底 4 组 × 25004 = 100016），本次压掉前 2 组",
                 50008L, cm.compressibleTokens(loop.messages()));
         llm.addTurn("完成");
         loop.runUserTurn("继续");
@@ -209,9 +218,9 @@ public class AgentLoopCompactTest {
                 ui.warnings.stream().anyMatch(w -> w.contains("仍占")));
     }
 
-    /** 常态保底 4 组：最近 4 组不进入压缩批次（max=200000：阈值 130k、门槛 10k、预算 26k、危险区 170k）；
+    /** 常态保底 4 组：最近 4 组不进入压缩批次（max=200000：阈值 138k、门槛 10k、预算 40k、危险区 170k）；
      *  seed 6 组各 25k token（内容带标记 G0..G5）+ 本轮 user 共 7 组 → 保底 G3/G4/G5+本轮 user，批次只含 G0..G2。
-     *  实测口径：每组 = ceil((2+100000)×0.25)+4 = 25005 token，seed+本轮 user = 150036 ∈ [130k,170k)，
+     *  实测口径：每组 = ceil((2+100000)×0.25)+4 = 25005 token，seed+本轮 user = 150036 ∈ [138k,170k)，
      *  非危险区（保底 4 组）；可压 G0..G2 = 75015 ≥ 门槛 10k。 */
     @Test
     public void autoCompress_keepsNewestFourGroupsOutOfBatch() throws Exception {
@@ -246,9 +255,9 @@ public class AgentLoopCompactTest {
     }
 
     /** 保底 4 组占满可压量 → 暂缓（不调 LLM）；任务推进使最早大组滑出保底 →
-     *  可压量恢复，同一回合自动压缩（max=200000：阈值 130k、门槛 10k、预算 26k、危险区 170k）。
+     *  可压量恢复，同一回合自动压缩（max=200000：阈值 138k、门槛 10k、预算 40k、危险区 170k）。
      *  实测口径：seed 每组 = ceil((2+180000)×0.25)+4 = 45005 token，3 组 + 本轮 user 15004 = 150019
-     *  ∈ [130k,170k) → keep=4 恰好占满（可压 0）；小工具组 = assistant 10 + 回显 6 = 16 token，
+     *  ∈ [138k,170k) → keep=4 恰好占满（可压 0）；小工具组 = assistant 10 + 回显 6 = 16 token，
      *  推进后 5 组：保底 4 组（工具组+user+H1+H2），H0 滑出 → 可压 45005。 */
     @Test
     public void autoCompress_slidesOutOfFourKeep_thenCompresses() throws Exception {
@@ -268,7 +277,7 @@ public class AgentLoopCompactTest {
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
         loop.roundLimit = 10;
         for (int i = 0; i < 3; i++) loop.messages().add(Message.user("H" + i + ascii(180000))); // 每组 ≈45k
-        // 场景前提（自证）：+ 本轮 user 15k = 4 组 ≈150k ∈ [130k,170k)，保底 4 组占满 → 可压量 0
+        // 场景前提（自证）：+ 本轮 user 15k = 4 组 ≈150k ∈ [138k,170k)，保底 4 组占满 → 可压量 0
         List<Message> probe = new ArrayList<Message>(loop.messages());
         probe.add(Message.user(ascii(60000)));
         assertTrue("场景前提：超阈值未进危险区",
@@ -301,7 +310,7 @@ public class AgentLoopCompactTest {
      *  实测口径：seed 每组 45005 token（同上一用例），3 组 + 本轮 user 15004 = 150019 → 暂缓；
      *  工具组 = assistant（arguments ceil(200011×0.25)+6 = 50009）+ tool 结果（原 200006 字符经
      *  ToolOutputGate 30000 字符上限截断 ≈7500 token）≈ 57500 → 推进后 ≈207.5k ≥ 危险区 170k。
-     *  鉴别力（唯一标记 DANGER_MARK）：危险区 keep=1 时只有最新组（工具组 ≈57.5k &gt; 保留预算 26k）
+     *  鉴别力（唯一标记 DANGER_MARK）：危险区 keep=1 时只有最新组（工具组 ≈57.5k &gt; 保留预算 40k）
      *  被留、本轮 user 组（第 2 新，≈15k）必进批次；常态保底 4 组则 keep=4（工具组/user 组/D2/D1）
      *  → 批次仅剩 D0、不含标记。变异实验：KEEP_CRITICAL_GROUPS 改 2 或 4 时本断言自身 RED
      *  （KEEP_CRITICAL_GROUPS=4 → 批次 = D0 一个组）。 */
@@ -324,7 +333,7 @@ public class AgentLoopCompactTest {
         loop.roundLimit = 10;
         for (int i = 0; i < 3; i++) loop.messages().add(Message.user("D" + i + ascii(180000))); // 每组 ≈45k
         List<Message> probe = new ArrayList<Message>(loop.messages());
-        probe.add(Message.user(DANGER_MARK + ascii(60000))); // +15k → 4 组 ≈150k ∈ [130k,170k)
+        probe.add(Message.user(DANGER_MARK + ascii(60000))); // +15k → 4 组 ≈150k ∈ [138k,170k)
         assertTrue("场景前提：超阈值未进危险区",
                 cm.shouldCompress(probe) && cm.estimate(probe) < 170000);
         assertFalse("场景前提：保底 4 组占满可压量 → 暂缓", cm.worthCompressing(probe));
@@ -352,7 +361,7 @@ public class AgentLoopCompactTest {
         assertEquals("本轮未被卡死", "完成", loop.messages().get(loop.messages().size() - 1).content);
     }
 
-    /** 保底组自身超预算（设计 §3.2-2）：本轮 user 64 token ＞ 保留预算 6.5 →
+    /** 保底组自身超预算（设计 §3.2-2）：本轮 user 64 token ＞ 保留预算 10 →
      *  压后仍超阈值：提示「自动压缩后上下文仍占」恰好 1 次、不谎报「降低至」、不阻塞本轮请求 */
     @Test
     public void autoCompress_newestGroupOverBudget_warnsStillOverAfterCompress() throws Exception {
@@ -363,7 +372,7 @@ public class AgentLoopCompactTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
         ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
-        ContextManager cm = new ContextManager(50, llm, 0); // 阈值 32.5、保留预算 6.5、门槛 2.5、危险区 42.5
+        ContextManager cm = new ContextManager(50, llm, 0); // 阈值 34.5、保留预算 10、门槛 2.5、危险区 42.5
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
                 confirm, ui, cm,
@@ -372,7 +381,7 @@ public class AgentLoopCompactTest {
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
         loop.roundLimit = 10;
         seedHistory(loop);              // 8 组 48 token（可压量 42 ≥ 门槛 2.5）
-        // 场景前提：保底组（本轮 user 64 > 预算 6.5）超预算且已进危险区；seed 48 ≥ 危险区 42.5
+        // 场景前提：保底组（本轮 user 64 > 预算 10）超预算且已进危险区；seed 48 ≥ 危险区 42.5
         assertTrue("场景前提：保底组超预算且已进危险区",
                 cm.shouldCompress(loop.messages()) && cm.estimate(loop.messages()) >= 42.5
                         && cm.compressibleTokens(loop.messages()) >= 2.5);
@@ -391,7 +400,7 @@ public class AgentLoopCompactTest {
      *  大组滑出保留区、可压量恢复 → 同一回合**能再次压缩**，且「仍占」提示走同一分支但已被去重
      *  （不阻塞压缩、不卡死本轮）。
      *
-     *  构造（max=50：阈值 32.5、保留预算 6.5、门槛 2.5、危险区 42.5）：
+     *  构造（max=50：阈值 34.5、保留预算 10、门槛 2.5、危险区 42.5）：
      *  - seedHistory：8 组 48 token；
      *  - 本轮 user 240 字符 = 64 token ＞ 保留预算 → 首压只能压掉 seed（48），保底保留本轮 user
      *    → 压后 17（摘要）+ 64 = 81 ≥ 阈值 → 首次「仍占」并置去重标记；
@@ -400,7 +409,7 @@ public class AgentLoopCompactTest {
      *    仍 ≥ 阈值）→ 命中同一「仍占」分支但已去重，提示仍只有 1 条；
      *  - 收尾「完成」：本轮未被卡死。
      *  说明：本用例只放 1 轮工具、且工具组偏大——循环顶每次请求前都判压缩，若用 2 轮小工具
-     *  （组 14 token），第 3 次压缩的保留组不足以撑过阈值（17 + 14 = 31 < 32.5），
+     *  （组 14 token），第 3 次压缩的保留组不足以撑过阈值（17 + 14 = 31 < 34.5），
      *  「仍占」去重分支不会被真正走到（会走「降低至」），用例会失去鉴别力。 */
     @Test
     public void autoCompress_afterStillOver_nextToolRoundCompressesAgain() throws Exception {
@@ -425,8 +434,8 @@ public class AgentLoopCompactTest {
         probe.add(Message.user(ascii(240)));
         assertTrue("场景前提：超阈值", cm.shouldCompress(probe));
         assertEquals("场景前提：首压可压量 = seed 8 组 48 token", 48L, cm.compressibleTokens(probe));
-        assertTrue("场景前提：保底组（本轮 user 64 token）自身即超保留预算与阈值 32.5",
-                cm.estimate(Collections.singletonList(probe.get(probe.size() - 1))) > 32.5);
+        assertTrue("场景前提：保底组（本轮 user 64 token）自身即超保留预算与阈值 34.5",
+                cm.estimate(Collections.singletonList(probe.get(probe.size() - 1))) > 34.5);
         // 新工具轮：工具组 ≈ 45 token（arguments 71 字符 + 回显 66 字符），成新保底组
         ToolCall tc = new ToolCall();
         tc.id = "g1";
@@ -466,8 +475,8 @@ public class AgentLoopCompactTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
         ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
-        // max=100（阈值 65、保留预算 13）：seed 8 组 48 + 本轮 user「问题」6 = 54 < 65 不自动压缩；
-        // 新语义下大窗口 + 小历史无可压量（保留预算 13000 ≫ 54），手动压缩会返回「暂无可压缩」，故改小上限
+        // max=100（阈值 69、保留预算 20）：seed 8 组 48 + 本轮 user「问题」6 = 54 < 69 不自动压缩；
+        // 新语义下大窗口 + 小历史无可压量（保留预算 ≫ 54），手动压缩会返回「暂无可压缩」，故改小上限
         ContextManager cm = new ContextManager(100, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
@@ -597,7 +606,7 @@ public class AgentLoopCompactTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
         ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
-        ContextManager cm = new ContextManager(50, llm, 0); // 50×0.65=32.5 触发
+        ContextManager cm = new ContextManager(50, llm, 0); // 50×0.69=34.5 触发
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
                 confirm, ui, cm,
@@ -678,7 +687,7 @@ public class AgentLoopCompactTest {
         ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         // max=100：同 compactNow_compressesImmediately——大窗口下小历史无任何可压量，
         // 手动压缩会直接返回「暂无可压缩」而不进失败路径，故用能压出内容的窗口上限
-        ContextManager cm = new ContextManager(100, llm, 0); // 54 < 阈值 65：不自动压缩，只走手动路径
+        ContextManager cm = new ContextManager(100, llm, 0); // 54 < 阈值 69：不自动压缩，只走手动路径
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
                 confirm, ui, cm,

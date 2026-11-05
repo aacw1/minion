@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.List;
 
 /** 上下文管理：token 估算、阈值判断、单次压缩（保留区外的早期原子组 → 摘要置前）。
- *  阈值 0.65 / 保留区预算 0.13×max（＝阈值 × KEEP_BUDGET_RATIO）/ 保留区常态保底最近 4 组
+ *  阈值 0.69 / 保留区预算 0.20×max（＝阈值 × KEEP_BUDGET_RATIO）/ 保留区常态保底最近 4 组
  *  （危险区 estimate ≥ 85%×max 时降为 1 组）/ 摘要上限 5000 字
  *  为硬编码常量（不进模型配置，只保留 maxContextTokens）。
  *  压缩失败不再降级：直接抛 LlmException，由 AgentLoop 按重试策略处理。
@@ -29,10 +29,10 @@ public class ContextManager {
     /** 摘要输出上限（字符）：写入压缩器 system 提示词 */
     static final int SUMMARY_MAX_CHARS = 5000;
     /** 触发阈值（estimate >= maxContextTokens × THRESHOLD） */
-    static final double THRESHOLD = 0.65;
-    /** 保留区预算比例：保留区 token 预算 = maxContextTokens × THRESHOLD × 本值 = 0.13×max
-     *  （触发量的 20% 留给保留区，其余 80% 为压缩目标） */
-    static final double KEEP_BUDGET_RATIO = 0.2;
+    static final double THRESHOLD = 0.69;
+    /** 保留区预算比例：保留区 token 预算 = maxContextTokens × THRESHOLD × 本值 = 0.2001×max ≈ 0.20×max
+     *  （触发量的 29% 留给保留区，其余 71% 为压缩目标） */
+    static final double KEEP_BUDGET_RATIO = 0.29;
     /** 常态保底保留的最近原子组数：最近 4 组无条件保留（哪怕合计超保留区预算）——正在进行的任务链不可丢 */
     static final int KEEP_MIN_GROUPS = 4;
     /** 危险区保底：estimate ≥ 85%×max 时降为最新 1 组（保命压缩优先于保真） */
@@ -155,7 +155,7 @@ public class ContextManager {
     /** 上下文窗口上限（AgentLoop 压缩百分比计算用） */
     public int maxTokens() { return maxContextTokens; }
 
-    /** 自动压缩阈值（0~1，恒 0.65；GUI 悬停"剩余x%自动压缩"计算用） */
+    /** 自动压缩阈值（0~1，恒 0.69；GUI 悬停"剩余x%自动压缩"计算用） */
     public double threshold() { return THRESHOLD; }
 
     // ---------------- P1-3：估算校准 ----------------
@@ -299,7 +299,7 @@ public class ContextManager {
     }
 
     /** 压缩：单次 LLM 调用，无递归、无降级。
-     *  - 返回入参同一实例（引用相等）＝ 暂无可压缩（无原子组、组数 ≤ 保底组数，或全部组都在保留区预算 0.13×max 内）；
+     *  - 返回入参同一实例（引用相等）＝ 暂无可压缩（无原子组、组数 ≤ 保底组数，或全部组都在保留区预算 0.20×max 内）；
      *  - 成功：返回「system 原样 + 新摘要置前 + pinned 原样 + 未压缩原子组」——保留区 = 预算内最近 K 组、
      *    常态保底最近 4 组（危险区 estimate ≥ 85%×max 降 1 组）；
      *  - 失败（请求异常/空摘要）：抛 LlmException，由调用方按重试策略处理。 */

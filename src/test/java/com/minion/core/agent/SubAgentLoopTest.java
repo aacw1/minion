@@ -93,7 +93,7 @@ public class SubAgentLoopTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
-        ContextManager cm = new ContextManager(1200, llm, 0); // 阈值 780、门槛 60、预算 156、危险区 1020
+        ContextManager cm = new ContextManager(1200, llm, 0); // 阈值 828、门槛 60、预算 240、危险区 1020
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
                 llm, registry, confirm, ui, null, 1);
         sub.contextManager = cm;
@@ -120,9 +120,9 @@ public class SubAgentLoopTest {
      *  （新工具轮）使被保底保留的大组滑出保留区、可压量恢复 → 全程**能再次压缩**，且
      *  「压缩后上下文仍占」提示走同一分支但已被去重（子代理全程一次，不阻塞压缩）。
      *
-     *  构造（max=50：阈值 32.5、保留预算 6.5、门槛 2.5、危险区 42.5）：
+     *  构造（max=50：阈值 34.5、保留预算 10、门槛 2.5、危险区 42.5）：
      *  - 8 组历史消息（48 token）+ 预置大 user 消息 240 字符 = 64 token（最新组，首压保底保留）；
-     *  - 首压只能压掉 8 组历史（48）→ 压后 ≈ 33(sys) + 8(task) + 17(摘要) + 64 = 122 ≥ 阈值
+     *  - 首压只能压掉 8 组历史（48）→ 压后 ≈ 34(sys) + 8(task) + 17(摘要) + 64 = 123 ≥ 阈值
      *    → 首次「仍占」并置去重标记；
      *  - 脚本 1 轮工具（example 回显 60 字符 ≈ 45 token 组）：工具组成新保底组，大 user 组滑出保留区
      *    → 第二次压缩压掉该 64 token 大组（压后 ≈ 103 仍 ≥ 阈值）→ 同一「仍占」分支已去重；
@@ -197,12 +197,14 @@ public class SubAgentLoopTest {
         Message pin = Message.user(ascii(4000)); // 1000 token
         pin.pinned = true;
         sub.messages().add(pin);
-        // TokenCounter 口径（每消息 +4）：9 条「x」= 5 token、21 条「问N?」= 6 token，合计 171；
-        // 保留区预算 156 装不下全部 30 组 → 可压量 15 token（恰为最旧 3 个 5-token 组），
+        // TokenCounter 口径（每消息 +4）：9 条「x」+19 个填充字符 = 9 token、21 条「问N?」+16 个填充字符 = 10 token，
+        // 合计 291；保留区预算 0.2001×max = 240 只容最近 24 组（240）→ 可压量 54 token（恰为最旧 6 个 9-token 组），
         // 既 > 0 又 < 门槛 60，危险区强制压缩才真正有内容可压。
-        // brief 原数字（未加「?」，每组 5 token 共 150 ≤ 156）下可压量恰为 0——ContextManager 视为
-        // 「暂无可压缩」不调 LLM，「强制压缩一次 = 1 次压缩请求」无法成立（已实证）。
-        for (int i = 0; i < 30; i++) sub.messages().add(Message.user(i < 9 ? "x" : "问" + (i % 10) + "?"));
+        // 旧版每组 5/6 token（合计 171）在新预算 240 下会全部落进保留区 → 可压量 0、「强制压缩一次」无法成立，
+        // 故按实测 token 口径补填充字符把总量拉回区间（阈值/预算/断言语义不变）。
+        for (int i = 0; i < 30; i++) {
+            sub.messages().add(Message.user(i < 9 ? "x" + ascii(19) : "问" + (i % 10) + "?" + ascii(16)));
+        }
         assertTrue("场景前提：可压量不足但进危险区",
                 cm.worthCompressing(sub.messages()) && cm.compressibleTokens(sub.messages()) < 60
                         && cm.compressibleTokens(sub.messages()) > 0);
@@ -916,9 +918,9 @@ public class SubAgentLoopTest {
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下", tmp.getRoot().getPath(),
                 llm, registry, confirm, ui, null, 1);
-        // 子代理压缩器：同参数 + 子代理定制指令。max=200（阈值 130、保留区预算 0.13×max = 26）：
-        // 12 轮小消息共 144 + 提示词 ≈ 182 触发压缩；保留区常态保底 4 组（危险区降 1 组）
-        // （预算 26 token → 最近 4 组 24）压后 ≈ 82 < 130 → 真能降到阈值下
+        // 子代理压缩器：同参数 + 子代理定制指令。max=200（阈值 138、保留区预算 0.2001×max = 40）：
+        // system 34 + 任务提示词 9 + 12 轮小消息 144 = 187 ≥ 阈值 138 触发压缩；保留区预算 40 → 最近 6 组 36，
+        // 压后 = 34 + 9 + 摘要 17 + 36 = 96 < 138 → 真能降到阈值下
         sub.contextManager = new com.minion.core.context.ContextManager(
                 200, llm, 0, com.minion.core.context.ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
         for (int i = 0; i < 12; i++) { // 12 组历史（保底 4 组：12 组中至少 8 组可压）
@@ -947,9 +949,9 @@ public class SubAgentLoopTest {
     }
 
     /** 保底 4 组滑出后可压（与主代理同构）：暂缓一次后推进 → 最早大组滑出保底 → 自动压缩
-     *  （max=200000：阈值 130k、门槛 10k、预算 26k、危险区 170k）。
+     *  （max=200000：阈值 138k、门槛 10k、预算 40k、危险区 170k）。
      *  实测口径：seed 每组 = ceil((2+180000)×0.25)+4 = 45005 token，3 组 + 本轮 user 15004
-     *  + system(33) + 任务提示词(8) = 150060 ∈ [130k,170k) → keep=4 恰好占满（可压 0）；
+     *  + system(34) + 任务提示词(8) = 150061 ∈ [138k,170k) → keep=4 恰好占满（可压 0）；
      *  小工具组 = assistant 10 + 回显 6 = 16 token，推进后 5 组：保底 4 组（工具组+user+H1+H2），
      *  H0 滑出 → 可压 45005 ≥ 门槛 10k → 压缩。 */
     @Test
