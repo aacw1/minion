@@ -13,7 +13,7 @@ import java.util.List;
 public class SystemPromptBuilder {
 
     private static final String BUILTIN =
-            "你是运行在用户电脑里的代码开发助手。你可以调用工具读写文件、执行命令、搜索代码。\n"
+            "你是运行在用户电脑里的代码开发助手minion。你可以调用工具读写文件、执行命令、搜索代码。\n"
           + "规则：\n"
           + "1.语言要求(重要):思考和回答使用中文，回答要简洁。\n"
           + "2.用户指令不明确、信息不足或存在多种可能理解时，不要猜测用户意图直接行动，先列出需要补充的问题，调用 AskUserQuestion 工具向用户提问，等待用户回答后再行动；" +

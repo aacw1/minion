@@ -51,7 +51,10 @@ public class AskUserQuestionTool implements Tool {
 
     @Override
     public String description() {
-        return "向用户提问或请求选择。当缺少完成任务所需信息、需要用户确认方案或做出选择时调用。"
+        return "向用户提问或请求选择。参数必须直接放顶层，形如 "
+                + "{\"question\":\"…\",\"header\":\"…\",\"options\":[{\"label\":\"…\",\"description\":\"…\"}]}；"
+                + "不要包成 {\"arguments\":{…}}，引号与括号必须闭合。"
+                + "当缺少完成任务所需信息、需要用户确认方案或做出选择时调用。"
                 + "参数 question 为必填问题文本；header 为可选简短标题；options 为可选答案列表"
                 + "（2-4 个，每项含 label/description）；multiSelect 表示是否可多选。"
                 + "调用后将挂起等待用户回答，回答会作为工具结果返回。"
