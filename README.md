@@ -19,13 +19,13 @@ jar 自举行为（启动器内置，双击 / 命令行同样生效）：
 - 启动不等待历史会话：主窗口先显示，历史会话在后台恢复后填充侧栏（会话数很多时也不会拖慢首屏）；LLM 的 OkHttpClient 首个请求才创建，启动阶段不再触发 JDK SSL/JCE 的一次性初始化
 - 环境变量 `MINION_JAVA`（java.exe 全路径）优先于一切探测，显式指定即信任
 
-首次运行在 jar 同目录自动生成 `config.properties`、`workspace.json`、`model.json`（MCP 服务器配置 `mcp.json` 在设置窗首次保存时生成）。
+首次运行在 jar 同目录自动生成 `config.properties`、`model.json`（MCP 服务器配置 `mcp.json` 在设置窗首次保存时生成）；`workspace.json` 在**第一次新建工作空间**时生成——缺失或损坏时不会自动创建默认工作空间，正文会显示创建引导。
 
 ## 配置文件（jar 同目录）
 
 | 文件 | 内容 |
 |---|---|
-| `workspace.json` | 工作空间（名称、项目路径 workDir、项目主说明文件 projectMd、项目级技能路径 projectSkillsDir）；界面「＋ 新建工作空间」创建（名称与项目路径必填且须是已存在文件夹，另两项可选、填了才校验：主说明文件须是已存在文件、技能路径须是已存在文件夹；均可浏览选取）；首次启动无本文件时生成的 default 空间只填项目路径 `.`，主说明文件与技能路径留空 |
+| `workspace.json` | 工作空间（名称、项目路径 workDir、项目主说明文件 projectMd、项目级技能路径 projectSkillsDir）；界面「＋ 新建工作空间」创建（名称与项目路径必填且须是已存在文件夹，另两项可选、填了才校验：主说明文件须是已存在文件、技能路径须是已存在文件夹；均可浏览选取）；无工作空间时正文显示引导（需要读写的文件与所有输出都在工作空间目录内），点「新建工作空间」创建；首个空间自动成为当前；可删除全部工作空间回到引导态 |
 | `model.json` | 模型配置（多模型：url/apiKey/modelName/provider/thinking/maxContextTokens 等）；设置窗「模型」页管理 |
 | `config.properties` | confirm（高危确认开关/白名单）、paths（空间外读/空间外写）、agent（工具空输出占位）、skills.dir（技能目录）、boot.console（自举控制台窗口开关，重启生效）；设置窗「基础设置」页可改，skills.dir 可用目录选择器浏览选取 |
 | `mcp.json` | MCP 服务器列表（名称/传输/命令/参数/环境变量/URL/请求头/启用开关）；设置窗「MCP」页管理（列表+状态点+启用开关+新建/编辑/删除/重连） |

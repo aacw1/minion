@@ -33,7 +33,7 @@ com.minion
 | 类 | 职责 |
 |---|---|
 | MinionApp | JavaFX 启动（Application），静态注入 Config/WorkspaceManager/ModelManager/SessionManager |
-| MainWindow | 主窗口：无边框自绘标题栏（TitleBar）+ 固定 292px 侧栏（会话列表弹性 + 工作空间按内容高度收口，右侧页签栏+消息区+输入区（外包 StackPane 承载 ConfirmSheet））；关闭确认 confirmClose 由关闭按钮与系统关闭共用；右侧顶部页签栏（tabs-bar，空页签整行隐藏）selectedItem 监听激活会话（启动/切空间用 suppressingTabSelect 补齐页签防误激活，关页签自动激活邻接会话）；消息区贴底自动滚动经 AutoScrollPolicy；会话视图缓存为 `ViewCache`（LRU 上限 4，淘汰/删除/切空间回调 `bind(false)` 解绑事件流，防 20 个会话 = 4000 个 TextArea 常驻）；页签状态点/Tooltip 每页签复用同一节点（running 变化只 start/stopPulse，关闭时 stopPulse——旧实现每次 updateTab 新建 Circle 且不停旧 Timeline，每回合约泄漏一个无限动画）；消息区视口缓存按实际管线分流（sw 开 CacheHint.SPEED、es2 关，见 RenderPipeline）；运行指示器归属 `indicatorSession`（点击会话行/页签立即切换、事件按句柄过滤；压缩/重试快照存于 SessionHandle，切换会话不串台） |
+| MainWindow | 主窗口：无边框自绘标题栏（TitleBar）+ 固定 292px 侧栏（会话列表弹性 + 工作空间按内容高度收口，右侧页签栏+消息区+输入区（外包 StackPane 承载 ConfirmSheet））；关闭确认 confirmClose 由关闭按钮与系统关闭共用；右侧顶部页签栏（tabs-bar，空页签整行隐藏）selectedItem 监听激活会话（启动/切空间用 suppressingTabSelect 补齐页签防误激活，关页签自动激活邻接会话）；消息区贴底自动滚动经 AutoScrollPolicy；会话视图缓存为 `ViewCache`（LRU 上限 4，淘汰/删除/切空间回调 `bind(false)` 解绑事件流，防 20 个会话 = 4000 个 TextArea 常驻）；页签状态点/Tooltip 每页签复用同一节点（running 变化只 start/stopPulse，关闭时 stopPulse——旧实现每次 updateTab 新建 Circle 且不停旧 Timeline，每回合约泄漏一个无限动画）；消息区视口缓存按实际管线分流（sw 开 CacheHint.SPEED、es2 关，见 RenderPipeline）；运行指示器归属 `indicatorSession`（点击会话行/页签立即切换、事件按句柄过滤；压缩/重试快照存于 SessionHandle，切换会话不串台）；无工作空间时空状态由 `applyWorkspaceAvailability()` 单一入口切换（正文 EmptyWorkspaceView、输入区隐藏、会话新建禁用、侧栏空提示） |
 | TitleBar | 自绘标题栏：珊瑚品牌标 + 应用名 + 静态模型 pill（绿点 + 模型名）+ 设置/最小化/最大化/关闭图标按钮（拖动移动/双击最大化；模型切换仍走设置窗） |
 | ResizeHelper | 无边框窗口边缘/四角拖拽缩放（8 个透明区域） |
 | RenderPipeline | 运行时管线探测（反射 `GraphicsPipeline.getPipeline()`，回退 `prism.order` 首项）：`isSoftware()` 决定消息区视口缓存开关（sw 开、es2 关）及渲染侧降级策略 |
@@ -127,7 +127,7 @@ com.minion
 - `SessionStore`：会话 JSON 落盘（原子写；每次 API 请求完成后写盘），目录 `session/<workSpaceName>/`
 - `SessionTempCleaner`：启动孤儿兜底清理——`.session/tmp` 下无对应 `session/*/*.json` 且 mtime 超 1 小时的会话目录递归删除（正常删除由 SessionManager 删会话/工作空间时递归清理；生命周期=会话生命周期，取代旧 3 天过期）
 - `Config`：config.properties（classpath 默认值 + jar 同目录外部覆盖，首次运行自动生成）
-- `WorkspaceManager` / `ModelManager`：workspace.json / model.json（jar 同目录，单文件多条目；缺失自动生成，损坏备份后重建）；workspace.json 数组顺序即侧栏显示顺序，`WorkspaceManager.move(name, newIndex)` 拖拽排序持久化（越界返回 false 不改列表；SessionManager.moveWorkspace 转发但不发通知，避免拖拽时清空聊天区）
+- `WorkspaceManager` / `ModelManager`：workspace.json / model.json（jar 同目录，单文件多条目；**缺失或损坏 → 空列表 + `.bak` 备份，不再自动建默认工作空间**：无工作空间时正文显示 `EmptyWorkspaceView` 引导创建，输入区隐藏；`currentName` 可为 null）；workspace.json 数组顺序即侧栏显示顺序，`WorkspaceManager.move(name, newIndex)` 拖拽排序持久化（越界返回 false 不改列表；SessionManager.moveWorkspace 转发但不发通知，避免拖拽时清空聊天区）
 
 ## 3. 会话管理与线程模型（gui/session/SessionManager）
 

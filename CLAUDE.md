@@ -17,6 +17,7 @@ JDK 8 + Maven 单模块。GUI 为唯一界面（JavaFX 8，JDK 自带 jfxrt）�
     ├── Main         入口：装配配置/技能/可插拔工具/确认 UI → SessionManager → MinionApp；退出钩子统一收口（manager.shutdown + plugins.shutdown）
     ├── gui/         JavaFX 界面
     │   ├── MainWindow        主窗口（无边框自绘标题栏 TitleBar、GridPane 25%/75% 不可拖拽、ResizeHelper 缩放、状态点呼吸动画 StatusDot）
+    │   ├── EmptyWorkspaceView  无工作空间引导（workspace.json 缺失/空列表时替换消息区空白占位）
     │   ├── MinionApp         Application 启动（静态注入 Config/WorkspaceManager/ModelManager/SessionManager）
     │   ├── sidebar/          SessionListView（会话列表）、WorkspaceListView（工作空间列表）
     │   ├── chat/             ChatView（消息区）、MarkdownRenderer + BlockNodeFactory（flexmark 渲染）
@@ -35,7 +36,7 @@ JDK 8 + Maven 单模块。GUI 为唯一界面（JavaFX 8，JDK 自带 jfxrt）�
         ├── skills/  SkillManager（scanTree 递归扫描）、SkillSet（内置+项目合并快照）、Skill（YAML frontmatter 解析）
         ├── context/ 上下文压缩、token 统计
         ├── storage/ 会话落盘（原子写）
-        └── config/  Config（config.properties）、WorkspaceManager（workspace.json 原子写）、ModelManager（model.json）、WorkspacePaths（相对路径按项目路径解析）
+        └── config/  Config（config.properties）、WorkspaceManager（workspace.json 原子写；缺失/损坏为空列表，不建默认空间）、ModelManager（model.json）、WorkspacePaths（相对路径按项目路径解析）
 
 ## 扩展点
 
