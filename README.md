@@ -1,6 +1,6 @@
 # minion
 
-win7&jdk8代码开发工具，使用 java8开发，含有子 agent、工具（包含网页抓取、Excel 读写）、MCP 工具扩展（stdio/SSE/Streamable HTTP）、上下文压缩、风险操作确认、使用技能等功能。
+win7&jdk8代码开发工具，使用 java8开发，含有子 agent、工具（包含网页抓取、Excel/Word 读写）、MCP 工具扩展（stdio/SSE/Streamable HTTP）、上下文压缩、风险操作确认、使用技能等功能。
 
 ## 启动（GUI）
 
@@ -29,7 +29,7 @@ jar 自举行为（启动器内置，双击 / 命令行同样生效）：
 | `model.json` | 模型配置（多模型：url/apiKey/modelName/provider/thinking/maxContextTokens 等）；设置窗「模型」页管理 |
 | `config.properties` | confirm（高危确认开关/白名单）、paths（空间外读/空间外写）、agent（工具空输出占位）、skills.dir（技能目录）、boot.console（自举控制台窗口开关，重启生效）；设置窗「基础设置」页可改，skills.dir 可用目录选择器浏览选取 |
 | `mcp.json` | MCP 服务器列表（名称/传输/命令/参数/环境变量/URL/请求头/启用开关）；设置窗「MCP」页管理（列表+状态点+启用开关+新建/编辑/删除/重连） |
-| `tools.json` | 可插拔工具配置：`excel`（启用开关，设置页第一行）、`mysql`/`postgresql`/`oracle`（启用 + 数据源列表 + 当前选中）、`ssh`（启用 + 连接列表 + 当前选中）；设置窗「工具」页管理，改动即落盘、全局会话下一轮生效 |
+| `tools.json` | 可插拔工具配置：`excel`（启用开关，设置页第一行）、`docx`（启用开关，设置页第二行）、`mysql`/`postgresql`/`oracle`（启用 + 数据源列表 + 当前选中）、`ssh`（启用 + 连接列表 + 当前选中）；设置窗「工具」页管理，改动即落盘、全局会话下一轮生效 |
 
 工作空间弹窗（新建/修改）各字段的填写要求与含义：
 
@@ -143,7 +143,7 @@ Playwright 示例（需要 Node.js 18+，可在 [nodejs.org](https://nodejs.org)
 1. 设置 → MCP → 新建：名称 `playwright`、传输 `stdio`、命令 `npx`、参数 `@playwright/mcp`，保存后勾选「启用」
 2. 新建会话，对话里让模型「打开 https://www.baidu.com 并返回标题」→ 模型会调用 playwright 的浏览器工具完成操作
 
-## 可插拔工具（Excel / 只读数据库 / SSH，设置 → 工具）
+## 可插拔工具（Excel / Word / 只读数据库 / SSH，设置 → 工具）
 
 默认全部不启用。启用开关就是「工具描述是否注入」的开关——不启用时模型在系统提示与 schemas 里完全看不到该工具，调用返回「工具不存在或已停用」。改动即落盘 `tools.json`，全局会话下一轮请求生效，无需重启。
 
@@ -154,6 +154,13 @@ Playwright 示例（需要 Node.js 18+，可在 [nodejs.org](https://nodejs.org)
   - 覆盖已有文件、修改文件均弹高危确认；路径遵守工作区守卫（工作区外读/写受 `paths.*` 配置与确认控制）；写入公式拒绝 DDE 与外部工作簿引用
   - 限制：写入只支持 `.xlsx`，不写 `.xls` / `.xlsm`（避免格式降级或宏丢失）；读取文件 ≤30MB、编辑文件 ≤50MB；单次写入 ≤20 工作表 / 20000 行/表 / 200 列/表 / 200000 单元格
   - 依赖：Apache POI 5.2.5（JDK8 兼容；连带 xmlbeans/commons-*，fat jar 约 +17MB）；log4j-api 经 log4j-to-slf4j 桥接到既有 slf4j-simple，不新增日志后端
+- **docx**（Word 文档，设置页第二行）：`DocxRead` / `DocxWrite` / `DocxEdit` 三个工具
+  - 读取 `.docx`：正文段落/标题/列表/表格转 Markdown（标题带 `#` 层级、表格为 GFM 表格、表头标「表 N」），可选页眉页脚；默认输出 30000 字符，可用 `maxChars` 调到 50000；读取不修改文件，旧版 `.doc` 与含宏 `.docm` 不支持
+  - 生成/覆盖 `.docx`：`DocxWrite` 接收 Markdown（标题/段落/粗斜体/删除线/行内代码/链接/无序有序列表/GFM 表格/围栏代码块/引用/分隔线/`<!-- pagebreak -->` 分页），自动 A4、宋体/Times New Roman、两端对齐、1.5 倍行距、首行缩进 2 字符；`title` 可加居中标题，`fontSize`/`lineSpacing`/`firstLineIndent` 可调；表格带边框与表头底色
+  - 修改已有 `.docx`：`DocxEdit` 支持 `replace` 文本查找替换（正文与表格单元格，跨 run 尽量保留格式）、`tableCells` 按 1-based 表格/行/列改单元格、`appendMarkdown` 追加一段 Markdown；未修改内容尽量保留
+  - 覆盖已有文件、修改文件均弹高危确认；路径遵守工作区守卫；保存为同目录临时文件 + 原子替换，Word/WPS 占用时返回可读错误
+  - 限制：只支持 `.docx`（不写 `.doc`/`.docm`）；读取文件 ≤30MB、编辑文件 ≤50MB；写入 Markdown ≤200000 字符、块数 ≤20000、表格 ≤200 行 × 50 列；替换最多 5000 处
+  - 依赖：复用 Apache POI 5.2.5 的 XWPF，不新增依赖；Markdown 解析复用 flexmark 0.62.2
 - **mysql / postgreSQL / oracle**（只读）：`DbMysql` / `DbPostgres` / `DbOracle` 三个工具，只读当前选中的数据源
   - **只支持读操作**：SQL 白名单（SELECT/WITH/SHOW/DESC/DESCRIBE/EXPLAIN，拒绝多语句与 INTO OUTFILE / FOR UPDATE 等；写动词做函数名不误判——`replace(...)`/`insert(...)` 这类紧跟左括号的函数调用放行，`REPLACE INTO` / `WITH ... DELETE` 照旧拒），连接层 setReadOnly(true)，且每次调用**新建连接、用后即关**（不落连接池）——建议给只读账号（低权限）以求纵深防御
   - postgreSQL 仅支持 query；schema/describe 会返回禁用提示（MySQL/Oracle 支持 query+schema+describe）

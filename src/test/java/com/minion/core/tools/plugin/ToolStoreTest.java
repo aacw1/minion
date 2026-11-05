@@ -28,6 +28,8 @@ public class ToolStoreTest {
 
         assertNotNull("excel 段应存在", s.excelConfig());
         assertFalse("excel 默认应不启用", s.excelConfig().enabled);
+        assertNotNull("docx 段应存在", s.docxConfig());
+        assertFalse("docx 默认应不启用", s.docxConfig().enabled);
         for (String id : new String[]{"mysql", "postgresql", "oracle"}) {
             DbConfig db = s.dbConfig(id);
             assertNotNull(id, db);
@@ -39,11 +41,13 @@ public class ToolStoreTest {
         assertFalse("ssh 默认应不启用", s.sshConfig().enabled);
         assertEquals("", s.sshConfig().current);
         assertTrue(s.sshConfig().connections.isEmpty());
-        // 生成文件里各项 enabled 都是 false；excel 段在 JSON 首位
+        // 生成文件里各项 enabled 都是 false；excel 段在首位、docx 第二
         String json = new String(Files.readAllBytes(f), StandardCharsets.UTF_8);
         assertFalse(json.contains("\"enabled\":true"));
         assertTrue("tools.json 的 excel 段应在最前",
-                json.indexOf("\"excel\"") >= 0 && json.indexOf("\"excel\"") < json.indexOf("\"mysql\""));
+                json.indexOf("\"excel\"") >= 0 && json.indexOf("\"excel\"") < json.indexOf("\"docx\""));
+        assertTrue("tools.json 的 docx 段应在 excel 之后、mysql 之前",
+                json.indexOf("\"docx\"") < json.indexOf("\"mysql\""));
     }
 
     @Test
@@ -53,6 +57,7 @@ public class ToolStoreTest {
 
         DbConfig my = s.dbConfig("mysql");
         s.excelConfig().enabled = true;
+        s.docxConfig().enabled = true;
         my.enabled = true;
         my.dataSources.add(new DataSourceConfig("prod", "jdbc:mysql://h:3306/db", "u1", "p@ss"));
         my.dataSources.add(new DataSourceConfig("dev", "jdbc:mysql://h2:3306/db", "u2", ""));
@@ -63,6 +68,7 @@ public class ToolStoreTest {
 
         ToolStore s2 = ToolStore.load(d);
         assertTrue("excel 启用状态往返", s2.excelConfig().enabled);
+        assertTrue("docx 启用状态往返", s2.docxConfig().enabled);
         DbConfig my2 = s2.dbConfig("mysql");
         assertTrue(my2.enabled);
         assertEquals(2, my2.dataSources.size());
@@ -115,16 +121,20 @@ public class ToolStoreTest {
         assertTrue(s.sshConfig().enabled);   // 已有值不被默认覆盖
         assertNotNull("旧文件缺 excel 段时补默认值", s.excelConfig());
         assertFalse(s.excelConfig().enabled);
+        assertNotNull("旧文件缺 docx 段时补默认值", s.docxConfig());
+        assertFalse(s.docxConfig().enabled);
     }
 
     @Test
-    public void explicitNullExcelIsNormalized() throws Exception {
+    public void explicitNullExcelAndDocxAreNormalized() throws Exception {
         Path d = dir();
         Files.write(d.resolve("tools.json"),
-                "{\"excel\":null}".getBytes(StandardCharsets.UTF_8));
+                "{\"excel\":null,\"docx\":null}".getBytes(StandardCharsets.UTF_8));
         ToolStore s = ToolStore.load(d);
         assertNotNull(s.excelConfig());
         assertFalse(s.excelConfig().enabled);
+        assertNotNull(s.docxConfig());
+        assertFalse(s.docxConfig().enabled);
     }
 
     @Test

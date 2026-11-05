@@ -1,7 +1,7 @@
 # CLAUDE.md — minion 开发指引
 
 minion：类 Claude Code 的代码开发助手（GUI），Java 实现，对接多供应商 LLM（deepseek/qwen，OpenAI 兼容协议）。
-JDK 8 + Maven 单模块。GUI 为唯一界面（JavaFX 8，JDK 自带 jfxrt）。依赖：gson、okhttp 4.12、okhttp-sse 4.12、aj-mcp-client 1.5（MCP 标准客户端，含 jackson/slf4j-simple）、snakeyaml、flexmark 0.62.2，mysql-connector-j 8.0.33（排除 protobuf-java）、postgresql 42.7.4、ojdbc8 21.9.0.0，poi-ooxml 5.2.5（Excel 读写，JDK8；排除 log4j-api，经 log4j-to-slf4j 2.21.1 路由到 slf4j-simple；fat jar 共约 37MB；shade ServicesResourceTransformer + 显式 Class.forName 双保险）；数据库仅只读查询、每次新建连接不落池（测试：junit4、mockwebserver 4.12）。
+JDK 8 + Maven 单模块。GUI 为唯一界面（JavaFX 8，JDK 自带 jfxrt）。依赖：gson、okhttp 4.12、okhttp-sse 4.12、aj-mcp-client 1.5（MCP 标准客户端，含 jackson/slf4j-simple）、snakeyaml、flexmark 0.62.2，mysql-connector-j 8.0.33（排除 protobuf-java）、postgresql 42.7.4、ojdbc8 21.9.0.0，poi-ooxml 5.2.5（Excel/Word 读写，JDK8；排除 log4j-api，经 log4j-to-slf4j 2.21.1 路由到 slf4j-simple；fat jar 共约 37MB；shade ServicesResourceTransformer + 显式 Class.forName 双保险）；数据库仅只读查询、每次新建连接不落池（测试：junit4、mockwebserver 4.12）。
 
 ## 常用命令
 
@@ -25,12 +25,12 @@ JDK 8 + Maven 单模块。GUI 为唯一界面（JavaFX 8，JDK 自带 jfxrt）�
     │   ├── dialog/           SettingsDialog（设置窗五页签）、ConfirmSheet（高危确认底部卡片）
     │   ├── theme/            Theme（弹窗深色挂载）
     │   ├── confirm/          GuiConfirmUi（Platform.runLater 投递 ConfirmSheet，poll 等待）
-    │   ├── plugin/           ToolsPane（设置窗「工具」页，excel 第一行）、DataSourceDialog、SshConnectionsDialog、PluginUi
+    │   ├── plugin/           ToolsPane（设置窗「工具」页，excel 第一行、docx 第二行）、DataSourceDialog、SshConnectionsDialog、PluginUi
     │   └── session/          SessionManager（多会话并行/工作空间 CRUD）、SessionHandle、EventList
     └── core/
         ├── agent/   AgentLoop（主循环，构造器自动注册 TaskTool/TodoWriteTool）、SubAgentLoop、Session、TodoList
         ├── llm/     DeepSeekClient（SSE 流式，close() 释放 okhttp）、LlmClient 接口（cancel/close 默认空实现）、Message（reasoningContent 原样回传）
-        ├── tools/   Tool 接口 + 9 个内置工具 + ToolRegistry（带插件 gate）+ db/（只读数据库）+ excel/（Excel 读写）+ plugin/（可插拔工具）+ mcp/（McpProxyTool）、SchemaGenerator、ConfirmGate、PathsGuard
+        ├── tools/   Tool 接口 + 9 个内置工具 + ToolRegistry（带插件 gate）+ db/（只读数据库）+ excel/（Excel 读写）+ docx/（Word 读写）+ plugin/（可插拔工具）+ mcp/（McpProxyTool）、SchemaGenerator、ConfirmGate、PathsGuard
         ├── mcp/     MCP 客户端：McpManager（状态机/惰性连接/路由）、AjMcpClient（aj-mcp-client 包装，三传输）、McpCommands、McpJson、McpStore（mcp.json）、McpServer
         ├── skills/  SkillManager（scanTree 递归扫描）、SkillSet（内置+项目合并快照）、Skill（YAML frontmatter 解析）
         ├── context/ 上下文压缩、token 统计
@@ -40,7 +40,7 @@ JDK 8 + Maven 单模块。GUI 为唯一界面（JavaFX 8，JDK 自带 jfxrt）�
 ## 扩展点
 
 - 新增工具：实现 `Tool`（name/description/schema/execute/isHighRisk）→ SessionManager.newRegistry 注册；高危加 isHighRisk
-- 新增可插拔工具：实现 `ToolPlugin` → ToolPluginManager 装配（tools.json 段名=pluginId 标签，顺序即设置页行序；excel 固定第一行）→ ToolsPane 加一行 → 附单测
+- 新增可插拔工具：实现 `ToolPlugin` → ToolPluginManager 装配（tools.json 段名=pluginId 标签，顺序即设置页行序；excel 固定第一行、docx 固定第二行）→ ToolsPane 加一行 → 附单测
 - 新增技能：`skills/<名>/SKILL.md` + YAML frontmatter（name/description/metadata），无需代码
 - 新增 GUI 界面：gui/ 内新组件；跨线程回调一律 Platform.runLater 包装
 

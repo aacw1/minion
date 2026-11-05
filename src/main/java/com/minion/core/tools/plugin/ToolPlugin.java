@@ -11,7 +11,7 @@ import java.util.List;
  */
 public interface ToolPlugin {
 
-    /** tools.json 的段名，也是 ToolRegistry 的插件标签：excel / mysql / postgresql / oracle / ssh */
+    /** tools.json 的段名，也是 ToolRegistry 的插件标签：excel / docx / mysql / postgresql / oracle / ssh */
     String id();
 
     /** 设置页显示名 */

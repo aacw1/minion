@@ -26,7 +26,7 @@ public class ToolPluginManagerTest {
         ToolPluginManager m = new ToolPluginManager(ToolStore.load(dir()));
         List<String> ids = new ArrayList<String>();
         for (ToolPlugin p : m.plugins()) ids.add(p.id());
-        assertEquals("[excel, mysql, postgresql, oracle, ssh]", ids.toString());
+        assertEquals("[excel, docx, mysql, postgresql, oracle, ssh]", ids.toString());
     }
 
     @Test
@@ -77,6 +77,7 @@ public class ToolPluginManagerTest {
         assertNotNull(m.dbPlugin("postgresql"));
         assertNotNull(m.sshPlugin());
         assertNotNull(m.excelPlugin());
+        assertNotNull(m.docxPlugin());
         assertNotNull(m.store());
     }
 
@@ -144,5 +145,30 @@ public class ToolPluginManagerTest {
         m.setEnabled("excel", false);
         assertEquals(0, reg.schemas().size());
         assertNull(reg.get("ExcelRead"));
+    }
+
+    @Test
+    public void docxGateHidesAndShowsThreeTools() throws Exception {
+        ToolPluginManager m = new ToolPluginManager(ToolStore.load(dir()));
+        ToolRegistry reg = new ToolRegistry();
+        ToolContext ctx = new ToolContext(new Workspace("."), "./skills", null, null);
+        for (ToolPlugin p : m.plugins()) {
+            for (Tool t : p.createTools(ctx)) reg.register(p.id(), t);
+        }
+        reg.setGate(m);
+        assertEquals("默认关闭：Word 三个工具都不注入", 0, reg.schemas().size());
+        assertNull(reg.get("DocxRead"));
+        assertNull(reg.get("DocxWrite"));
+        assertNull(reg.get("DocxEdit"));
+
+        m.setEnabled("docx", true);
+        assertEquals(3, reg.schemas().size());
+        assertNotNull(reg.get("DocxRead"));
+        assertNotNull(reg.get("DocxWrite"));
+        assertNotNull(reg.get("DocxEdit"));
+
+        m.setEnabled("docx", false);
+        assertEquals(0, reg.schemas().size());
+        assertNull(reg.get("DocxRead"));
     }
 }

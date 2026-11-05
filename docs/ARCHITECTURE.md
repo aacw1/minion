@@ -13,7 +13,7 @@ com.minion
 └── core/
     ├── agent/              TurnEngine（共享回合引擎：压缩→模型回合→工具批次→下一轮，主/子共用）、AgentLoop（主代理壳）、SubAgentLoop（子 agent 壳：报告落盘+带编号事件）、ModelTurnRunner（单次模型回合：流式+长重试+零增量闸门+数据异常继续，主/子共用）、ToolBatch + ToolCallExecutor（工具批执行/取消/止损，主/子共用）、CompressionCheckpoint（压缩检查点，主/子共用）、Interruptible（可中断等待）、SubAgentUi（子代理事件适配）、Session、TodoList、SystemPromptBuilder、TitleGenerator、RetryPolicy（重试策略：按类别 5s/30s、墙钟 12 分钟）、RetryProgress（重试进度值对象）
     ├── llm/                DeepSeekClient（SSE 流式，内置 deepseek/qwen 思考参数适配）、Message、ImagePart（图片内容块，content 数组化）、ToolCall、Usage、UsageTracker
-    ├── tools/              Tool 接口、ToolRegistry（带插件 gate）、9 个内置工具、db/（只读数据库）、excel/（Excel 读写）、plugin/（可插拔工具）、mcp/（McpProxyTool）、PathsGuard
+    ├── tools/              Tool 接口、ToolRegistry（带插件 gate）、9 个内置工具、db/（只读数据库）、excel/（Excel 读写）、docx/（Word 读写）、plugin/（可插拔工具）、mcp/（McpProxyTool）、PathsGuard
     ├── mcp/                MCP 客户端：McpManager（状态机/惰性连接/路由）、AjMcpClient（aj-mcp-client 包装，传输工厂+重试+诊断）、MinionStdioTransport（stdio 传输：读循环容错/UTF-8/LF 帧/握手通知脱离读线程/退出诊断）、McpCommands、McpJson、McpStore（mcp.json）、McpServer
     ├── skills/             SkillManager（scanTree 递归扫描）、SkillSet（内置+项目合并快照）、Skill（YAML frontmatter 解析）
     ├── context/            ContextManager、ContextCompressor、TokenCounter
@@ -56,7 +56,7 @@ com.minion
 | session/EventList | 事件缓冲：工作线程写、FX 线程读（`bind(true)` 全量重放）；`Ev.subAgentId`（0=主代理）区分事件主人，供渲染层加【子代理N】前缀与按 id 隔离流式缓冲；容量上限 `MAX_EVENTS=5000`（超限从头部丢弃最旧事件并把数量记入 `base`，视图游标是**绝对序号**、rebind 时钳制到 `base`：丢弃后不重放已丢历史、也不丢新事件；锁内快照因此封顶 5000 个引用） |
 | session/AutoScrollPolicy | 消息区自动滚动贴底策略（纯逻辑，无 JavaFX 依赖，归一化语义）：sync(vvalue,eps) 滚动位置变化重算贴底（动态容差 eps=screens×视口高/可滚动行程，screens 由 MainWindow.FOLLOW_SCREENS=2.0 给定，随内容变长收窄；eps>=1 恒贴底），forceFollow() 用户发消息强制贴底；MainWindow 监听 vvalue + 内容节点 layoutBounds 高度变化驱动置底（vmax 恒 1.0 不可用，无 onVmaxChanged） |
 | WheelScrollAccelerator | 正文消息区滚轮加速：ScrollEvent 过滤器把滚轮增量换算为固定像素（每格 100px，Windows WHEEL_DELTA=40 基准，平滑滚轮小数增量连续换算），setVvalue + consume 阻止皮肤默认比例滚动；Ctrl/Shift 修饰或无滚动行程放行皮肤；MainWindow 构造 chatScroll 后 attach 一次（换 content 无需重挂） |
-| plugin/ToolsPane、DataSourceDialog、SshConnectionsDialog、PluginUi | 设置窗「工具」页（每行=显示名+状态文案+启用开关+配置入口；行顺序由 ToolPluginManager 决定，excel 固定第一行；开关/下拉改动即落 tools.json）+ 数据源管理弹窗（新建/修改/删除/测试连接）+ ssh 连接管理弹窗 + 表单共用件（row/errorLabel/alert/parsePositiveInt） |
+| plugin/ToolsPane、DataSourceDialog、SshConnectionsDialog、PluginUi | 设置窗「工具」页（每行=显示名+状态文案+启用开关+配置入口；行顺序由 ToolPluginManager 决定，excel 固定第一行、docx 第二行；开关/下拉改动即落 tools.json）+ 数据源管理弹窗（新建/修改/删除/测试连接）+ ssh 连接管理弹窗 + 表单共用件（row/errorLabel/alert/parsePositiveInt） |
 
 ### core/agent/
 
@@ -102,7 +102,8 @@ com.minion
 - `core/tools/mcp/` 子包：`McpProxyTool`（MCP 工具适配器——元数据透传 + 调用委托 McpManager 路由，失败映射 ToolResult.error 给模型自调；不弹高危确认）
 - `core/tools/db/` 子包：**只读数据库**（mysql/postgresql/oracle）。`SqlGuard` SQL 白名单（去前导注释、拒多语句/INTO OUTFILE/FOR UPDATE/LOCK IN SHARE MODE）；`DbExecutor`（新建连接即用即关、setReadOnly(true)、maxRows=100 探测截断、queryTimeout=300s、Oracle 表清单限定 getUserName()）；`DbTool` 三个工具实例（动态 description 带当前数据源与按类型的 action 能力提示）；`DataSourceConfig`/`DataSourceValidator`（标识名唯一、URL 须 `jdbc:` 前缀）；`DbType` 枚举（MySQL 8.0.33 / PostgreSQL 42.7.4 / Oracle 21 OJDBC 驱动，双保险显式 Class.forName）
 - `core/tools/excel/` 子包：**Excel 读写**（可插拔 excel 插件）。`ExcelPlugin`（id=excel，设置页第一行，无前置配置、默认关闭）；`ExcelReadTool`（.xlsx/.xls/.xlsm；工作表/范围/公式缓存值/日期格式/Markdown 表格，读取上限 30MB、默认 200×50、输出 30000 字符；read-only 模式）；`ExcelWriteTool`（新建/覆盖 .xlsx，多工作表、表头样式、列宽、公式/日期，公式 evaluateAll 缓存；PathLocks + 原子替换）；`ExcelEditTool`（改单元格/追加行/建工作表，保留未改内容；编辑前整读进内存避免 Windows 文件句柄锁；保存前 evaluateAll 重算旧公式；PathLocks + 原子替换）；`ExcelSupport`（A1 地址/范围解析、工作表选择、数字格式化、扩展名/上限、原子保存）、`ExcelCellWriter`（JSON 值→POI Cell、日期样式、控制字符与 DDE/外部引用校验）。依赖 Apache POI 5.2.5（JDK8；log4j-api 经 log4j-to-slf4j 路由到 slf4j-simple）
-- `core/tools/plugin/` 子包：**可插拔工具**。`ToolPlugin` 接口（id/displayName/statusText/enabled/setEnabled/createTools/onConfigChanged）；`ToolContext`（workspace/skillsDir/tmpDir/confirmGate，不含 manager——避免循环引用）；`ExcelPlugin`（Excel 三工具）、`DbPlugin`（数据源 CRUD/当前切换/测试连接，改动即落盘）、`SshPlugin`（连接 CRUD/当前切换）；`ToolPluginManager`（装配 5 插件，顺序 excel/mysql/postgresql/oracle/ssh + 实现 `ToolRegistry.PluginGate`：启用判定唯一来源，null/未知 id 保守放行；全局单例，Main 装配，SessionManager 与设置窗共用，监听只用于 GUI 刷新，不参与生效链路）；`ToolStore`（tools.json 原子写，key=excel/mysql/postgresql/oracle/ssh，仿 McpStore 的 .bak 损坏备份）；`DbConfig`（enabled + 数据源列表/当前）/`ExcelConfig`（enabled）。**生效链路（拉模式）**：`SessionManager.newRegistry` 无条件把插件工具注册进每会话 registry 并打 pluginId 标签 + `registry.setGate(manager)`；`schemas()/get()/all()` 取用时按 gate 过滤——改开关后已运行会话的下一轮 AgentLoop 请求自然只取到已启用的工具，无需遍历会话、无竞态
+- `core/tools/docx/` 子包：**Word 读写**（可插拔 docx 插件）。`DocxPlugin`（id=docx，设置页第二行，无前置配置、默认关闭）；`DocxReadTool`（.docx → Markdown：outlineLvl/样式识别标题、numID 识别列表、GFM 表格、可选页眉页脚；读取上限 30MB、输出 30000 字符）；`DocxWriteTool`（Markdown → .docx：标题/段落/列表/表格/代码块/引用/分隔线/分页，A4/宋体/1.5 倍行距/首行缩进；PathLocks + 原子替换）；`DocxEditTool`（replace 查找替换 / tableCells 改单元格 / appendMarkdown 追加；保留未改内容；PathLocks + 原子替换）；`DocxSupport`（扩展名/大小/原子保存/文本清洗/A4 页面）、`DocxMarkdownWriter`（flexmark AST → XWPF，真实 Word 编号与表格边框）、`DocxTextReplace`（run 级文本替换）。复用 Apache POI 5.2.5 XWPF 与 flexmark 0.62.2，不新增依赖
+- `core/tools/plugin/` 子包：**可插拔工具**。`ToolPlugin` 接口（id/displayName/statusText/enabled/setEnabled/createTools/onConfigChanged）；`ToolContext`（workspace/skillsDir/tmpDir/confirmGate，不含 manager——避免循环引用）；`ExcelPlugin`（Excel 三工具）、`DocxPlugin`（Word 三工具）、`DbPlugin`（数据源 CRUD/当前切换/测试连接，改动即落盘）、`SshPlugin`（连接 CRUD/当前切换）；`ToolPluginManager`（装配 6 插件，顺序 excel/docx/mysql/postgresql/oracle/ssh + 实现 `ToolRegistry.PluginGate`：启用判定唯一来源，null/未知 id 保守放行；全局单例，Main 装配，SessionManager 与设置窗共用，监听只用于 GUI 刷新，不参与生效链路）；`ToolStore`（tools.json 原子写，key=excel/docx/mysql/postgresql/oracle/ssh，仿 McpStore 的 .bak 损坏备份）；`DbConfig`（enabled + 数据源列表/当前）/`ExcelConfig`/`DocxConfig`（enabled）。**生效链路（拉模式）**：`SessionManager.newRegistry` 无条件把插件工具注册进每会话 registry 并打 pluginId 标签 + `registry.setGate(manager)`；`schemas()/get()/all()` 取用时按 gate 过滤——改开关后已运行会话的下一轮 AgentLoop 请求自然只取到已启用的工具，无需遍历会话、无竞态
 - `example/ExampleTool`：新工具模板示例（未注册）
 
 ### core/mcp/（MCP 客户端核心，基于 aj-mcp-client 1.5 标准实现，JDK8）
@@ -216,6 +217,8 @@ com.minion
 | 数据库结果字符预算 DB_CHARS_BUDGET / 单格截断 CELL_MAX | 30000 / 120 | DbExecutor |
 | Excel 读取默认/上限行列、单元格截断、文件大小 | 200×50 / 1000×200 / 200（full 5000）字符 / 30MB | ExcelReadTool、ExcelSupport |
 | Excel 写入上限（工作表/行/列/单元格） / 编辑文件上限 | 20 / 20000 / 200 / 200000；50MB | ExcelSupport、ExcelWriteTool |
+| Word 读取/写入/编辑文件上限、输出上限 | 30MB / 50MB（编辑）/ 30000 字符 | DocxReadTool、DocxSupport |
+| Word 写入 Markdown/块数/表格/替换命中上限 | 200000 字符 / 20000 块 / 200×50 / 5000 处 | DocxSupport、DocxMarkdownWriter、DocxEditTool |
 | 工具结果入历史闸门 MAX_CHARS（读取类只截断不落盘） | 30000 | ToolOutputGate |
 | Read 单次输出上限 / 单行上限 | 30000 / 2000 | ReadTool |
 | 大字段原样导出阈值 EXPORT_MIN_CHARS / 清单折叠条数 | 20000 / 5 | DbExport |

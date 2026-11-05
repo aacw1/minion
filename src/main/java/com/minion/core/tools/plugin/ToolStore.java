@@ -3,6 +3,7 @@ package com.minion.core.tools.plugin;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.minion.core.tools.db.DataSourceConfig;
+import com.minion.core.tools.docx.DocxConfig;
 import com.minion.core.tools.excel.ExcelConfig;
 import com.minion.core.tools.ssh.SshConfig;
 import com.minion.core.tools.ssh.SshConnection;
@@ -23,9 +24,10 @@ public class ToolStore {
 
     public static final String FILE_NAME = "tools.json";
 
-    /** gson 映射根对象：字段名即 JSON 顶层键名（excel 声明在首位 → 生成文件顺序也是第一行） */
+    /** gson 映射根对象：字段名即 JSON 顶层键名（excel/docx 声明在最前 → 生成文件顺序也是前两行） */
     private static class Root {
         ExcelConfig excel = new ExcelConfig();
+        DocxConfig docx = new DocxConfig();
         DbConfig mysql = new DbConfig();
         DbConfig postgresql = new DbConfig();
         DbConfig oracle = new DbConfig();
@@ -64,6 +66,9 @@ public class ToolStore {
     /** tools.json 的 excel 段（可插拔工具第 1 个，设置页第一行） */
     public ExcelConfig excelConfig() { return root.excel; }
 
+    /** tools.json 的 docx 段（可插拔工具第 2 个，设置页第二行） */
+    public DocxConfig docxConfig() { return root.docx; }
+
     /** mysql / postgresql / oracle；未知 id 返回 null */
     public DbConfig dbConfig(String id) {
         if ("mysql".equals(id)) return root.mysql;
@@ -72,12 +77,13 @@ public class ToolStore {
         return null;
     }
 
-    /** tools.json 的 ssh 段（可插拔工具第 4 个） */
+    /** tools.json 的 ssh 段（可插拔工具第 6 个） */
     public SshConfig sshConfig() { return root.ssh; }
 
     /** gson 可能把显式 null 写进字段（手改文件/旧版本），统一归一化为可用默认值 */
     private void normalize() {
         if (root.excel == null) root.excel = new ExcelConfig();
+        if (root.docx == null) root.docx = new DocxConfig();
         for (String id : new String[]{"mysql", "postgresql", "oracle"}) {
             DbConfig db = dbConfig(id);
             if (db == null) continue;
