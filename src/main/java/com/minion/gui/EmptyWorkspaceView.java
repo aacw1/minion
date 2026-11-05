@@ -26,8 +26,8 @@ import javafx.scene.shape.SVGPath;
 public class EmptyWorkspaceView extends StackPane {
 
     public static final String TITLE = "先创建一个工作空间";
-    public static final String SUBTITLE = "工作空间决定了 minion 能在哪里读写文件";
-    public static final String POINT_FILES = "需要读写的文件，需要放进工作空间目录";
+    public static final String SUBTITLE = "工作空间决定了助手能在哪里读写文件";
+    public static final String POINT_FILES = "需要读写的文件，要放进工作空间目录";
     public static final String POINT_OUTPUT = "所有输出的文件也都会写在这个目录";
     public static final String BUTTON_CREATE = "新建工作空间";
     public static final String NOTE = "项目路径须为已存在的文件夹";
