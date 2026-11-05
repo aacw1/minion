@@ -349,4 +349,19 @@ public class AskUserQuestionNormalizeTest {
         assertNotNull(a);
         assertTrue("畸形 JSON 提不出内容时按原文兜底", a.renderText().contains("选哪个？"));
     }
+
+    /** 线上实证（2026-11-05，会话 154324 msg 尾部）：参数多包一层 arguments 且漏结尾 }，
+     *  ToolArguments 补全后应能解出完整提问（修复前解析阶段即失败，走不到 unwrapNested） */
+    @Test
+    public void nestedArgumentsMissingBrace_repairedByToolArguments() {
+        String raw = "{\"arguments\": {\"header\": \"GUI 验收\", \"options\": "
+                + "[{\"label\": \"验收通过\", \"description\": \"可以收尾\"}],"
+                + " \"question\": \"验收结果如何？\"}";
+        AskUserQuestionTool.Ask a =
+                AskUserQuestionTool.normalize(com.minion.core.llm.ToolArguments.parse(raw));
+        assertEquals("验收结果如何？", a.question);
+        assertEquals("GUI 验收", a.header);
+        assertEquals(1, a.options.size());
+        assertEquals("验收通过", a.options.get(0).label);
+    }
 }

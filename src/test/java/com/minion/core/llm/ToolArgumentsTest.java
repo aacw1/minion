@@ -75,6 +75,42 @@ public class ToolArgumentsTest {
         }
     }
 
+    /** 线上实证（2026-11-05 三次会话）：模型把参数多包一层 arguments 且漏结尾括号 */
+    @Test public void nestedArgumentsMissingClosingBrace() {
+        String bad = "{\"arguments\": {\"header\": \"h\", \"options\": [{\"label\": \"a\"}],"
+                + " \"question\": \"选哪种？\"}";
+        JsonObject o = ToolArguments.parse(bad);
+        assertTrue(o.has("arguments"));
+        assertEquals("选哪种？", o.getAsJsonObject("arguments").get("question").getAsString());
+    }
+
+    /** 同形态但连结尾引号也丢：补引号 + 补括号后仍可解出 */
+    @Test public void nestedArgumentsMissingQuoteAndBrace() {
+        String bad = "{\"arguments\": {\"question\": \"选哪种？";
+        JsonObject o = ToolArguments.parse(bad);
+        assertEquals("选哪种？", o.getAsJsonObject("arguments").get("question").getAsString());
+    }
+
+    /** 兜底只认 arguments 包装：其它键的截断保持原语义（仍抛异常交模型重发） */
+    @Test public void nonArgumentsTruncationStillThrows() {
+        try {
+            ToolArguments.parse("{\"input\": {\"question\": \"abc");
+            fail("非 arguments 包装的截断不得被补全");
+        } catch (JsonSyntaxException expected) {
+            // 预期
+        }
+    }
+
+    /** 补全不成立（悬挂转义）时不得吞掉错误，仍抛 JsonSyntaxException */
+    @Test public void nestedArgumentsUnrepairableThrows() {
+        try {
+            ToolArguments.parse("{\"arguments\": {\"question\": \"abc\\");
+            fail("无法修复的畸形必须抛异常");
+        } catch (JsonSyntaxException expected) {
+            // 预期
+        }
+    }
+
     @Test public void nonObjectThrows() {
         try {
             ToolArguments.parse("[1, 2, 3]");
