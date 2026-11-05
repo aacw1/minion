@@ -60,6 +60,8 @@ public class EmptyWorkspaceView extends StackPane {
         Label note = new Label(NOTE);
         note.getStyleClass().add("ws-empty-note");
 
+        VBox.setMargin(create, new Insets(26, 0, 0, 0)); // 设计稿：主按钮距要点区 26px
+
         card.getChildren().addAll(title, sub, points, create, note);
         getChildren().addAll(glow(), card);
     }
