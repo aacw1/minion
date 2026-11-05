@@ -2,6 +2,7 @@ package com.minion.core.tools.plugin;
 
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.db.DbType;
+import com.minion.core.tools.excel.ExcelPlugin;
 import com.minion.core.tools.ssh.SshPlugin;
 
 import java.util.ArrayList;
@@ -9,13 +10,15 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 可插拔工具门面：装配 4 个插件、实现 ToolRegistry.PluginGate（拉模式过滤的判定源）、
- * 统一落盘 tools.json、向 GUI 广播变更（监听只用于刷面板，不参与生效链路）。
+ * 可插拔工具门面：装配 5 个插件（excel 第一位）、实现 ToolRegistry.PluginGate
+ * （拉模式过滤的判定源）、统一落盘 tools.json、向 GUI 广播变更
+ * （监听只用于刷面板，不参与生效链路）。
  * 全局单例，所有会话的 registry 共享同一个 gate 实例 → 改开关后下一轮请求即生效，无需遍历会话。
  */
 public class ToolPluginManager implements ToolRegistry.PluginGate {
 
     private final ToolStore store;
+    private final ExcelPlugin excelPlugin;
     private final List<DbPlugin> dbPlugins = new ArrayList<DbPlugin>();
     private final SshPlugin sshPlugin;
     private final List<ToolPlugin> all;
@@ -30,18 +33,21 @@ public class ToolPluginManager implements ToolRegistry.PluginGate {
 
     public ToolPluginManager(ToolStore store) {
         this.store = store;
+        // 顺序即设置页「工具」页行顺序：Excel 固定第一行
+        this.excelPlugin = new ExcelPlugin(store.excelConfig(), saver);
         for (DbType t : DbType.values()) {
             DbConfig c = store.dbConfig(t.id());
             if (c != null) dbPlugins.add(new DbPlugin(t, c, saver));
         }
         this.sshPlugin = new SshPlugin(store.sshConfig(), saver);
         List<ToolPlugin> list = new ArrayList<ToolPlugin>();
+        list.add(excelPlugin);
         list.addAll(dbPlugins);
         list.add(sshPlugin);
         this.all = Collections.unmodifiableList(list);
     }
 
-    /** 设置页行顺序：mysql / postgresql / oracle / ssh */
+    /** 设置页行顺序：excel / mysql / postgresql / oracle / ssh */
     public List<ToolPlugin> plugins() { return all; }
 
     public ToolPlugin plugin(String id) {
@@ -70,6 +76,9 @@ public class ToolPluginManager implements ToolRegistry.PluginGate {
         p.setEnabled(on);
     }
 
+    /** Excel 插件（设置页第 1 行） */
+    public ExcelPlugin excelPlugin() { return excelPlugin; }
+
     /** mysql / postgresql / oracle；非数据库插件 id 返回 null */
     public DbPlugin dbPlugin(String id) {
         for (DbPlugin p : dbPlugins) {
@@ -78,7 +87,7 @@ public class ToolPluginManager implements ToolRegistry.PluginGate {
         return null;
     }
 
-    /** ssh 插件（设置页第 4 行） */
+    /** ssh 插件（设置页最后一行） */
     public SshPlugin sshPlugin() { return sshPlugin; }
 
     public ToolStore store() { return store; }

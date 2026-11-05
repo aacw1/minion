@@ -1,6 +1,6 @@
 # minion
 
-win7&jdk8代码开发工具，使用 java8开发，含有子 agent、工具（包含网页抓取）、MCP 工具扩展（stdio/SSE/Streamable HTTP）、上下文压缩、风险操作确认、使用技能等功能。
+win7&jdk8代码开发工具，使用 java8开发，含有子 agent、工具（包含网页抓取、Excel 读写）、MCP 工具扩展（stdio/SSE/Streamable HTTP）、上下文压缩、风险操作确认、使用技能等功能。
 
 ## 启动（GUI）
 
@@ -29,7 +29,7 @@ jar 自举行为（启动器内置，双击 / 命令行同样生效）：
 | `model.json` | 模型配置（多模型：url/apiKey/modelName/provider/thinking/maxContextTokens 等）；设置窗「模型」页管理 |
 | `config.properties` | confirm（高危确认开关/白名单）、paths（空间外读/空间外写）、agent（工具空输出占位）、skills.dir（技能目录）、boot.console（自举控制台窗口开关，重启生效）；设置窗「基础设置」页可改，skills.dir 可用目录选择器浏览选取 |
 | `mcp.json` | MCP 服务器列表（名称/传输/命令/参数/环境变量/URL/请求头/启用开关）；设置窗「MCP」页管理（列表+状态点+启用开关+新建/编辑/删除/重连） |
-| `tools.json` | 可插拔工具配置：`mysql`/`postgresql`/`oracle`（启用 + 数据源列表 + 当前选中）、`ssh`（启用 + 连接列表 + 当前选中）；设置窗「工具」页管理，改动即落盘、全局会话下一轮生效 |
+| `tools.json` | 可插拔工具配置：`excel`（启用开关，设置页第一行）、`mysql`/`postgresql`/`oracle`（启用 + 数据源列表 + 当前选中）、`ssh`（启用 + 连接列表 + 当前选中）；设置窗「工具」页管理，改动即落盘、全局会话下一轮生效 |
 
 工作空间弹窗（新建/修改）各字段的填写要求与含义：
 
@@ -143,10 +143,17 @@ Playwright 示例（需要 Node.js 18+，可在 [nodejs.org](https://nodejs.org)
 1. 设置 → MCP → 新建：名称 `playwright`、传输 `stdio`、命令 `npx`、参数 `@playwright/mcp`，保存后勾选「启用」
 2. 新建会话，对话里让模型「打开 https://www.baidu.com 并返回标题」→ 模型会调用 playwright 的浏览器工具完成操作
 
-## 可插拔工具与只读数据库工具（设置 → 工具）
+## 可插拔工具（Excel / 只读数据库 / SSH，设置 → 工具）
 
 默认全部不启用。启用开关就是「工具描述是否注入」的开关——不启用时模型在系统提示与 schemas 里完全看不到该工具，调用返回「工具不存在或已停用」。改动即落盘 `tools.json`，全局会话下一轮请求生效，无需重启。
 
+- **excel**（本地工作簿，设置页第一行）：`ExcelRead` / `ExcelWrite` / `ExcelEdit` 三个工具
+  - 读取 `.xlsx` / `.xls` / `.xlsm`：按工作表名或 1-based 序号、A1 范围读取，输出带行号与列标的 Markdown 表格；公式默认显示缓存值（`formulas=true` 显示公式文本），日期/百分比/货币按单元格格式显示；默认最多 200 行 × 50 列（上限 1000 × 200），单元格超 200 字符截断（`full=true` 放宽到 5000），输出超 30000 字符提示用 `range` 分页
+  - 新建/覆盖 `.xlsx`：多工作表，`sheets[].rows` 二维数组；字符串/数字/布尔/null 直接写，`=开头` 或 `{"formula":...}` 写公式，`{"date":...}` / `{"dateTime":...}` 写日期，`{"text":...}` 强制文本（编号/前导零/超长数字请用字符串）；首行默认加粗浅灰并冻结，自动列宽；公式会计算缓存值
+  - 修改已有 `.xlsx` / `.xls`：`updates` 按 A1 地址改单元格、`append` 追加行、`createSheet=true` 新建工作表；未修改内容/样式/公式/其它工作表保留；保存为同目录临时文件 + 原子替换
+  - 覆盖已有文件、修改文件均弹高危确认；路径遵守工作区守卫（工作区外读/写受 `paths.*` 配置与确认控制）；写入公式拒绝 DDE 与外部工作簿引用
+  - 限制：写入只支持 `.xlsx`，不写 `.xls` / `.xlsm`（避免格式降级或宏丢失）；读取文件 ≤30MB、编辑文件 ≤50MB；单次写入 ≤20 工作表 / 20000 行/表 / 200 列/表 / 200000 单元格
+  - 依赖：Apache POI 5.2.5（JDK8 兼容；连带 xmlbeans/commons-*，fat jar 约 +17MB）；log4j-api 经 log4j-to-slf4j 桥接到既有 slf4j-simple，不新增日志后端
 - **mysql / postgreSQL / oracle**（只读）：`DbMysql` / `DbPostgres` / `DbOracle` 三个工具，只读当前选中的数据源
   - **只支持读操作**：SQL 白名单（SELECT/WITH/SHOW/DESC/DESCRIBE/EXPLAIN，拒绝多语句与 INTO OUTFILE / FOR UPDATE 等；写动词做函数名不误判——`replace(...)`/`insert(...)` 这类紧跟左括号的函数调用放行，`REPLACE INTO` / `WITH ... DELETE` 照旧拒），连接层 setReadOnly(true)，且每次调用**新建连接、用后即关**（不落连接池）——建议给只读账号（低权限）以求纵深防御
   - postgreSQL 仅支持 query；schema/describe 会返回禁用提示（MySQL/Oracle 支持 query+schema+describe）

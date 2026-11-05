@@ -26,7 +26,7 @@ public class ToolPluginManagerTest {
         ToolPluginManager m = new ToolPluginManager(ToolStore.load(dir()));
         List<String> ids = new ArrayList<String>();
         for (ToolPlugin p : m.plugins()) ids.add(p.id());
-        assertEquals("[mysql, postgresql, oracle, ssh]", ids.toString());
+        assertEquals("[excel, mysql, postgresql, oracle, ssh]", ids.toString());
     }
 
     @Test
@@ -76,6 +76,7 @@ public class ToolPluginManagerTest {
         assertNull("ssh 不是数据库插件", m.dbPlugin("ssh"));
         assertNotNull(m.dbPlugin("postgresql"));
         assertNotNull(m.sshPlugin());
+        assertNotNull(m.excelPlugin());
         assertNotNull(m.store());
     }
 
@@ -118,5 +119,30 @@ public class ToolPluginManagerTest {
         assertEquals(1, reg.schemas().size());
         assertNull(reg.get("DbMysql"));
         assertNotNull(reg.get("DbPostgres"));
+    }
+
+    @Test
+    public void excelGateHidesAndShowsThreeTools() throws Exception {
+        ToolPluginManager m = new ToolPluginManager(ToolStore.load(dir()));
+        ToolRegistry reg = new ToolRegistry();
+        ToolContext ctx = new ToolContext(new Workspace("."), "./skills", null, null);
+        for (ToolPlugin p : m.plugins()) {
+            for (Tool t : p.createTools(ctx)) reg.register(p.id(), t);
+        }
+        reg.setGate(m);
+        assertEquals("默认关闭：Excel 三个工具都不注入", 0, reg.schemas().size());
+        assertNull(reg.get("ExcelRead"));
+        assertNull(reg.get("ExcelWrite"));
+        assertNull(reg.get("ExcelEdit"));
+
+        m.setEnabled("excel", true);
+        assertEquals(3, reg.schemas().size());
+        assertNotNull(reg.get("ExcelRead"));
+        assertNotNull(reg.get("ExcelWrite"));
+        assertNotNull(reg.get("ExcelEdit"));
+
+        m.setEnabled("excel", false);
+        assertEquals(0, reg.schemas().size());
+        assertNull(reg.get("ExcelRead"));
     }
 }

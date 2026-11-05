@@ -40,8 +40,8 @@ public class Main {
         // MCP 服务器管理（mcp.json；惰性连接，退出钩子关停子进程）
         McpManager mcpManager = new McpManager(McpStore.load(jarDir));
 
-        // 可插拔工具（tools.json）：数据库每次调用新建连接、ssh 每次新建会话；
-        // 四项默认不启用，启用状态由设置页「工具」页实时改，全局会话下一轮请求生效
+        // 可插拔工具（tools.json）：excel 本地文件、数据库每次调用新建连接、ssh 每次新建会话；
+        // 五项默认不启用，启用状态由设置页「工具」页实时改，全局会话下一轮请求生效
         final ToolPluginManager plugins = new ToolPluginManager(ToolStore.load(jarDir));
 
         ConfirmUi confirmUi = new GuiConfirmUi();

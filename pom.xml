@@ -114,6 +114,26 @@
       <artifactId>jsch</artifactId>
       <version>2.28.7</version>
     </dependency>
+    <!-- ===== Excel 读写（可插拔 excel 工具） =====
+         POI 5.2.5 为 JDK8 兼容线（class 版本 52）；poi-ooxml 额外带 xmlbeans / commons-compress /
+         commons-io / curvesapi / commons-collections4（约 +17MB）。排除 log4j-api 后由
+         log4j-to-slf4j 桥接到既有 slf4j-simple，避免 POI 首次使用在 stderr 打「缺少 log4j-core」告警 -->
+    <dependency>
+      <groupId>org.apache.poi</groupId>
+      <artifactId>poi-ooxml</artifactId>
+      <version>5.2.5</version>
+      <exclusions>
+        <exclusion>
+          <groupId>org.apache.logging.log4j</groupId>
+          <artifactId>log4j-api</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-to-slf4j</artifactId>
+      <version>2.21.1</version>
+    </dependency>
     <dependency>
       <groupId>junit</groupId>
       <artifactId>junit</artifactId>

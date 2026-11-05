@@ -13,7 +13,7 @@ com.minion
 └── core/
     ├── agent/              TurnEngine（共享回合引擎：压缩→模型回合→工具批次→下一轮，主/子共用）、AgentLoop（主代理壳）、SubAgentLoop（子 agent 壳：报告落盘+带编号事件）、ModelTurnRunner（单次模型回合：流式+长重试+零增量闸门+数据异常继续，主/子共用）、ToolBatch + ToolCallExecutor（工具批执行/取消/止损，主/子共用）、CompressionCheckpoint（压缩检查点，主/子共用）、Interruptible（可中断等待）、SubAgentUi（子代理事件适配）、Session、TodoList、SystemPromptBuilder、TitleGenerator、RetryPolicy（重试策略：按类别 5s/30s、墙钟 12 分钟）、RetryProgress（重试进度值对象）
     ├── llm/                DeepSeekClient（SSE 流式，内置 deepseek/qwen 思考参数适配）、Message、ImagePart（图片内容块，content 数组化）、ToolCall、Usage、UsageTracker
-    ├── tools/              Tool 接口、ToolRegistry（带插件 gate）、9 个内置工具、db/（只读数据库）、plugin/（可插拔工具）、mcp/（McpProxyTool）、PathsGuard
+    ├── tools/              Tool 接口、ToolRegistry（带插件 gate）、9 个内置工具、db/（只读数据库）、excel/（Excel 读写）、plugin/（可插拔工具）、mcp/（McpProxyTool）、PathsGuard
     ├── mcp/                MCP 客户端：McpManager（状态机/惰性连接/路由）、AjMcpClient（aj-mcp-client 包装，传输工厂+重试+诊断）、MinionStdioTransport（stdio 传输：读循环容错/UTF-8/LF 帧/握手通知脱离读线程/退出诊断）、McpCommands、McpJson、McpStore（mcp.json）、McpServer
     ├── skills/             SkillManager（scanTree 递归扫描）、SkillSet（内置+项目合并快照）、Skill（YAML frontmatter 解析）
     ├── context/            ContextManager、ContextCompressor、TokenCounter
@@ -45,7 +45,7 @@ com.minion
 | input/SuggestionPopup、CompletionParser、Slash/FileSuggester | 补全弹层（Popup+ListView 锚定大框上方同宽；↑↓/Enter/Tab/Esc/鼠标 cell 级确认）+ 触发解析（/、@ 词首、/skill 前一词三模式）+ 数据提供（5 内置命令+技能条目、工作空间全量文件遍历：跳过点目录与 .gitignore 忽略、字典序、单次最多 2 万条（超限提前收敛）、每工作空间独立 5 分钟缓存，会话绑定预热/过期先用旧缓存异步刷新）+ 过滤排序（前缀优先→短路径→字典序；`Suggestion.lower` 构造期缓存小写，十万级列表不再逐条 toLowerCase）。缓存为不可变列表、遍历全程在锁外（ConcurrentHashMap）：FX 线程敲键读缓存不被后台扫描阻塞（P0-6） |
 | input/InputChip | 输入块模型与纯逻辑（compose 组装发送文本、粘贴 >1000 字符变块阈值、粘贴块光标处占位符原位展开、弹层模式→块类型映射） |
 | command/CommandDispatcher | 斜杠命令本地分发（/help /skills /skill /compact /tokens）：结果经 SYSTEM 事件渲染，永不发给 LLM；/compact 提交会话工作线程执行 |
-| dialog/SettingsDialog、ConfirmSheet | 设置窗（左列 ListView 导航：基础设置/模型/MCP/关于 + StackPane 内容切换；导航列 minWidth 120 防 HBox 空间不足时被 HGrow 内容压塌；基础设置 HBox 行布局标签固定 160 宽（去 ScrollPane——裁剪内灰阶 AA 致发虚），skills.dir 可浏览选取）；MCP 页：服务器列表（状态点（SVG 圆点）绿/橙/红/灰 + 传输 + 工具数/失败原因 + 启用开关）+ 新建/编辑/删除/重连，表单支持 stdio 命令/参数/环境变量与 sse URL/请求头（传输切换联动禁用）；模型页已激活模型名称右侧主色圆点标记（SVG）；连接线程回调经 Platform.runLater 刷新列表；高危操作确认底部卡片（右侧底部滑入：标题/风险 pill/消息/键盘提示/按钮，距底 24px，遮罩仅右侧，Esc 拒绝/Enter 同意——默认仍为同意、行为不变，并发串行排队）；基础页按钮栏「应用」（保存不关窗） |
+| dialog/SettingsDialog、ConfirmSheet | 设置窗（左列 ListView 导航：基础设置/模型/MCP/工具/关于 + StackPane 内容切换；导航列 minWidth 120 防 HBox 空间不足时被 HGrow 内容压塌；基础设置 HBox 行布局标签固定 160 宽（去 ScrollPane——裁剪内灰阶 AA 致发虚），skills.dir 可浏览选取）；MCP 页：服务器列表（状态点（SVG 圆点）绿/橙/红/灰 + 传输 + 工具数/失败原因 + 启用开关）+ 新建/编辑/删除/重连，表单支持 stdio 命令/参数/环境变量与 sse URL/请求头（传输切换联动禁用）；模型页已激活模型名称右侧主色圆点标记（SVG）；连接线程回调经 Platform.runLater 刷新列表；高危操作确认底部卡片（右侧底部滑入：标题/风险 pill/消息/键盘提示/按钮，距底 24px，遮罩仅右侧，Esc 拒绝/Enter 同意——默认仍为同意、行为不变，并发串行排队）；基础页按钮栏「应用」（保存不关窗） |
 | theme/Theme | 弹窗深色样式挂载（Dialog 不继承 Scene 样式表）；挂载后同时写入 UiFonts 解析出的字体族 |
 | theme/UiFonts | JavaFX 8 字体回退兜底：CSS 的 -fx-font-family 只取首个族、缺失即落到 System（后面的族不尝试），故从 Font.getFamilies() 按序选 Microsoft YaHei UI → 微软雅黑 → Microsoft YaHei → SimHei/SimSun/宋体 → Segoe UI → System，并以行内样式写到主根节点/弹窗 DialogPane；修 Win7 无 YaHei UI 时正文箭头/符号变方块（内容与剪贴板不受影响） |
 | icon/IconFactory | SVG 图标工厂：24 个 Material Symbols Outlined 24×24 path 常量 + 工厂方法（每图标带 .icon-* 样式类）+ size() 等比缩放；全部界面图标集中于此，颜色/尺寸由 theme.css 控制，不依赖系统字体（Win7 缺字形环境不再显示方块）；RunningIndicator 齿轮亦经此迁移（IconFactory.gear + .running-indicator-gear） |
@@ -56,7 +56,7 @@ com.minion
 | session/EventList | 事件缓冲：工作线程写、FX 线程读（`bind(true)` 全量重放）；`Ev.subAgentId`（0=主代理）区分事件主人，供渲染层加【子代理N】前缀与按 id 隔离流式缓冲；容量上限 `MAX_EVENTS=5000`（超限从头部丢弃最旧事件并把数量记入 `base`，视图游标是**绝对序号**、rebind 时钳制到 `base`：丢弃后不重放已丢历史、也不丢新事件；锁内快照因此封顶 5000 个引用） |
 | session/AutoScrollPolicy | 消息区自动滚动贴底策略（纯逻辑，无 JavaFX 依赖，归一化语义）：sync(vvalue,eps) 滚动位置变化重算贴底（动态容差 eps=screens×视口高/可滚动行程，screens 由 MainWindow.FOLLOW_SCREENS=2.0 给定，随内容变长收窄；eps>=1 恒贴底），forceFollow() 用户发消息强制贴底；MainWindow 监听 vvalue + 内容节点 layoutBounds 高度变化驱动置底（vmax 恒 1.0 不可用，无 onVmaxChanged） |
 | WheelScrollAccelerator | 正文消息区滚轮加速：ScrollEvent 过滤器把滚轮增量换算为固定像素（每格 100px，Windows WHEEL_DELTA=40 基准，平滑滚轮小数增量连续换算），setVvalue + consume 阻止皮肤默认比例滚动；Ctrl/Shift 修饰或无滚动行程放行皮肤；MainWindow 构造 chatScroll 后 attach 一次（换 content 无需重挂） |
-| plugin/ToolsPane、DataSourceDialog、SshConnectionsDialog、PluginUi | 设置窗「工具」页（每行=显示名+状态文案+启用开关+配置入口；开关/下拉改动即落 tools.json）+ 数据源管理弹窗（新建/修改/删除/测试连接）+ ssh 连接管理弹窗 + 表单共用件（row/errorLabel/alert/parsePositiveInt） |
+| plugin/ToolsPane、DataSourceDialog、SshConnectionsDialog、PluginUi | 设置窗「工具」页（每行=显示名+状态文案+启用开关+配置入口；行顺序由 ToolPluginManager 决定，excel 固定第一行；开关/下拉改动即落 tools.json）+ 数据源管理弹窗（新建/修改/删除/测试连接）+ ssh 连接管理弹窗 + 表单共用件（row/errorLabel/alert/parsePositiveInt） |
 
 ### core/agent/
 
@@ -101,7 +101,8 @@ com.minion
 - `ReadTool`：UTF-8 严格解码优先；失败（如 GBK 文件）自动降级重读，输出首行标注「[GBK 编码文件，已自动转码显示]」，标注不占行号与 offset/limit 计数。**自限**：单次输出上限 MAX_OUTPUT_CHARS=30000（超出提示「已显示第 A-B 行（共 N 行），请用 offset=B 继续读取」）、单行上限 MAX_LINE_CHARS=2000（超长行截断并标注总长），default limit=2000 行；**`full=true`**：单次上限 FULL_MAX_OUTPUT_CHARS=100000，单行上限由 2000 放宽到约 100000（**超过约 10 万字符的单行仍截断并提示改用 Bash**，不支持行内续读）；正文按 `FULL_MAX_OUTPUT_CHARS - FULL_TAIL_RESERVE(128)` 累积，保证「内容 + 全部尾提示」≤ 100000 从而逐字通过入历史闸门（首行即装不下时兜底裁剪到同一预算内，保留行号前缀与「交 Bash」说明）。**不存在文件提示**：目标在任一读放行范围内（工作区/额外放行/只读放行/技能目录/会话临时目录，或越界读开关开、本会话已放行 `ConfirmGate.readOutsideAllowed`）→ 纯「文件不存在: p」；范围之外才附「路径在工作目录之外，访问将被拒绝」+ 当前工作目录（防模型编造路径误入其他项目）
 - `core/tools/mcp/` 子包：`McpProxyTool`（MCP 工具适配器——元数据透传 + 调用委托 McpManager 路由，失败映射 ToolResult.error 给模型自调；不弹高危确认）
 - `core/tools/db/` 子包：**只读数据库**（mysql/postgresql/oracle）。`SqlGuard` SQL 白名单（去前导注释、拒多语句/INTO OUTFILE/FOR UPDATE/LOCK IN SHARE MODE）；`DbExecutor`（新建连接即用即关、setReadOnly(true)、maxRows=100 探测截断、queryTimeout=300s、Oracle 表清单限定 getUserName()）；`DbTool` 三个工具实例（动态 description 带当前数据源与按类型的 action 能力提示）；`DataSourceConfig`/`DataSourceValidator`（标识名唯一、URL 须 `jdbc:` 前缀）；`DbType` 枚举（MySQL 8.0.33 / PostgreSQL 42.7.4 / Oracle 21 OJDBC 驱动，双保险显式 Class.forName）
-- `core/tools/plugin/` 子包：**可插拔工具**。`ToolPlugin` 接口（id/displayName/statusText/enabled/setEnabled/createTools/onConfigChanged）；`ToolContext`（workspace/skillsDir/tmpDir/confirmGate，不含 manager——避免循环引用）；`DbPlugin`（数据源 CRUD/当前切换/测试连接，改动即落盘）、`SshPlugin`（连接 CRUD/当前切换）；`ToolPluginManager`（装配 4 插件 + 实现 `ToolRegistry.PluginGate`：启用判定唯一来源，null/未知 id 保守放行；全局单例，Main 装配，SessionManager 与设置窗共用，监听只用于 GUI 刷新，不参与生效链路）；`ToolStore`（tools.json 原子写，key=mysql/postgresql/oracle/ssh，仿 McpStore 的 .bak 损坏备份）；`DbConfig`（enabled + 数据源列表/当前）。**生效链路（拉模式）**：`SessionManager.newRegistry` 无条件把插件工具注册进每会话 registry 并打 pluginId 标签 + `registry.setGate(manager)`；`schemas()/get()/all()` 取用时按 gate 过滤——改开关后已运行会话的下一轮 AgentLoop 请求自然只取到已启用的工具，无需遍历会话、无竞态
+- `core/tools/excel/` 子包：**Excel 读写**（可插拔 excel 插件）。`ExcelPlugin`（id=excel，设置页第一行，无前置配置、默认关闭）；`ExcelReadTool`（.xlsx/.xls/.xlsm；工作表/范围/公式缓存值/日期格式/Markdown 表格，读取上限 30MB、默认 200×50、输出 30000 字符；read-only 模式）；`ExcelWriteTool`（新建/覆盖 .xlsx，多工作表、表头样式、列宽、公式/日期，公式 evaluateAll 缓存；PathLocks + 原子替换）；`ExcelEditTool`（改单元格/追加行/建工作表，保留未改内容；编辑前整读进内存避免 Windows 文件句柄锁；保存前 evaluateAll 重算旧公式；PathLocks + 原子替换）；`ExcelSupport`（A1 地址/范围解析、工作表选择、数字格式化、扩展名/上限、原子保存）、`ExcelCellWriter`（JSON 值→POI Cell、日期样式、控制字符与 DDE/外部引用校验）。依赖 Apache POI 5.2.5（JDK8；log4j-api 经 log4j-to-slf4j 路由到 slf4j-simple）
+- `core/tools/plugin/` 子包：**可插拔工具**。`ToolPlugin` 接口（id/displayName/statusText/enabled/setEnabled/createTools/onConfigChanged）；`ToolContext`（workspace/skillsDir/tmpDir/confirmGate，不含 manager——避免循环引用）；`ExcelPlugin`（Excel 三工具）、`DbPlugin`（数据源 CRUD/当前切换/测试连接，改动即落盘）、`SshPlugin`（连接 CRUD/当前切换）；`ToolPluginManager`（装配 5 插件，顺序 excel/mysql/postgresql/oracle/ssh + 实现 `ToolRegistry.PluginGate`：启用判定唯一来源，null/未知 id 保守放行；全局单例，Main 装配，SessionManager 与设置窗共用，监听只用于 GUI 刷新，不参与生效链路）；`ToolStore`（tools.json 原子写，key=excel/mysql/postgresql/oracle/ssh，仿 McpStore 的 .bak 损坏备份）；`DbConfig`（enabled + 数据源列表/当前）/`ExcelConfig`（enabled）。**生效链路（拉模式）**：`SessionManager.newRegistry` 无条件把插件工具注册进每会话 registry 并打 pluginId 标签 + `registry.setGate(manager)`；`schemas()/get()/all()` 取用时按 gate 过滤——改开关后已运行会话的下一轮 AgentLoop 请求自然只取到已启用的工具，无需遍历会话、无竞态
 - `example/ExampleTool`：新工具模板示例（未注册）
 
 ### core/mcp/（MCP 客户端核心，基于 aj-mcp-client 1.5 标准实现，JDK8）
@@ -213,6 +214,8 @@ com.minion
 | 数据库查询超时 QUERY_TIMEOUT_SECONDS | 300s | DbExecutor |
 | 数据库结果行数上限 MAX_ROWS（探测截断 101） | 100 行 | DbExecutor |
 | 数据库结果字符预算 DB_CHARS_BUDGET / 单格截断 CELL_MAX | 30000 / 120 | DbExecutor |
+| Excel 读取默认/上限行列、单元格截断、文件大小 | 200×50 / 1000×200 / 200（full 5000）字符 / 30MB | ExcelReadTool、ExcelSupport |
+| Excel 写入上限（工作表/行/列/单元格） / 编辑文件上限 | 20 / 20000 / 200 / 200000；50MB | ExcelSupport、ExcelWriteTool |
 | 工具结果入历史闸门 MAX_CHARS（读取类只截断不落盘） | 30000 | ToolOutputGate |
 | Read 单次输出上限 / 单行上限 | 30000 / 2000 | ReadTool |
 | 大字段原样导出阈值 EXPORT_MIN_CHARS / 清单折叠条数 | 20000 / 5 | DbExport |

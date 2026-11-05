@@ -24,6 +24,9 @@ public final class PathLocks {
     /** 工具获取路径锁的最长等待秒数（包内可见：测试注入短超时，避免等待 30 秒） */
     static long WAIT_SECONDS = 30;
 
+    /** 当前等待秒数（跨包子包工具如 Excel 写类工具复用，避免复制魔法数字；测试注入同样生效） */
+    public static long waitSeconds() { return WAIT_SECONDS; }
+
     private static final int STRIPES = 256;
     private static final ReentrantLock[] LOCKS = new ReentrantLock[STRIPES];
 

@@ -21,7 +21,8 @@ import java.util.List;
 
 /**
  * 设置窗「工具」页：每个可插拔工具一行 = 启用开关 + 显示名 + 状态文案 + 该工具专属配置入口。
- * 行数固定（三个数据库 + ssh）、每行控件不同，故用 VBox 直接拼装而非 ListView。
+ * 行顺序由 ToolPluginManager 决定（excel 第一行，其后三个数据库 + ssh）；每行控件不同，
+ * 故用 VBox 直接拼装而非 ListView。
  * 启用开关与数据源下拉改动即落 tools.json —— 生效由 ToolRegistry 的 gate 在下一轮 schemas() 判定
  * （拉模式），本页不需要通知任何会话。
  * 缺关键配置（数据库无数据源/ssh 无连接）时「启用」置灰（canEnable），先配置后启用。
@@ -93,9 +94,15 @@ public class ToolsPane {
         root.setPadding(PluginUi.padding());
         for (ToolPlugin p : plugins.plugins()) {
             DbPlugin db = plugins.dbPlugin(p.id());
-            // 置灰原因（悬停提示）：数据库行需先有数据源；ssh 行需先有连接
-            final String tip = db != null ? "需先在「数据源管理」新建数据源才能启用"
-                    : "需先在「连接管理」新建连接才能启用";
+            // 置灰原因（悬停提示）：数据库行需先有数据源；ssh 行需先有连接；excel 行无前置配置
+            final String tip;
+            if (db != null) {
+                tip = "需先在「数据源管理」新建数据源才能启用";
+            } else if (p instanceof SshPlugin) {
+                tip = "需先在「连接管理」新建连接才能启用";
+            } else {
+                tip = "";
+            }
             final Row row = new Row(p, tip);
 
             Label name = new Label(p.displayName());

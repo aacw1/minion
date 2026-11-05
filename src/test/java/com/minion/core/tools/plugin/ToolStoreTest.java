@@ -26,6 +26,8 @@ public class ToolStoreTest {
         Path f = d.resolve("tools.json");
         assertTrue("缺省文件应已生成", Files.exists(f));
 
+        assertNotNull("excel 段应存在", s.excelConfig());
+        assertFalse("excel 默认应不启用", s.excelConfig().enabled);
         for (String id : new String[]{"mysql", "postgresql", "oracle"}) {
             DbConfig db = s.dbConfig(id);
             assertNotNull(id, db);
@@ -37,9 +39,11 @@ public class ToolStoreTest {
         assertFalse("ssh 默认应不启用", s.sshConfig().enabled);
         assertEquals("", s.sshConfig().current);
         assertTrue(s.sshConfig().connections.isEmpty());
-        // 生成文件里各项 enabled 都是 false
+        // 生成文件里各项 enabled 都是 false；excel 段在 JSON 首位
         String json = new String(Files.readAllBytes(f), StandardCharsets.UTF_8);
         assertFalse(json.contains("\"enabled\":true"));
+        assertTrue("tools.json 的 excel 段应在最前",
+                json.indexOf("\"excel\"") >= 0 && json.indexOf("\"excel\"") < json.indexOf("\"mysql\""));
     }
 
     @Test
@@ -48,6 +52,7 @@ public class ToolStoreTest {
         ToolStore s = ToolStore.load(d);
 
         DbConfig my = s.dbConfig("mysql");
+        s.excelConfig().enabled = true;
         my.enabled = true;
         my.dataSources.add(new DataSourceConfig("prod", "jdbc:mysql://h:3306/db", "u1", "p@ss"));
         my.dataSources.add(new DataSourceConfig("dev", "jdbc:mysql://h2:3306/db", "u2", ""));
@@ -57,6 +62,7 @@ public class ToolStoreTest {
         s.save();
 
         ToolStore s2 = ToolStore.load(d);
+        assertTrue("excel 启用状态往返", s2.excelConfig().enabled);
         DbConfig my2 = s2.dbConfig("mysql");
         assertTrue(my2.enabled);
         assertEquals(2, my2.dataSources.size());
@@ -107,6 +113,18 @@ public class ToolStoreTest {
         assertTrue(s.sshConfig().connections.isEmpty());
         assertEquals("", s.sshConfig().current);
         assertTrue(s.sshConfig().enabled);   // 已有值不被默认覆盖
+        assertNotNull("旧文件缺 excel 段时补默认值", s.excelConfig());
+        assertFalse(s.excelConfig().enabled);
+    }
+
+    @Test
+    public void explicitNullExcelIsNormalized() throws Exception {
+        Path d = dir();
+        Files.write(d.resolve("tools.json"),
+                "{\"excel\":null}".getBytes(StandardCharsets.UTF_8));
+        ToolStore s = ToolStore.load(d);
+        assertNotNull(s.excelConfig());
+        assertFalse(s.excelConfig().enabled);
     }
 
     @Test
