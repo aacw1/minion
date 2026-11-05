@@ -762,7 +762,8 @@
     -fx-border-width: 1;
     -fx-background-radius: 5; -fx-border-radius: 5;
 }
-.ws-empty-point .dot .icon-check { -fx-fill: #FFA184; }
+/* 勾与 .dot 为兄弟节点（同在 StackPane 内），故不能写后代选择器 .dot .icon-check */
+.ws-empty-point .icon-check { -fx-fill: #FFA184; }
 .ws-empty-point .txt { -fx-text-fill: #C6D2E1; -fx-font-size: 14px; }
 .ws-empty-btn {
     -fx-background-color: linear-gradient(to bottom, #FFA07D, #FF7A59);
