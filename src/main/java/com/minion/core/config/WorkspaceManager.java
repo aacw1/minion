@@ -54,6 +54,9 @@ public class WorkspaceManager {
     /** 名称合法性：非空、无非法字符、不重名（大小写不敏感，Windows 目录安全） */
     public static boolean isValidName(String name, List<String> existing) {
         if (name == null || name.trim().isEmpty()) return false;
+        // 名称以 trim 后的形式落盘；"."/".." 会让 sessionDirFor 指向上层目录，导致会话写到 jar 目录
+        String trimmed = name.trim();
+        if (".".equals(trimmed) || "..".equals(trimmed)) return false;
         if (name.matches(".*" + ILLEGAL_CHARS + ".*")) return false;
         for (String e : existing) {
             if (e != null && e.equalsIgnoreCase(name)) return false;
@@ -157,7 +160,11 @@ public class WorkspaceManager {
                     : workspaces.get(Math.min(idx, workspaces.size() - 1)).workSpaceName;
         }
         try {
-            deleteRecursively(sessionDirFor(file.getParent(), name));
+            Path sessionRoot = file.getParent().resolve("session").normalize();
+            Path dir = sessionDirFor(file.getParent(), name).normalize();
+            if (dir.startsWith(sessionRoot) && !dir.equals(sessionRoot)) { // 防旧配置里的 "."/".." 删到 jar 目录
+                deleteRecursively(dir);
+            }
         } catch (IOException ignored) {
             // 目录删除失败不阻断配置删除
         }

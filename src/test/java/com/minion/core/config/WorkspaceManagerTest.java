@@ -87,6 +87,16 @@ public class WorkspaceManagerTest {
         assertEquals(2, m.list().size());
     }
 
+    /** 名称拒绝 . / ..（sessionDirFor 会越界，删除时可能抹掉 jar 目录） */
+    @Test
+    public void add_rejectsDotNames() throws IOException {
+        WorkspaceManager m = withDefault(jarDir());
+        String a = dir("a");
+        assertFalse(m.add(".", a, "", null));
+        assertFalse(m.add("..", a, "", null));
+        assertEquals(1, m.list().size());
+    }
+
     /** 持久化：重载后列表与当前工作空间恢复 */
     @Test
     public void load_restoresPersistedState() throws IOException {
