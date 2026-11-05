@@ -469,15 +469,18 @@ public class ContextManagerTest {
         assertTrue(llm.lastRequestMessages.get(0).content.startsWith("你是 minion 的上下文压缩器"));
     }
 
-    /** 子代理定制指令：访问器返回构造时注入的指令，且文案保留「落盘」字样（字数上限已删除；子代理版改写见后续任务） */
+    /** 子代理定制指令：访问器返回构造时注入的指令，且文案携带子代理小节骨架与落盘路径要求 */
     @Test
-    public void subAgentCompressSystem_noCharLimit() {
+    public void subAgentCompressSystem_carriesSectionSkeleton() {
         ContextManager cm = new ContextManager(50, new FakeLlmClient(), 0,
                 ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
         assertEquals(ContextManager.SUB_AGENT_COMPRESS_SYSTEM, cm.compressSystem());
-        assertFalse("字数上限已删除", ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains("字以内"));
+        assertTrue("指令应含子代理小节骨架",
+                ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains("## 任务目标与验收标准"));
         assertTrue("指令应强调已落盘路径（后续汇报要引用）",
                 ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains("落盘"));
+        assertFalse("子代理版同样不设字数上限",
+                ContextManager.SUB_AGENT_COMPRESS_SYSTEM.contains("字以内"));
     }
 
     // ---------------- P1-3：单次扫描评估 / usage 校准 / 硬闸 ----------------
