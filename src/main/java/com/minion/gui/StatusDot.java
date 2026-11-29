@@ -10,7 +10,7 @@ import javafx.scene.shape.Circle;
 import javafx.util.Duration;
 
 /**
- * 运行中状态点：呼吸动画（opacity 0.35↔1.0 往复）。
+ * 会话状态点：运行中绿点、等待回答黄点，均带呼吸动画（opacity 0.35↔1.0 往复）。
  * JavaFX 8 不支持 CSS keyframe 动画（-fx-animation 无效），故用 Timeline 实现。
  * 动画 Timeline 以 KeyValue 强引用节点，节点被丢弃前必须 stopPulseIn 回收，
  * 否则每次重建状态点都泄漏一个无限动画（ListView updateItem / tab 重建高频路径）。
@@ -21,23 +21,52 @@ public final class StatusDot {
     private static final double LOW = 0.35;
     private static final double HIGH = 1.0;
     private static final double PERIOD_MS = 1200;
+    private static final String STYLE_RUNNING = "status-dot-running";
+    private static final String STYLE_ASKING = "status-dot-asking";
 
     private StatusDot() {
     }
 
-    /** 建状态点：running 时附加呼吸动画 */
-    public static Circle create(boolean running) {
+    /** 建状态点：运行中绿点、提问挂起黄点；空闲点透明但仍占 8px 布局位 */
+    public static Circle create(boolean running, boolean askPending) {
         Circle dot = new Circle(4);
         dot.getStyleClass().add("status-dot");
-        if (running) startPulse(dot);
+        update(dot, running, askPending);
         return dot;
     }
 
-    /** 启动呼吸动画（幂等：已有动画不重复起）。
-     *  软件渲染降级为静态点：呼吸动画是 60fps 持续重绘，对"是否运行"的状态表达没有增量
-     *  （运行色 #5AD1A0 已足够），见 Motion。 */
+    /**
+     * 更新已有状态点的颜色与动画（幂等）：askPending 优先于 running。
+     * 页签节点会被反复复用，必须按最新状态增删样式类；空闲时停掉 Timeline 并复位透明度，
+     * 防上次呼吸停在低透明度、后续激活时出现无动画的暗点。
+     */
+    public static void update(Circle dot, boolean running, boolean askPending) {
+        if (dot == null) return;
+        dot.getStyleClass().removeAll(STYLE_RUNNING, STYLE_ASKING);
+        String style = stateStyleClass(running, askPending);
+        if (style != null) dot.getStyleClass().add(style);
+        if (animated(running, askPending)) {
+            startPulse(dot);
+        } else {
+            stopPulse(dot);
+            dot.setOpacity(HIGH);
+        }
+    }
+
+    /** 状态 → 圆点样式类（纯函数，供单测）：等待回答优先于运行中，空闲无样式类 */
+    static String stateStyleClass(boolean running, boolean askPending) {
+        if (askPending) return STYLE_ASKING;
+        if (running) return STYLE_RUNNING;
+        return null;
+    }
+
+    /** 该状态是否需要呼吸动画（纯函数，供单测） */
+    static boolean animated(boolean running, boolean askPending) {
+        return running || askPending;
+    }
+
+    /** 启动呼吸动画（幂等：已有动画不重复起） */
     public static void startPulse(Circle dot) {
-        if (Motion.reduced()) return;
         if (dot.getProperties().containsKey(PULSE_KEY)) return;
         Timeline t = new Timeline(
                 new KeyFrame(Duration.ZERO, new KeyValue(dot.opacityProperty(), LOW)),

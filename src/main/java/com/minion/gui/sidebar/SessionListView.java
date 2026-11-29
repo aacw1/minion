@@ -26,7 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** 左侧会话列表：标题 + 最后消息摘要 + 运行状态点 + 悬停操作按钮（重命名/删除）/ 最近消息时间；单击切换 */
+/** 左侧会话列表：标题 + 最后消息摘要 + 状态点（绿=运行中 / 黄=等待回答）+ 悬停操作按钮（重命名/删除）/ 最近消息时间；单击切换 */
 public class SessionListView extends ListView<SessionHandle> {
 
     private final SessionManager manager;
@@ -94,18 +94,43 @@ public class SessionListView extends ListView<SessionHandle> {
         });
     }
 
+    /**
+     * 只更新侧栏中当前可见的该会话状态点，不整表 setAll。
+     * running/askPending 变化可能发生在后台运行的其他会话上；整表重建会重置滚动位置并重启动画，
+     * 这里按 item 匹配当前 cell 原地换色。不可见 cell 无需处理：后续滚入视口时 updateItem
+     * 会按 SessionHandle 的最新状态重建。
+     */
+    public void updateStatus(final SessionHandle h) {
+        if (h == null) return;
+        if (!Platform.isFxApplicationThread()) {
+            Platform.runLater(() -> updateStatus(h));
+            return;
+        }
+        for (Node n : lookupAll(".list-cell")) {
+            if (n instanceof SessionCell) {
+                SessionCell cell = (SessionCell) n;
+                if (cell.getItem() == h) cell.refreshStatus();
+            }
+        }
+    }
+
     private class SessionCell extends ListCell<SessionHandle> {
+        /** 本 cell 当前展示的状态点；updateItem 重建，refreshStatus 原地改色/启停呼吸 */
+        private Circle statusDot;
+
         @Override protected void updateItem(SessionHandle h, boolean empty) {
             super.updateItem(h, empty);
             // 旧 graphic 若带呼吸动画先回收（Timeline 强引用节点，不回收会泄漏）
             StatusDot.stopPulseIn(getGraphic());
+            statusDot = null;
             if (empty || h == null) {
                 setGraphic(null);
                 setText(null);
                 return;
             }
             String label = h.title == null ? "(新会话)" : h.title;
-            Circle dot = StatusDot.create(h.running);
+            Circle dot = StatusDot.create(h.running, h.askPending);
+            statusDot = dot;
             Label name = new Label(label);
             name.getStyleClass().add("cell-text"); // 显式上色：graphic 内 Label 不响应 .list-cell 的 -fx-text-fill
             name.setTextOverrun(OverrunStyle.ELLIPSIS);
@@ -170,6 +195,13 @@ public class SessionListView extends ListView<SessionHandle> {
                 cellBox.getChildren().add(sum);
             }
             setGraphic(cellBox);
+        }
+
+        /** 状态变化时原地更新本 cell 圆点：不重建标题/摘要/时间，也不打断滚动与悬停 */
+        private void refreshStatus() {
+            SessionHandle h = getItem();
+            if (statusDot == null || h == null) return;
+            StatusDot.update(statusDot, h.running, h.askPending);
         }
     }
 

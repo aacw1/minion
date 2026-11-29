@@ -288,10 +288,11 @@ public class MainWindow {
                 });
             }
             @Override public void onSessionRunningChanged(SessionHandle h, boolean running) {
-                // P1-5：同一次 running 变化只投递**一个** FX 任务（页签 + 输入区 + 指示器一起刷新）。
+                // P1-5：同一次 running 变化只投递**一个** FX 任务（页签 + 侧栏 + 输入区 + 指示器一起刷新）。
                 // 旧实现页签与指示器各投递一次 runLater，输入区内部再套一次——同一状态被放大 3 倍。
                 Platform.runLater(() -> {
                     updateTab(h);
+                    if (sessionList != null) sessionList.updateStatus(h); // 侧栏圆点：运行绿 / 空闲无点
                     if (inputView != null) inputView.onRunningChanged(h, running);
                     // 仅指示器当前归属的会话反映到指示器；其它会话（含后台运行中的 A）只更新页签/输入区。
                     // syncIndicator 会按该句柄的 running/压缩/重试/停止/等待状态整体刷新（含运行结束复位）
@@ -316,9 +317,13 @@ public class MainWindow {
             }
             @Override public void onSessionAskChanged(SessionHandle h, boolean asking, String question) {
                 if (inputView != null) inputView.onAskChanged(h, asking, question);
-                // AskUserQuestion 挂起等待回答期间会话 running 仍为 true（AgentLoop 阻塞等待），
-                // 齿轮指示器会误显示"正在加载"；挂起时隐藏（保留运行态），回答完成/中断后恢复
-                Platform.runLater(() -> syncIndicator(h));
+                Platform.runLater(() -> {
+                    // 提问挂起时 running 仍为 true：状态点必须切黄（页签 + 侧栏），
+                    // 指示器则隐藏（保留运行态），回答完成/中断后恢复
+                    updateTab(h);
+                    if (sessionList != null) sessionList.updateStatus(h);
+                    syncIndicator(h);
+                });
             }
             @Override public void onSessionStopping(SessionHandle h) {
                 Platform.runLater(() -> syncIndicator(h));
@@ -815,12 +820,11 @@ public class MainWindow {
         if (cachedDot instanceof Circle) {
             dot = (Circle) cachedDot;
         } else {
-            dot = StatusDot.create(false);
+            dot = StatusDot.create(h.running, h.askPending);
             t.getProperties().put(TAB_DOT_KEY, dot);
             t.setGraphic(dot);
         }
-        if (h.running) StatusDot.startPulse(dot);
-        else StatusDot.stopPulse(dot);
+        StatusDot.update(dot, h.running, h.askPending);
     }
 
     /** 页签回收：停止状态点呼吸动画（Timeline 强引用节点，节点离开场景图前必须停） */

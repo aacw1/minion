@@ -589,6 +589,8 @@
 /* ===== 状态 / 运行指示器 ===== */
 .status-dot { -fx-fill: transparent; }
 .status-dot-running { -fx-fill: #5AD1A0; }
+/* 等待回答：AskUserQuestion 挂起（黄点优先于运行中绿点） */
+.status-dot-asking { -fx-fill: #F2C46D; }
 .running-indicator {
     -fx-spacing: 7;
     -fx-padding: 5 9 5 9;

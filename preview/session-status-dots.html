@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minion · 会话状态点预览</title>
+<style>
+  :root {
+    --app: #0B0E13;
+    --panel: #0D1117;
+    --panel-dark: #0B0F15;
+    --topbar: #0A0D12;
+    --surface: #10161E;
+    --surface-2: #151A22;
+    --line: #1B2430;
+    --line-soft: #202A36;
+    --line-strong: #26313F;
+    --text: #F1F5FA;
+    --text-2: #D4DEEA;
+    --text-3: #A6B2C3;
+    --muted: #7E8B9E;
+    --muted-2: #6F7D90;
+    --coral: #FF8A65;
+    --coral-soft: rgba(255, 138, 101, .10);
+    --green: #5AD1A0;
+    --yellow: #F2C46D;
+    --mono: "Consolas", "Cascadia Mono", "Microsoft YaHei UI", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(900px 430px at 50% -8%, rgba(255, 138, 101, .065), transparent 65%),
+      #07090D;
+    color: var(--text);
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+  svg { display: block; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+
+  .stage {
+    width: 100%;
+    max-width: 1376px;
+    margin: 0 auto;
+    padding: 24px 48px 34px;
+  }
+
+  /* ── 预览说明 ─────────────────────────────────────────── */
+  .preview-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 22px;
+    margin-bottom: 16px;
+  }
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 7px;
+    color: #FF9A78;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .19em;
+  }
+  .eyebrow-line {
+    width: 22px;
+    height: 1px;
+    background: linear-gradient(90deg, #FF8A65, transparent);
+  }
+  .preview-head h1 {
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.2;
+    letter-spacing: .01em;
+    font-weight: 700;
+  }
+  .preview-head p {
+    margin: 7px 0 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .preview-head p b { color: var(--text-3); font-weight: 500; }
+  .preview-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: 0 0 auto;
+    margin-bottom: 2px;
+    padding: 6px 10px;
+    color: #8F9CAF;
+    background: #0D131B;
+    border: 1px solid #202A36;
+    border-radius: 999px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .preview-badge::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #5A6678;
+  }
+
+  /* ── 窗口 ─────────────────────────────────────────────── */
+  .window {
+    position: relative;
+    width: 100%;
+    height: 760px;
+    overflow: hidden;
+    background: var(--app);
+    border: 1px solid #26313F;
+    border-radius: 11px;
+    box-shadow:
+      0 34px 90px rgba(0, 0, 0, .62),
+      0 10px 28px rgba(0, 0, 0, .42),
+      inset 0 1px 0 rgba(255, 255, 255, .025);
+  }
+
+  /* 标题栏 */
+  .titlebar {
+    display: flex;
+    align-items: center;
+    height: 50px;
+    padding: 0 10px 0 14px;
+    background: var(--topbar);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .brand-mark {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: linear-gradient(to bottom, #FFA47F, #FF7A59);
+  }
+  .brand-mark svg { width: 15px; height: 15px; fill: #1D0E09; }
+  .brand-name { font-size: 17px; font-weight: 700; letter-spacing: .005em; }
+  .tb-spacer { flex: 1; }
+  .model-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 8px;
+    padding: 4px 8px;
+    color: #AEBACC;
+    background: #0E141B;
+    border: 1px solid #1F2935;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  .model-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--green);
+  }
+  .win-actions { display: flex; align-items: center; gap: 1px; }
+  .win-btn {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 31px;
+    border-radius: 5px;
+    color: #8B98AA;
+  }
+  .win-btn svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 1.35; fill: none; }
+  .win-btn:hover { background: #161E28; color: var(--text); }
+  .win-btn.close:hover { background: #E5484D; color: #fff; }
+
+  /* 主体两栏 */
+  .workspace-grid {
+    display: grid;
+    grid-template-columns: 292px minmax(0, 1fr);
+    height: 710px;
+  }
+
+  /* ── 左侧栏 ───────────────────────────────────────────── */
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 13px 12px 10px;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+  }
+  .sb-head {
+    display: flex;
+    align-items: center;
+    flex: 0 0 30px;
+    gap: 7px;
+    padding: 0 2px;
+    margin-bottom: 6px;
+  }
+  .section-title {
+    color: #93A1B3;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .sb-spacer { flex: 1; }
+  .new-session {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 9px;
+    color: #FFB49D;
+    background: var(--coral-soft);
+    border: 1px solid rgba(255, 138, 101, .22);
+    border-radius: 6px;
+    font-size: 12.5px;
+  }
+  .new-session svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.8; fill: none; }
+  .new-session:hover { background: rgba(255, 138, 101, .16); }
+
+  .session-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-height: 0;
+  }
+  .session {
+    position: relative;
+    padding: 8px 9px 8px 10px;
+    border-left: 2px solid transparent;
+    border-radius: 8px;
+  }
+  .session + .session { margin-top: 1px; }
+  .session:hover { background: #121923; }
+  .session.selected {
+    background: #17202B;
+    border-left-color: var(--coral);
+  }
+  .session-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .dot {
+    display: inline-block;
+    flex: 0 0 8px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: transparent;
+  }
+  .dot.run {
+    background: var(--green);
+    box-shadow: 0 0 7px rgba(90, 209, 160, .30);
+  }
+  .dot.wait {
+    background: var(--yellow);
+    box-shadow: 0 0 8px rgba(242, 196, 109, .32);
+  }
+  .dot.empty { background: transparent; box-shadow: none; }
+
+  /* 呼吸灯：只动透明度，不触发布局；运行中与等待回答共用同一节奏 */
+  .dot.run,
+  .dot.wait {
+    animation: dot-breathe 1.2s ease-in-out infinite;
+    animation-delay: -.6s;
+    will-change: opacity;
+  }
+  @keyframes dot-breathe {
+    0%, 100% { opacity: .38; }
+    50% { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dot.run,
+    .dot.wait { animation: none; opacity: 1; }
+  }
+  .session-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: 15.5px;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .session.selected .session-title { color: #F3F7FC; }
+  .session-time {
+    flex: 0 0 auto;
+    color: var(--muted-2);
+    font-size: 11.5px;
+  }
+  .session-summary {
+    margin-top: 2px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .session.selected .session-summary { color: #8E9BAE; }
+
+  .sidebar-fill { flex: 1; min-height: 12px; }
+  .sb-divider {
+    height: 1px;
+    margin: 7px 2px 11px;
+    background: var(--line);
+  }
+  .workspace-head { margin-bottom: 7px; }
+  .ws-add {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    color: #8B98AC;
+    border-radius: 5px;
+  }
+  .ws-add:hover { background: #1A2330; color: var(--text); }
+  .ws-add svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.8; fill: none; }
+  .workspace-list { display: flex; flex-direction: column; gap: 1px; }
+  .ws-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 9px 8px 10px;
+    border-left: 2px solid transparent;
+    border-radius: 8px;
+  }
+  .ws-row.selected {
+    background: #17202B;
+    border-left-color: var(--coral);
+  }
+  .ws-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    background: #151E29;
+    color: #FFA184;
+  }
+  .ws-icon svg { width: 12px; height: 12px; fill: #FFA184; }
+  .ws-copy { min-width: 0; }
+  .ws-name { color: var(--text-2); font-size: 14px; line-height: 1.35; }
+  .ws-path {
+    margin-top: 1px;
+    overflow: hidden;
+    color: #5F6C7E;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* ── 右侧 ─────────────────────────────────────────────── */
+  .main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--panel-dark);
+  }
+  .tabs-bar {
+    display: flex;
+    align-items: center;
+    flex: 0 0 48px;
+    gap: 4px;
+    padding: 8px 12px;
+    overflow: hidden;
+    background: var(--panel-dark);
+    border-bottom: 1px solid var(--line);
+  }
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: 0 1 auto;
+    height: 32px;
+    min-width: 0;
+    padding: 0 11px;
+    color: #8592A5;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    font-size: 14.5px;
+    white-space: nowrap;
+  }
+  .tab:hover { background: #121A23; }
+  .tab.selected {
+    color: #EDF2F9;
+    background: #161E29;
+    border-color: #25313F;
+  }
+  .tab-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tab-close {
+    display: grid;
+    place-items: center;
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    margin-left: 1px;
+    color: #6F7D90;
+    border-radius: 3px;
+    font-size: 14px;
+    line-height: 1;
+    opacity: .8;
+  }
+  .tab.selected .tab-close { color: #A6B2C3; opacity: .9; }
+  .tab-close:hover { color: #fff; background: #232D3A; }
+
+  .chat {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .chat-inner {
+    width: 100%;
+    max-width: 788px;
+    height: 100%;
+    margin: 0 auto;
+    padding: 22px 24px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+  }
+
+  /* 用户气泡 */
+  .user-row { display: flex; justify-content: flex-end; }
+  .user-bubble {
+    max-width: 600px;
+    padding: 11px 15px;
+    color: #E9EEF6;
+    background: #1A2431;
+    border: 1px solid #263241;
+    border-radius: 14px 14px 4px 14px;
+    font-size: 15.5px;
+    line-height: 1.62;
+  }
+
+  /* AI 回复 */
+  .ai-row { display: flex; align-items: flex-start; gap: 10px; }
+  .ai-avatar {
+    display: grid;
+    place-items: center;
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    margin-top: 1px;
+    border-radius: 7px;
+    background: linear-gradient(to bottom, #FFA47F, #FF7A59);
+  }
+  .ai-avatar svg { width: 14px; height: 14px; fill: #1D0E09; }
+  .ai-copy { min-width: 0; flex: 1; }
+  .ai-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    margin-bottom: 5px;
+    color: #C6D2E0;
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+  .ai-meta span {
+    color: #5F6C7E;
+    font-size: 10.5px;
+    font-weight: 400;
+    letter-spacing: .03em;
+  }
+  .ai-text {
+    margin: 0;
+    color: #C6D2E1;
+    font-size: 15.5px;
+    line-height: 1.7;
+  }
+  .ai-text + .ai-text { margin-top: 7px; }
+
+  /* 工具/提问卡片 */
+  .tool-card {
+    margin-top: 11px;
+    overflow: hidden;
+    background: #0E151D;
+    border: 1px solid #1F2A36;
+    border-radius: 8px;
+  }
+  .tool-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 0 12px;
+    border-bottom: 1px solid #19232E;
+  }
+  .tool-help {
+    display: grid;
+    place-items: center;
+    width: 17px;
+    height: 17px;
+    color: var(--yellow);
+    border: 1px solid rgba(242, 196, 109, .45);
+    border-radius: 50%;
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+  .tool-name {
+    color: #D5DFEB;
+    font-family: var(--mono);
+    font-size: 12.5px;
+  }
+  .tool-summary {
+    min-width: 0;
+    overflow: hidden;
+    color: #8B98AC;
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .tool-chevron {
+    margin-left: auto;
+    color: #6F7D90;
+    font-size: 11px;
+  }
+  .tool-body {
+    padding: 11px 14px 13px;
+    color: #C7D2E1;
+    font-size: 13px;
+    line-height: 1.62;
+  }
+  .ask-header {
+    margin-bottom: 4px;
+    color: #F2C46D;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: .04em;
+  }
+  .ask-question { margin: 0; color: #D8E1EC; font-size: 14px; line-height: 1.65; }
+  .ask-options {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ask-options li {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    color: #AEBACC;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .opt-key {
+    display: grid;
+    place-items: center;
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    color: #8B98AC;
+    background: #141D27;
+    border: 1px solid #25313F;
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+  }
+
+  /* 输入区 */
+  .input-dock {
+    flex: 0 0 auto;
+    padding: 10px 24px 8px;
+    background: var(--panel-dark);
+  }
+  .composer {
+    width: 100%;
+    max-width: 740px;
+    margin: 0 auto;
+  }
+  .composer-frame {
+    padding: 10px 12px 8px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: 13px;
+  }
+  .composer-input {
+    min-height: 43px;
+    overflow: hidden;
+    color: #E4EBF4;
+    font-size: 16px;
+    line-height: 1.55;
+    white-space: normal;
+  }
+  .composer-input .prompt { color: #6F7D90; }
+  .composer-bottom {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    margin-top: 5px;
+  }
+  .icon-btn {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    color: #A6B2C3;
+    border-radius: 5px;
+  }
+  .icon-btn:hover { background: #17212C; color: var(--text); }
+  .icon-btn svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.55; fill: none; }
+  .context-ring {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin-left: 1px;
+    border-radius: 50%;
+    background: conic-gradient(var(--coral) 0 37%, #25313F 37% 100%);
+  }
+  .context-ring::before {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    background: var(--surface);
+  }
+  .context-ring span {
+    position: relative;
+    z-index: 1;
+    color: #8B98AC;
+    font-size: 8px;
+    font-family: var(--mono);
+  }
+  .composer-spacer { flex: 1; }
+  .send-dim {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    background: #19222E;
+    border: 1px solid #26313F;
+    border-radius: 9px;
+  }
+  .send-dim svg {
+    width: 15px;
+    height: 15px;
+    stroke: #6F7D90;
+    stroke-width: 1.8;
+    fill: none;
+  }
+  .composer-hint {
+    margin-top: 6px;
+    padding: 0 3px;
+    color: #6F7D90;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+
+  /* ── 图例 ─────────────────────────────────────────────── */
+  .legend {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+  }
+  .legend-card {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-height: 72px;
+    padding: 13px 16px;
+    background: #0D1117;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .legend-swatch {
+    display: grid;
+    place-items: center;
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    background: #0B0F15;
+    border: 1px solid #202A36;
+    border-radius: 9px;
+  }
+  .legend-swatch .dot { flex-basis: 10px; width: 10px; height: 10px; }
+  .legend-copy { min-width: 0; }
+  .legend-title {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    color: #E7EDF5;
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+  .legend-title code {
+    color: #5F6C7E;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 400;
+  }
+  .legend-desc {
+    margin-top: 3px;
+    color: #7E8B9E;
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+  .legend-desc b { color: #A6B2C3; font-weight: 500; }
+
+  .preview-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 11px 4px 0;
+    color: #5F6C7E;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .preview-foot b { color: #8B98AC; font-weight: 500; }
+  .preview-foot .mono { font-family: var(--mono); }
+
+  @media (max-width: 1120px) {
+    .stage { padding: 20px 22px 30px; }
+    .window { height: 720px; }
+    .workspace-grid { height: 670px; }
+    .workspace-grid { grid-template-columns: 266px minmax(0, 1fr); }
+    .legend { grid-template-columns: 1fr; }
+    .legend-card { min-height: 62px; }
+  }
+</style>
+</head>
+<body>
+<main class="stage">
+  <header class="preview-head">
+    <div>
+      <div class="eyebrow"><span class="eyebrow-line"></span>MINION / UI PREVIEW</div>
+      <h1>会话状态点</h1>
+      <p><b>正在运行</b> → 绿色圆点 · <b>等待回答</b> → 黄色圆点，1.2s 呼吸灯提示。正文上方页签与左侧会话列表同步显示。</p>
+    </div>
+    <div class="preview-badge">仅视觉稿 · 尚未修改代码</div>
+  </header>
+
+  <section class="window" aria-label="minion 主窗口预览">
+    <!-- 标题栏 -->
+    <div class="titlebar">
+      <div class="brand">
+        <span class="brand-mark">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8c.72 5.45 4.75 9.48 10.2 10.2-5.45.72-9.48 4.75-10.2 10.2C11.28 16.75 7.25 12.72 1.8 12 7.25 11.28 11.28 7.25 12 1.8Z"/></svg>
+        </span>
+        <span class="brand-name">minion</span>
+      </div>
+      <div class="tb-spacer"></div>
+      <div class="model-pill"><span class="model-dot"></span>deepseek-chat</div>
+      <div class="win-actions">
+        <button class="win-btn" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.6v3M12 18.4v3M2.6 12h3M18.4 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>
+        </button>
+        <button class="win-btn" title="最小化" aria-label="最小化">
+          <svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+        </button>
+        <button class="win-btn" title="最大化" aria-label="最大化">
+          <svg viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13" rx=".8"/></svg>
+        </button>
+        <button class="win-btn close" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="workspace-grid">
+      <!-- 侧栏 -->
+      <aside class="sidebar" aria-label="会话与工作空间">
+        <div class="sb-head">
+          <span class="section-title">会话</span>
+          <span class="sb-spacer"></span>
+          <button class="new-session">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            新建
+          </button>
+        </div>
+
+        <div class="session-list">
+          <article class="session">
+            <div class="session-top">
+              <span class="dot run" title="正在运行" aria-label="正在运行"></span>
+              <span class="session-title">登录超时排查</span>
+              <span class="session-time">2m</span>
+            </div>
+            <div class="session-summary">正在检查 refresh token 的过期分支…</div>
+          </article>
+
+          <article class="session selected">
+            <div class="session-top">
+              <span class="dot wait" title="等待回答" aria-label="等待回答"></span>
+              <span class="session-title">重构会话恢复</span>
+              <span class="session-time">刚刚</span>
+            </div>
+            <div class="session-summary">等你确认：未完成的工具调用如何处理</div>
+          </article>
+
+          <article class="session">
+            <div class="session-top">
+              <span class="dot run" title="正在运行" aria-label="正在运行"></span>
+              <span class="session-title">构建失败分析</span>
+              <span class="session-time">18m</span>
+            </div>
+            <div class="session-summary">正在定位 maven-shade 的冲突依赖…</div>
+          </article>
+
+          <article class="session">
+            <div class="session-top">
+              <span class="dot empty" aria-hidden="true"></span>
+              <span class="session-title">整理发布说明</span>
+              <span class="session-time">1h</span>
+            </div>
+            <div class="session-summary">已生成 3 条变更摘要</div>
+          </article>
+
+          <article class="session">
+            <div class="session-top">
+              <span class="dot empty" aria-hidden="true"></span>
+              <span class="session-title">补充单元测试</span>
+              <span class="session-time">昨天</span>
+            </div>
+            <div class="session-summary">SessionManager 恢复路径的回归用例</div>
+          </article>
+        </div>
+
+        <div class="sidebar-fill"></div>
+        <div class="sb-divider"></div>
+
+        <div class="sb-head workspace-head">
+          <span class="section-title">工作空间</span>
+          <span class="sb-spacer"></span>
+          <button class="ws-add" title="新建工作空间" aria-label="新建工作空间">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+        <div class="workspace-list">
+          <div class="ws-row selected">
+            <span class="ws-icon">
+              <svg viewBox="0 0 24 24"><path d="M3.5 6.8c0-1 .8-1.8 1.8-1.8h4l1.8 2h7.6c1 0 1.8.8 1.8 1.8v8.4c0 1-.8 1.8-1.8 1.8H5.3c-1 0-1.8-.8-1.8-1.8V6.8Z"/></svg>
+            </span>
+            <div class="ws-copy">
+              <div class="ws-name">minion</div>
+              <div class="ws-path">E:\javame\code\code2\minion</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 正文 -->
+      <section class="main">
+        <div class="tabs-bar" role="tablist" aria-label="打开的会话">
+          <div class="tab" role="tab">
+            <span class="dot run" title="正在运行" aria-label="正在运行"></span>
+            <span class="tab-title">登录超时排查</span>
+          </div>
+          <div class="tab selected" role="tab" aria-selected="true">
+            <span class="dot wait" title="等待回答" aria-label="等待回答"></span>
+            <span class="tab-title">重构会话恢复</span>
+            <span class="tab-close" aria-hidden="true">×</span>
+          </div>
+          <div class="tab" role="tab">
+            <span class="dot run" title="正在运行" aria-label="正在运行"></span>
+            <span class="tab-title">构建失败分析</span>
+          </div>
+          <div class="tab" role="tab">
+            <span class="dot empty" aria-hidden="true"></span>
+            <span class="tab-title">整理发布说明</span>
+          </div>
+        </div>
+
+        <div class="chat">
+          <div class="chat-inner">
+            <div class="user-row">
+              <div class="user-bubble">继续优化会话恢复的逻辑。先看看为什么偶尔会重复恢复，再给我一个处理方案。</div>
+            </div>
+
+            <div class="ai-row">
+              <span class="ai-avatar">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8c.72 5.45 4.75 9.48 10.2 10.2-5.45.72-9.48 4.75-10.2 10.2C11.28 16.75 7.25 12.72 1.8 12 7.25 11.28 11.28 7.25 12 1.8Z"/></svg>
+              </span>
+              <div class="ai-copy">
+                <div class="ai-meta">minion <span>deepseek-chat</span></div>
+                <p class="ai-text">我检查了恢复链路：重复恢复更像是「工具调用已落盘、但完成标记尚未写入」时，恢复逻辑把它当成未执行任务重放了一次。</p>
+                <p class="ai-text">这里有一个策略需要你来决定，确认后我再改代码。</p>
+
+                <div class="tool-card">
+                  <div class="tool-head">
+                    <span class="tool-help">?</span>
+                    <span class="tool-name">AskUserQuestion</span>
+                    <span class="tool-summary">模型向你提问 · 恢复策略</span>
+                    <span class="tool-chevron">⌄</span>
+                  </div>
+                  <div class="tool-body">
+                    <div class="ask-header">恢复策略</div>
+                    <p class="ask-question">上次会话在工具调用中途退出，重新打开时你希望怎么处理？</p>
+                    <ul class="ask-options">
+                      <li><span class="opt-key">1</span>丢弃未完成的工具调用，直接继续</li>
+                      <li><span class="opt-key">2</span>先展示未完成项，由我确认后再重试</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="input-dock">
+          <div class="composer">
+            <div class="composer-frame">
+              <div class="composer-input"><span class="prompt">回答: 上次会话在工具调用中途退出，重新打开时你希望怎么处理？</span></div>
+              <div class="composer-bottom">
+                <button class="icon-btn" title="上传图片" aria-label="上传图片">
+                  <svg viewBox="0 0 24 24"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8-8a3.4 3.4 0 0 1 4.8 4.8l-7.7 7.7a1.8 1.8 0 0 1-2.5-2.5l7-7"/></svg>
+                </button>
+                <div class="context-ring" title="上下文 37%"><span>37%</span></div>
+                <span class="composer-spacer"></span>
+                <button class="send-dim" title="等待回答" aria-label="发送回答">
+                  <svg viewBox="0 0 24 24"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="composer-hint">Ctrl+Enter 发送 · Shift+Enter 换行 · @ 引用文件 · / 命令</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- 图例 -->
+  <section class="legend" aria-label="状态点说明">
+    <div class="legend-card">
+      <span class="legend-swatch"><span class="dot run"></span></span>
+      <div class="legend-copy">
+        <div class="legend-title">正在运行 <code>#5AD1A0</code></div>
+        <div class="legend-desc">页签与侧栏同步；<b>1.2s 呼吸</b>，透明度 38% ↔ 100%。</div>
+      </div>
+    </div>
+    <div class="legend-card">
+      <span class="legend-swatch"><span class="dot wait"></span></span>
+      <div class="legend-copy">
+        <div class="legend-title">等待回答 <code>#F2C46D</code></div>
+        <div class="legend-desc">模型提问后暂停；黄点同节奏<b>呼吸</b>，提示需要你操作。</div>
+      </div>
+    </div>
+    <div class="legend-card">
+      <span class="legend-swatch"><span class="dot empty"></span></span>
+      <div class="legend-copy">
+        <div class="legend-title">空闲 <code>无圆点</code></div>
+        <div class="legend-desc">保留 8px 占位；<b>无动画</b>，切换状态时标题不位移。</div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="preview-foot">
+    <span>圆点直径 <b>8px</b>，页签与侧栏同尺寸；<b>等待回答</b>优先于<b>运行中</b>，同一会话只显示一个点。呼吸只改透明度，不触发布局。</span>
+    <span class="mono">preview / session-status-dots.html</span>
+  </footer>
+</main>
+<script>
+  // 截图/动图导出用：?phase=0.6 冻结在呼吸周期的指定时刻；正常打开时动画照常播放
+  (function () {
+    var phase = new URLSearchParams(window.location.search).get('phase');
+    if (phase === null) return;
+    var seconds = Number(phase);
+    if (!isFinite(seconds)) return;
+    document.querySelectorAll('.dot.run, .dot.wait').forEach(function (dot) {
+      dot.style.animationDelay = '-' + seconds + 's';
+      dot.style.animationPlayState = 'paused';
+    });
+  })();
+</script>
+</body>
+</html>
