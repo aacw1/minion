@@ -7,10 +7,12 @@ import com.minion.core.context.TokenCounter;
 import com.minion.core.llm.ImagePart;
 import com.minion.core.llm.LlmClient;
 import com.minion.core.llm.Message;
+import com.minion.core.llm.ToolCall;
 import com.minion.core.llm.Usage;
 import com.minion.core.llm.UsageTracker;
 import com.minion.core.skills.Skill;
 import com.minion.core.storage.SessionStore;
+import com.minion.core.tools.AskUserQuestionTool;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.ToolResult;
 import com.minion.core.tools.Workspace;
@@ -43,6 +45,9 @@ public class AgentLoop {
     private SessionStore store;
 
     private volatile boolean interrupted = false;
+    /** 应用正在退出（SessionManager.shutdown 在 interrupt 前置位）：半轮清洗保留未回答的提问，
+     *  供下次启动重新加载并继续；用户主动停止/删除会话不置位，提问照旧清洗 */
+    private volatile boolean closing = false;
     private List<Skill> allSkills = new ArrayList<Skill>();
     /** 待注入的技能加载队列（FX 线程 /skill 与工具线程 Skill 工具入队；主循环检查点 drain 后注入历史）。
      *  队列级去重：同名已在队列 → 跳过（同轮防重复插入）；历史级幂等由 Skill 工具报告、模型判断 */
@@ -93,7 +98,12 @@ public class AgentLoop {
         // restoreSession/startNewSession 原地装载保证引用持续有效——与旧 Main 接线语义一致；
         // 每会话独立 registry 下模型可见 todo 工具，此前仅 TaskTool 自动注册导致 TodoWrite 静默丢失）
         registry.register(new com.minion.core.tools.TodoWriteTool(session.todos));
-        this.askUserTool = new com.minion.core.tools.AskUserQuestionTool(ui);
+        // 提问一进入挂起立即落盘：此刻 assistant(tool_calls) 已在历史中，提前保存可保证
+        // 即使进程随后被强杀，下次启动仍能从会话文件恢复问题；保存仅序列化稳定历史（工具线程
+        // 挂起期间主循环阻塞在批次等待，不写 messages），与轮末保存共用同一把锁
+        this.askUserTool = new AskUserQuestionTool(ui, new Runnable() {
+            @Override public void run() { saveSession(); }
+        });
         registry.register(askUserTool);
         // 模型热切换回归修复：lambda 写在构造器内，简单名 llm 会按作用域规则捕获「构造器形参」
         // （创建会话时的旧客户端引用），导致 setLlm 切模型后主 agent 用新模型、子 agent 仍用旧模型
@@ -185,13 +195,18 @@ public class AgentLoop {
     /** 启用会话自动落盘（Task 18） */
     public void setSessionStore(SessionStore store) { this.store = store; }
 
-    /** 会话落盘（失败不阻断主流程，仅告警） */
+    /** 会话落盘（失败不阻断主流程，仅告警）。按 session 加锁：提问挂起时工具线程会提前保存一次，
+     *  与轮末/退出保存（以及 SessionManager 的重命名落盘）串行化，避免同一 tmp 文件并发写 */
     private void saveSession() {
-        if (store != null) {
+        if (store == null) return;
+        synchronized (session) {
             try { store.save(session); }
             catch (Exception e) { ui.onWarning("会话落盘失败: " + e.getMessage()); }
         }
     }
+
+    /** 应用退出前置位：此后轮末半轮清洗保留未回答的 AskUserQuestion（见 scrubHalfTurn） */
+    public void beginShutdown() { closing = true; }
 
     /**
      * 落盘当前会话:先快照当前工作区 cwd 到会话再保存。
@@ -237,6 +252,53 @@ public class AgentLoop {
     /** 回答 AskUserQuestion（SessionManager.sendAnswer 转发）；无挂起时忽略 */
     public boolean answerAskUser(String answer) {
         return askUserTool.complete(answer);
+    }
+
+    /** 重启后仍待回答的提问：末尾 assistant 的 AskUserQuestion 工具调用没有对应 TOOL 结果。
+     *  toolCallIds 一并返回——回答时按 id 补工具结果，恢复与 API 的 tool_call↔tool 配对契约。 */
+    public static final class PendingAsk {
+        public final List<String> toolCallIds;
+        /** 输入框占位提示（规范化后的问题文本，永不为空） */
+        public final String question;
+
+        private PendingAsk(List<String> toolCallIds, String question) {
+            this.toolCallIds = toolCallIds;
+            this.question = question;
+        }
+    }
+
+    /** 扫描历史末尾的未回答提问（只读；恢复会话/回答前置校验用）。
+     *  末尾必须只有 TOOL 结果，且最近一条非 TOOL 消息是带工具调用的 assistant，否则不算挂起。 */
+    public PendingAsk pendingAsk() {
+        List<Message> msgs = session.messages;
+        int lastOther = -1;
+        for (int i = msgs.size() - 1; i >= 0; i--) {
+            if (msgs.get(i).role != Message.Role.TOOL) { lastOther = i; break; }
+        }
+        if (lastOther < 0) return null;
+        Message assistant = msgs.get(lastOther);
+        if (assistant.role != Message.Role.ASSISTANT || assistant.toolCalls == null) return null;
+        java.util.Set<String> answered = new java.util.HashSet<String>();
+        for (int i = lastOther + 1; i < msgs.size(); i++) {
+            Message t = msgs.get(i);
+            if (t.role == Message.Role.TOOL && t.toolCallId != null) answered.add(t.toolCallId);
+        }
+        List<String> ids = new ArrayList<String>();
+        String question = null;
+        for (ToolCall tc : assistant.toolCalls) {
+            if (!isAnswerableAsk(tc) || answered.contains(tc.id)) continue;
+            if (question == null) {
+                question = AskUserQuestionTool.normalize(tc.arguments).placeholder();
+            }
+            ids.add(tc.id);
+        }
+        return ids.isEmpty() ? null : new PendingAsk(ids, question);
+    }
+
+    /** 可恢复的提问调用：工具名匹配且带非空 id（无 id 无法补配对 tool 消息，只能按旧逻辑清洗） */
+    private static boolean isAnswerableAsk(ToolCall tc) {
+        return tc != null && "AskUserQuestion".equals(tc.name)
+                && tc.id != null && !tc.id.isEmpty();
     }
 
     public void interrupt() {
@@ -378,7 +440,9 @@ public class AgentLoop {
         session.workDir = s.workDir;
         session.modelName = s.modelName;
         session.title = s.title;
-        scrubHalfTurn(); // 恢复历史同样清洗半轮残留（外部/旧格式文件可能含残缺 toolCalls）
+        // 恢复历史：普通半轮残留照旧清洗；未回答的 AskUserQuestion 保留（提问记录 + 待回答状态），
+        // 其余未执行完的调用从 assistant.toolCalls 中剔除，保证历史里只剩「待回答提问」这一处缺配对
+        scrubHalfTurn(true);
         if (s.todos != null) session.todos.replace(s.todos.items); // 原地装载（replace 内部 clear+addAll）
         if (s.usage != null) session.usage.restore(s.usage);
         workspace.restore(s.cwd);
@@ -418,34 +482,79 @@ public class AgentLoop {
     }
 
     /**
-     * 半轮残留清洗：最近一条 assistant 消息带 toolCalls 但后续 TOOL 结果不完整（工具阶段中断/损坏历史），
-     * 剥离其 toolCalls；残缺的 tool 结果一并移除；纯工具调用空壳消息整条移除。
-     * 否则下轮请求发出「assistant 含 tool_calls 无对应 tool 结果」→ API 400 且非重试。
-     * 空壳判定只看 content：仅思考无正文的 assistant 同样必须移除（DeepSeek 思考模式硬性要求
-     * assistant 消息带 content 或 tool_calls，仅 reasoning_content 回传会 400）。
+     * 半轮残留清洗：最近一条 assistant 消息带 toolCalls 但后续 TOOL 结果不完整（工具阶段中断/损坏历史）。
+     *
+     * <p>默认（用户主动停止 / 删除会话）剥离其 toolCalls，残缺 tool 结果一并移除，纯工具调用空壳
+     * 整条移除——否则下轮请求发出「assistant 含 tool_calls 无对应 tool 结果」→ API 400 且非重试。</p>
+     *
+     * <p>{@code preservePendingAsk=true} 用于「恢复历史」与「应用退出」：未回答的 AskUserQuestion
+     * 是用户可见的提问记录，且回答后要按 tool_call_id 补工具结果继续本轮，必须原样保留；
+     * 同批里没有结果的其它调用（并行工具尚未执行完）从 toolCalls 中剔除，保证历史只剩
+     * 「待回答提问」这一处缺配对。已有结果的调用按工具调用顺序重排 tool 消息，维持 API 契约。</p>
+     *
+     * <p>空壳判定只看 content：仅思考无正文的 assistant 同样必须移除（DeepSeek 思考模式硬性要求
+     * assistant 消息带 content 或 tool_calls，仅 reasoning_content 回传会 400）。</p>
      */
-    private void scrubHalfTurn() {
-        for (int i = session.messages.size() - 1; i >= 0; i--) {
-            Message m = session.messages.get(i);
-            if (m.role != Message.Role.ASSISTANT) continue;
-            int need = m.toolCalls == null ? 0 : m.toolCalls.size();
-            int have = 0;
-            for (int j = i + 1; j < session.messages.size(); j++) {
-                if (session.messages.get(j).role == Message.Role.TOOL) have++;
-            }
-            if (need > 0 && have < need) {
-                m.toolCalls = null;
-                // 其后不完整的 tool 结果与剥离后的消息不对应，一并移除
-                while (session.messages.size() > i + 1) {
-                    session.messages.remove(session.messages.size() - 1);
-                }
-            }
-            // 空壳 assistant 整条移除（无正文且无工具调用——含仅思考消息与旧格式残留），避免空消息进请求
-            if (m.content == null && (m.toolCalls == null || m.toolCalls.isEmpty())) {
-                session.messages.remove(i);
-            }
-            break; // 只需检查最近一条 assistant
+    private void scrubHalfTurn(boolean preservePendingAsk) {
+        List<Message> msgs = session.messages;
+        int lastOther = -1;
+        for (int i = msgs.size() - 1; i >= 0; i--) {
+            if (msgs.get(i).role != Message.Role.TOOL) { lastOther = i; break; }
         }
+        if (lastOther < 0) return;
+        Message m = msgs.get(lastOther);
+        if (m.role != Message.Role.ASSISTANT) return; // 末尾不是半轮 assistant：无需清洗
+        int need = m.toolCalls == null ? 0 : m.toolCalls.size();
+        if (need == 0) {
+            // 空壳 assistant 整条移除（无正文且无工具调用——含仅思考消息与旧格式残留），避免空消息进请求；
+            // 其后若有历史 TOOL 消息保持原样（外部/旧格式数据，旧实现亦不处理）
+            if (m.content == null) msgs.remove(lastOther);
+            return;
+        }
+        // 现有 tool 结果按 id 建索引（历史无成败标记，只关心配对）
+        java.util.Map<String, Message> results = new java.util.HashMap<String, Message>();
+        for (int i = lastOther + 1; i < msgs.size(); i++) {
+            Message t = msgs.get(i);
+            if (t.role == Message.Role.TOOL && t.toolCallId != null) results.put(t.toolCallId, t);
+        }
+        List<ToolCall> keepCalls = new ArrayList<ToolCall>();
+        List<Message> keepResults = new ArrayList<Message>();
+        boolean missing = false;
+        boolean pendingAsk = false;
+        for (ToolCall tc : m.toolCalls) {
+            if (tc == null) continue;
+            Message result = tc.id == null ? null : results.get(tc.id);
+            if (result != null) {
+                keepCalls.add(tc);
+                keepResults.add(result);
+            } else if (preservePendingAsk && isAnswerableAsk(tc)) {
+                // 未回答提问：保留调用、不补结果，等待重启后用户回答
+                keepCalls.add(tc);
+                pendingAsk = true;
+            } else {
+                missing = true; // 未执行完的普通调用：无结果，丢弃调用
+            }
+        }
+        if (!missing) {
+            // 全部配对：只做顺序整理（tool 消息按调用顺序排列），保留完整半轮
+            m.toolCalls = keepCalls;
+            while (msgs.size() > lastOther + 1) msgs.remove(msgs.size() - 1);
+            msgs.addAll(keepResults);
+            if (m.content == null && m.toolCalls.isEmpty()) msgs.remove(lastOther); // 全 null 调用的空壳
+            return;
+        }
+        if (!pendingAsk) {
+            // 没有可恢复提问：沿用旧清洗语义（完全切断半轮，不留下未配对 tool_call）
+            m.toolCalls = null;
+            while (msgs.size() > lastOther + 1) msgs.remove(msgs.size() - 1);
+            if (m.content == null) msgs.remove(lastOther);
+            return;
+        }
+        // 有未回答提问：保留提问调用，丢弃没有结果的普通调用（其 tool 结果也不存在）
+        m.toolCalls = keepCalls;
+        while (msgs.size() > lastOther + 1) msgs.remove(msgs.size() - 1);
+        msgs.addAll(keepResults);
+        if (m.content == null && m.toolCalls.isEmpty()) msgs.remove(lastOther);
     }
 
     public void runUserTurn(String input) { runUserTurn(input, null); }
@@ -459,6 +568,44 @@ public class AgentLoop {
         ui.onUserMessage(ImagePart.displayText(images, input));
         session.messages.add(Message.userWithImages(input, images));
         pushContextStats(); // 用户消息入历史：进度圈即时刷新
+        runTurnBody(start);
+    }
+
+    /**
+     * 回答「重启后仍挂起」的提问并继续本轮：把回答按 tool_call_id 补成 TOOL 消息（配对的工具结果），
+     * 立即落盘（防再次关闭丢回答），再走与正常回合相同的循环直到模型结束。
+     * 与运行中回答的区别：运行中 AskUserQuestionTool 的 future 还在等待（answerAskUser 唤醒它）；
+     * 这里 future 已随上次退出消失，由本方法补历史并续跑。
+     *
+     * @return false = 历史里已没有待回答提问（调用方回退为普通用户消息）
+     */
+    public boolean resumePendingAsk(String answer) {
+        PendingAsk pending = pendingAsk();
+        if (pending == null) return false;
+        // 先整形（幂等）：保留待回答提问与已配对结果、剔除同批未执行的普通调用；再补回答结果。
+        // 恢复路径已完成清洗，这里兜住「直接调用 resumePendingAsk 且历史未清洗」的边界
+        scrubHalfTurn(true);
+        String text = answer == null ? "" : answer;
+        for (String id : pending.toolCallIds) {
+            session.messages.add(Message.toolResult(id, "AskUserQuestion", text));
+        }
+        scrubHalfTurn(false); // 全部配对：按工具调用顺序重排（此时无缺配对，false 不会误删）
+        ui.onAskUserDone(text); // 回答入【输入】段 + 复位回答模式
+        // 与运行时路径一致：AskUserQuestion 也有一行 ✅ 工具结果（ChatView 对成功态抑制正文，
+        // 不会再显示一遍回答；重启历史重演时该行同样存在，避免两处记录不一致）
+        ui.onToolResult("AskUserQuestion", ToolResult.success(text));
+        persistSession();       // 先落盘回答，再请求模型：中途再次关闭也不丢
+        interrupted = false;
+        long start = System.currentTimeMillis();
+        drainSupplements();
+        drainPendingSkillLoads();
+        pushContextStats();
+        runTurnBody(start);
+        return true;
+    }
+
+    /** 回合主体（runUserTurn 与 resumePendingAsk 共用）：循环 → 统一收尾（清洗/落盘/统计） */
+    private void runTurnBody(long start) {
         TurnEngine.Outcome outcome = null;
         try {
             // 回合循环/压缩/长重试/数据异常继续/工具批次统一由 TurnEngine 驱动（与子代理同一实现）
@@ -475,8 +622,8 @@ public class AgentLoop {
             ui.onWarning("已中断"); // 会话删除/退出收口：线程中断而非停止按钮
         }
         // 所有退出路径统一清洗：正常结束/轮数上限/错误/中断/异常都不得留下未配对的 toolCalls
-        // （防回归：兜住未来新增的出口与异常路径，保证历史里永不出现未配对的 tool_calls，否则下次请求 400）
-        scrubHalfTurn();
+        // （防回归：兜住未来新增的出口与异常路径；唯一例外是应用退出时的未回答提问，见方法注释）
+        scrubHalfTurn(closing);
         // 所有退出路径的兜底落盘：正常结束 / 轮数上限 / 错误 / 中断 / 异常
         persistSession();
         // 每轮结束统计行（置于 scrubHalfTurn/persistSession 之后：各退出路径的 ctx 估算是清洗半轮后的准确值）

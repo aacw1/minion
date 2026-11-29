@@ -39,6 +39,17 @@ public class InputViewButtonTest {
         assertEquals(InputView.BtnMode.ANSWER, InputView.buttonMode(true, true, true));
     }
 
+    /** 重启恢复的提问没有运行中的回合（running=false）：仍须进入回答模式，否则回答会被当成新消息 */
+    @Test
+    public void restoredAsking_idle_answerDim() {
+        assertEquals(InputView.BtnMode.ANSWER_DIM, InputView.buttonMode(false, true, false));
+    }
+
+    @Test
+    public void restoredAsking_withContent_answer() {
+        assertEquals(InputView.BtnMode.ANSWER, InputView.buttonMode(false, true, true));
+    }
+
     /** 确认插入文本：@ 文件补全须补回 @ 前缀（FileSuggester 的 insertText 为纯路径） */
     @Test
     public void insertionText_fileMode_prependsAt() {

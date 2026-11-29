@@ -1340,7 +1340,7 @@ public class AgentLoopTest {
         assertEquals(Message.Role.TOOL, req2.get(req2.size() - 1).role);
     }
 
-    /** 需求6：AskUserQuestion 挂起时中断 → 退出 + 半轮 tool_call 被清洗（不留未配对残留） */
+    /** 需求6：AskUserQuestion 挂起时用户主动停止 → 退出 + 半轮 tool_call 被清洗（不留未配对残留） */
     @Test
     public void askUser_interruptWhileWaiting_scrubsHalfTurn() throws Exception {
         ToolCall q = new ToolCall();
@@ -1362,6 +1362,117 @@ public class AgentLoopTest {
         for (Message m : loop.messages()) {
             assertTrue("残留未配对 toolCalls", m.toolCalls == null || m.toolCalls.isEmpty());
         }
+    }
+
+    /** 关闭软件时提问挂起：半轮清洗保留提问调用（用户可见记录 + 等待回答），回答后继续本轮 */
+    @Test
+    public void askUser_shutdownWhileWaiting_keepsPendingAskForResume() throws Exception {
+        ToolCall q = new ToolCall();
+        q.id = "q6";
+        q.name = "AskUserQuestion";
+        q.arguments = "{\"question\":\"选哪个方案？\",\"options\":[{\"label\":\"A\"},{\"label\":\"B\"}]}";
+        llm.addTurnWithTools(Collections.singletonList(q), null);
+        final AgentLoop loop = newLoop();
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() { loop.runUserTurn("帮我选一下"); }
+        });
+        t.start();
+        waitFor(new java.util.concurrent.Callable<Boolean>() {
+            @Override public Boolean call() { return !ui.asksStarted.isEmpty(); }
+        });
+        loop.beginShutdown(); // 模拟应用退出（SessionManager.shutdown 在 interrupt 前置位）
+        loop.interrupt();
+        t.join(5000);
+        assertFalse(t.isAlive());
+        // 提问记录完整保留：assistant.toolCalls 不剥离
+        List<Message> msgs = loop.messages();
+        assertEquals(2, msgs.size());
+        Message assistant = msgs.get(1);
+        assertEquals(1, assistant.toolCalls.size());
+        assertEquals("q6", assistant.toolCalls.get(0).id);
+        AgentLoop.PendingAsk pending = loop.pendingAsk();
+        assertNotNull("关闭时必须留下待回答提问", pending);
+        assertEquals("选哪个方案？", pending.question);
+        assertEquals(Collections.singletonList("q6"), pending.toolCallIds);
+        // 回答后补 TOOL 消息并继续本轮
+        llm.addTurn("按方案B执行");
+        assertTrue(loop.resumePendingAsk("方案B"));
+        assertEquals(4, loop.messages().size());
+        Message answer = loop.messages().get(2);
+        assertEquals(Message.Role.TOOL, answer.role);
+        assertEquals("q6", answer.toolCallId);
+        assertEquals("方案B", answer.content);
+        assertEquals("按方案B执行", loop.messages().get(3).content);
+        assertNull("回答后不应再判定为待回答", loop.pendingAsk());
+    }
+
+    /** 重启恢复：保留未回答提问；同批未执行完的普通调用剔除、已执行结果按调用顺序重排；
+     *  回答后补结果并继续本轮（API 契约：每个 tool_call 都有配对 tool 消息） */
+    @Test
+    public void restoreSession_keepsPendingAsk_andResumePairsToolResult() {
+        Session saved = Session.create(tmp.getRoot().getPath(), "test-model");
+        saved.messages.add(Message.user("先读文件再问我"));
+        Message assistant = Message.assistant(null);
+        ToolCall q = new ToolCall();
+        q.id = "q7";
+        q.name = "AskUserQuestion";
+        q.arguments = "{\"question\":\"读完了，继续吗？\"}";
+        ToolCall read = new ToolCall();
+        read.id = "r7";
+        read.name = "Read";
+        read.arguments = "{\"path\":\"a.txt\"}";
+        assistant.toolCalls = new ArrayList<ToolCall>(Arrays.asList(q, read));
+        saved.messages.add(assistant);
+        saved.messages.add(Message.toolResult("r7", "Read", "文件内容")); // Ask 无结果：待回答
+        AgentLoop loop = newLoop();
+        loop.restoreSession(saved);
+        assertEquals(3, loop.messages().size());
+        AgentLoop.PendingAsk pending = loop.pendingAsk();
+        assertNotNull(pending);
+        assertEquals("读完了，继续吗？", pending.question);
+        assertEquals(Collections.singletonList("q7"), pending.toolCallIds);
+        // 已执行调用与待回答调用都保留；未执行的普通调用剔除后约定仍成立
+        Message restored = loop.messages().get(1);
+        assertEquals(2, restored.toolCalls.size());
+        // 回答：补 q7 结果，按调用顺序重排（q7 在 r7 之前）
+        llm.addTurn("继续执行");
+        assertTrue(loop.resumePendingAsk("继续"));
+        assertEquals(5, loop.messages().size());
+        assertEquals("q7", loop.messages().get(2).toolCallId);
+        assertEquals("r7", loop.messages().get(3).toolCallId);
+        assertEquals("继续执行", loop.messages().get(4).content);
+        // 续跑请求里 assistant(tool_calls) 后紧跟全部配对 TOOL 消息
+        List<Message> req = llm.requests.get(llm.requests.size() - 1).messages;
+        assertEquals(Message.Role.ASSISTANT, req.get(req.size() - 3).role);
+        assertEquals(Message.Role.TOOL, req.get(req.size() - 2).role);
+        assertEquals(Message.Role.TOOL, req.get(req.size() - 1).role);
+    }
+
+    /** 边界：历史未经过恢复清洗（直接 resumePendingAsk）且同批还有未执行普通调用——
+     *  先整形保留提问/剔除无结果调用，再补回答，不得把回答结果一起清掉 */
+    @Test
+    public void resumePendingAsk_unscrubbedTail_keepsAnswerAndDropsUnexecutedCall() {
+        ToolCall q = new ToolCall();
+        q.id = "q8";
+        q.name = "AskUserQuestion";
+        q.arguments = "{\"question\":\"继续吗？\"}";
+        ToolCall read = new ToolCall();
+        read.id = "r8";
+        read.name = "Read";
+        read.arguments = "{}";
+        AgentLoop loop = newLoop();
+        loop.messages().add(Message.user("任务"));
+        Message assistant = Message.assistant(null);
+        assistant.toolCalls = new ArrayList<ToolCall>(Arrays.asList(q, read));
+        loop.messages().add(assistant); // 两个调用都没有结果（未清洗历史）
+        llm.addTurn("继续");
+        assertTrue(loop.resumePendingAsk("继续"));
+        // [user, assistant(仅 q8), tool(q8), assistant(继续)]：无结果的 Read 被剔除
+        assertEquals(4, loop.messages().size());
+        assertEquals(1, loop.messages().get(1).toolCalls.size());
+        assertEquals("q8", loop.messages().get(1).toolCalls.get(0).id);
+        assertEquals("q8", loop.messages().get(2).toolCallId);
+        assertEquals("继续", loop.messages().get(2).content);
     }
 
     /** Skill 工具调用 → 工具结果入历史 → 检查点注入 <skill> 消息 → 下一轮请求携带（同轮生效，链式衔接） */

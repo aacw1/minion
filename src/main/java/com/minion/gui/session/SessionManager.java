@@ -306,7 +306,6 @@ public class SessionManager {
                                 tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills)
                                 .build(sk.skills)));
                 SessionController controller = new SessionController();
-                controller.replayHistory(s.messages); // 历史消息灌入事件流：点击会话即可重放显示
                 AgentLoop loop = new AgentLoop(llm, newRegistry(ctx, s.id),
                         new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
                                 tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills),
@@ -315,9 +314,17 @@ public class SessionManager {
                 loop.setAllSkills(sk.skills); // 会话级快照：本会话独享、不可变
                 loop.setSessionStore(ctx.store); // 落盘接线：恢复后随每轮/退出兜底落盘
                 loop.setSessionTmpDir(tmpDirOf(meta.id).toString()); // 子代理报告落盘目录（会话 tmp；Task 2）
-                loop.restoreSession(s); // 原地装载 + 半轮残留清洗 + cwd 恢复
+                loop.restoreSession(s); // 原地装载 + 半轮残留清洗（保留未回答提问）+ cwd 恢复
+                AgentLoop.PendingAsk pendingAsk = loop.pendingAsk();
+                // 清洗后再重演：历史里保留的提问调用 → ChatView 提问段；被清洗的半轮不会残留显示
+                controller.replayHistory(s.messages);
                 SessionHandle h = new SessionHandle(s.id, ctx.name, s, loop, controller,
                         s.title, false, llm);
+                if (pendingAsk != null) {
+                    // 上次关闭时模型正在等回答：恢复回答模式，输入框直接可答；问题记录已在事件流中重演
+                    h.askPending = true;
+                    h.askQuestion = pendingAsk.question;
+                }
                 controller.setAskStateListener(new java.util.function.Consumer<String>() {
                     @Override public void accept(String question) {
                         h.askQuestion = question;
@@ -806,6 +813,28 @@ public class SessionManager {
 
     /** 发送（带图）：图片随消息以 OpenAI 视觉 content 数组传给模型 */
     public void send(final SessionHandle h, final String text, final List<ImagePart> images) {
+        if (h != null && !h.running && h.askPending) {
+            // 恢复的提问挂起：历史里有未配对 tool_call，此时追加 user 消息会让请求 400。
+            // 任何文本入口一律视为回答（InputView 的回答模式之外再兜一层）
+            if (images == null || images.isEmpty()) {
+                sendAnswer(h, text);
+            } else {
+                h.controller.onWarning("提问等待回答，暂不支持图片；请先用文字回答");
+            }
+            return;
+        }
+        runTurnTask(h, text, new Runnable() {
+            @Override public void run() { h.loop.runUserTurn(text, images); }
+        });
+    }
+
+    /**
+     * 会话工作线程上跑一轮（发送 / 恢复提问后继续共用）：标题兜底、running/ask 状态生命周期、
+     * 删除竞态兜底都在这里，两条入口不再各写一遍。
+     *
+     * @param titleSeed 新会话首条消息（生成标题用）；null = 不生成（恢复提问后继续时标题已存在）
+     */
+    private void runTurnTask(final SessionHandle h, final String titleSeed, final Runnable body) {
         if (h == null) return;
         final WorkspaceCtx ctx = ctxByName.get(h.workspaceName);
         if (ctx == null) return;
@@ -813,8 +842,8 @@ public class SessionManager {
             @Override public void run() {
                 try {
                     if (h.deleted) return; // 队列积压期间被删除
-                    if (h.titlePending) {
-                        h.title = TitleGenerator.localTitle(text); // 本地截取，不再走 LLM 摘要
+                    if (h.titlePending && titleSeed != null) {
+                        h.title = TitleGenerator.localTitle(titleSeed); // 本地截取，不再走 LLM 摘要
                         if (h.deleted) return; // 摘要期间被删除：不再落盘/通知
                         h.titlePending = false;
                         h.session.title = h.title;
@@ -825,7 +854,7 @@ public class SessionManager {
                     h.running = true;
                     notifyRunningChanged(h, true);
                     try {
-                        h.loop.runUserTurn(text, images);
+                        body.run();
                     } finally {
                         if (h.deleted) {
                             // 运行中被删除：runUserTurn 退出路径已把文件写回（deleted 对 AgentLoop 不可见），
@@ -875,10 +904,36 @@ public class SessionManager {
         h.controller.onUserSupplement(ImagePart.displayText(images, text));
     }
 
-    /** 回答 AskUserQuestion：完成挂起的等待（未挂起时忽略）；回答作为工具结果回传继续本轮 */
+    /** 回答 AskUserQuestion：回答作为工具结果回传继续本轮。两条路径：
+     *  ① 本轮仍在运行：唤醒挂起的 future；
+     *  ② 重启恢复的提问：上一进程的 future 已消失，会话工作线程补 TOOL 消息后重新起一轮（resumePendingAsk）。 */
     public void sendAnswer(final SessionHandle h, final String text) {
-        if (h == null || !h.running) return;
-        h.loop.answerAskUser(text);
+        if (h == null || text == null || text.isEmpty()) return;
+        if (h.running) { // ① 运行中挂起
+            h.loop.answerAskUser(text);
+            return;
+        }
+        if (!h.askPending) return; // 既没运行也没挂起提问
+        if (ctxByName.get(h.workspaceName) == null) return; // 空间已删：不消费回答（会话已不可运行）
+        if (h.loop.pendingAsk() == null) {
+            // 状态残留（历史里已没有待回答提问）：复位回答模式，按普通消息发送，避免回答丢失
+            h.askPending = false;
+            h.askQuestion = null;
+            notifyAskChanged(h, false);
+            send(h, text);
+            return;
+        }
+        // ② 恢复的提问：先退出回答模式（防连点重复提交），再由会话线程补结果并续跑
+        h.askPending = false;
+        h.askQuestion = null;
+        notifyAskChanged(h, false);
+        runTurnTask(h, null, new Runnable() {
+            @Override public void run() {
+                if (!h.loop.resumePendingAsk(text)) {
+                    h.loop.runUserTurn(text); // 竞态兜底：提问已不存在时按普通消息发送，回答不丢
+                }
+            }
+        });
     }
 
     /** 当前工作空间 workDir（文件补全遍历根；无当前空间返回 null） */
@@ -889,6 +944,10 @@ public class SessionManager {
 
     /** 斜杠命令本地分发：命中 → 聊天区回显命令 + 系统行结果（不入 LLM 历史）；未命中 → 按普通消息发送 */
     public void dispatchCommand(SessionHandle h, String text) {
+        if (h != null && !h.running && h.askPending) {
+            sendAnswer(h, text); // 恢复的提问优先：任何输入都先作为回答（防 /compact 等请求撞未配对历史 400）
+            return;
+        }
         String result = dispatcher.dispatch(h, text);
         if (result == null) { send(h, text); return; }
         h.controller.onUserMessage(text); // 仅展示回显，不注入 LLM 历史
@@ -899,7 +958,10 @@ public class SessionManager {
         WorkspaceCtx ctx = ctxByName.get(h.workspaceName);
         if (ctx == null) return;
         try {
-            ctx.store.save(h.session);
+            // 与 AgentLoop.saveSession 同锁：重命名等 UI 线程落盘可能与提问挂起时的提前落盘并发
+            synchronized (h.session) {
+                ctx.store.save(h.session);
+            }
         } catch (Exception e) {
             notifyError("会话落盘失败: " + e.getMessage());
         }
@@ -919,15 +981,30 @@ public class SessionManager {
      *  interrupt 后必须等工具池清理完（awaitToolsTerminated）：Bash 工具中断时
      *  killTree 清杀子进程需要时间，工具池是 daemon 线程，JVM 退出不等它——
      *  不等就退出会让 killTree 没跑完，bash 子进程变孤儿继续占 CPU（关窗残留实测根因）。
-     *  工具任务中断后最多 killTree(5s)+join(5s) 结束，等 8s 足够；杀不掉的极端情况限时返回。 */
+     *  工具任务中断后最多 killTree(5s)+join(5s) 结束，等 8s 足够；杀不掉的极端情况限时返回。
+     *
+     *  另外两件事（提问落盘恢复）：
+     *  ① beginShutdown 必须在 interrupt 前——轮末半轮清洗据此保留未回答的 AskUserQuestion；
+     *  ② 等会话工作线程退出（短超时）：该线程 finally 里落盘，JVM 退出不等 daemon 线程，
+     *     不等就可能丢掉刚保留的提问记录。 */
     public void shutdown() {
         closed = true; // 后台恢复线程据此停止继续建会话（延迟恢复路径）
         for (WorkspaceCtx ctx : ctxByName.values()) {
             for (SessionHandle h : ctx.sessions) {
-                if (h.running) h.loop.interrupt();
+                h.loop.beginShutdown(); // 先置退出标记再中断：清洗路径要读到它
+                boolean wasRunning = h.running;
+                // 无条件 interrupt：submit 与 running=true 之间若有排队/刚启动的回合，也要立刻收尾
+                h.loop.interrupt();
                 h.loop.shutdown();
                 h.loop.awaitToolsTerminated(8000); // 等 bash 等子进程清理完成，防孤儿残留
                 h.pool.shutdownNow();
+                if (wasRunning) {
+                    try {
+                        h.pool.awaitTermination(2, TimeUnit.SECONDS); // 等轮末落盘完成
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
                 h.closeAll(); // 关 okhttp 连接池/线程（当前 + 待回收），防 JVM 残留
             }
         }

@@ -790,6 +790,136 @@ public class SessionManagerTest {
         assertEquals("按你的选择执行", h.session.messages.get(3).content);
     }
 
+    /** 关闭软件时提问挂起：重启恢复后保留提问记录并进入回答模式；回答后补 TOOL 结果继续本轮。
+     *  回归保护：旧实现 scrubHalfTurn 会把未回答提问的 toolCalls 一并剥离，重启后问题与记录全部消失 */
+    @Test
+    public void restore_pendingAsk_answerResumesAndPairsToolResult() throws Exception {
+        Path jar = tmp.newFolder("jar-pending-ask").toPath();
+        Config config = Config.load(jar);
+        WorkspaceManager ws = wsWithDefault(jar);
+        Path dir = WorkspaceManager.sessionDirFor(jar, ws.currentName());
+        Files.createDirectories(dir);
+        Session s = Session.create(tmp.newFolder("w-ask").getPath(), "deepseek-v4-flash");
+        s.title = "等待回答的会话";
+        s.messages.add(Message.user("帮我选一下"));
+        Message assistant = Message.assistant(null);
+        com.minion.core.llm.ToolCall q = new com.minion.core.llm.ToolCall();
+        q.id = "q1";
+        q.name = "AskUserQuestion";
+        q.arguments = "{\"question\":\"选哪个？\"}";
+        assistant.toolCalls = new ArrayList<com.minion.core.llm.ToolCall>();
+        assistant.toolCalls.add(q);
+        s.messages.add(assistant);
+        new SessionStore(dir).save(s);
+
+        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, ModelManager.load(jar), true);
+        final CountDownLatch restoredLatch = new CountDownLatch(1);
+        m.addListener(new SessionManager.Listener() {
+            @Override public void onSessionTitleChanged(SessionHandle h) { }
+            @Override public void onSessionRunningChanged(SessionHandle h, boolean running) { }
+            @Override public void onSessionActivated(SessionHandle h) { }
+            @Override public void onWorkspaceChanged() { }
+            @Override public void onError(String message) { fail("恢复出错: " + message); }
+            @Override public void onSessionsRestored() { restoredLatch.countDown(); }
+        });
+        m.restoreAllSessionsAsync();
+        assertTrue("后台恢复未完成", restoredLatch.await(10, TimeUnit.SECONDS));
+        assertEquals(1, m.sessions().size());
+        SessionHandle h = m.sessions().get(0);
+        // 提问记录保留在历史（未被半轮清洗剥离）
+        Message restored = h.session.messages.get(1);
+        assertEquals(1, restored.toolCalls.size());
+        assertEquals("q1", restored.toolCalls.get(0).id);
+        // 回答模式已恢复，输入框可直接作答
+        assertTrue("恢复的提问应进入回答模式", h.askPending);
+        assertEquals("选哪个？", h.askQuestion);
+        // 消息区重演提问段（TOOL_CALL），记录可见
+        boolean askEvent = false;
+        for (EventList.Ev e : h.controller.eventList().snapshot()) {
+            if (e.kind == EventList.Kind.TOOL_CALL && "AskUserQuestion".equals(e.text)) askEvent = true;
+        }
+        assertTrue("恢复事件流应包含提问记录", askEvent);
+
+        FakeLlmClient llm = m.created.get(0);
+        llm.addTurn("按方案B执行");
+        m.sendAnswer(h, "方案B");
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline) {
+            if (!h.running && h.session.messages.size() >= 4) break;
+            Thread.sleep(10);
+        }
+        assertFalse("续跑结束应复位运行态", h.running);
+        assertFalse("回答后复位回答模式", h.askPending);
+        assertEquals(4, h.session.messages.size());
+        Message answer = h.session.messages.get(2);
+        assertEquals(Message.Role.TOOL, answer.role);
+        assertEquals("q1", answer.toolCallId);
+        assertEquals("方案B", answer.content);
+        assertEquals("按方案B执行", h.session.messages.get(3).content);
+        // 续跑请求：user 后紧跟 assistant(tool_calls) 与配对 TOOL 消息（API 契约）
+        List<Message> req = llm.requests.get(0).messages;
+        assertEquals(Message.Role.USER, req.get(req.size() - 3).role);
+        assertEquals(Message.Role.ASSISTANT, req.get(req.size() - 2).role);
+        assertEquals("q1", req.get(req.size() - 2).toolCalls.get(0).id);
+        assertEquals(Message.Role.TOOL, req.get(req.size() - 1).role);
+        assertEquals("q1", req.get(req.size() - 1).toolCallId);
+    }
+
+    /** 端到端：提问挂起时关闭软件 → 会话文件保留提问 → 下次启动进入回答模式。
+     *  覆盖 SessionManager.shutdown 的 beginShutdown 前置位 + 等会话线程落盘。 */
+    @Test
+    public void shutdown_whileAskPending_persistsQuestionForNextStart() throws Exception {
+        Path jar = tmp.newFolder("jar-shutdown-ask").toPath();
+        Config config = Config.load(jar);
+        WorkspaceManager ws = wsWithDefault(jar);
+        ModelManager models = ModelManager.load(jar);
+        SpyManager m1 = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SessionHandle h = m1.createSession(null);
+        FakeLlmClient llm = m1.created.get(0);
+        com.minion.core.llm.ToolCall q = new com.minion.core.llm.ToolCall();
+        q.id = "q9";
+        q.name = "AskUserQuestion";
+        q.arguments = "{\"question\":\"要关闭软件吗？\"}";
+        llm.addTurnWithTools(java.util.Collections.singletonList(q), null);
+        m1.send(h, "先问我");
+        long deadline = System.currentTimeMillis() + 5000;
+        while (!h.askPending && System.currentTimeMillis() < deadline) Thread.sleep(10);
+        assertTrue("提问应进入挂起", h.askPending);
+
+        Path dir = WorkspaceManager.sessionDirFor(jar, ws.currentName());
+        // 提前落盘：提问显示时（onAskUserStart 之前已保存）文件里就应已有提问，强杀也不丢
+        Session early = new SessionStore(dir).load(h.id);
+        Message earlyAssistant = early.messages.get(early.messages.size() - 1);
+        assertEquals(Message.Role.ASSISTANT, earlyAssistant.role);
+        assertEquals(1, earlyAssistant.toolCalls.size());
+        assertEquals("q9", earlyAssistant.toolCalls.get(0).id);
+
+        m1.shutdown(); // 模拟关窗：保留提问并等轮末落盘
+
+        Session saved = new SessionStore(dir).load(h.id);
+        Message assistant = saved.messages.get(saved.messages.size() - 1);
+        assertEquals(Message.Role.ASSISTANT, assistant.role);
+        assertEquals(1, assistant.toolCalls.size());
+        assertEquals("q9", assistant.toolCalls.get(0).id);
+
+        SpyManager m2 = new SpyManager(FAKE_UI, config, jar, ws, models, true);
+        final CountDownLatch restoredLatch = new CountDownLatch(1);
+        m2.addListener(new SessionManager.Listener() {
+            @Override public void onSessionTitleChanged(SessionHandle h) { }
+            @Override public void onSessionRunningChanged(SessionHandle h, boolean running) { }
+            @Override public void onSessionActivated(SessionHandle h) { }
+            @Override public void onWorkspaceChanged() { }
+            @Override public void onError(String message) { fail("恢复出错: " + message); }
+            @Override public void onSessionsRestored() { restoredLatch.countDown(); }
+        });
+        m2.restoreAllSessionsAsync();
+        assertTrue("后台恢复未完成", restoredLatch.await(10, TimeUnit.SECONDS));
+        SessionHandle reopened = m2.sessions().get(0);
+        assertTrue("下次启动应进入回答模式", reopened.askPending);
+        assertEquals("要关闭软件吗？", reopened.askQuestion);
+        assertEquals("q9", reopened.loop.pendingAsk().toolCallIds.get(0));
+    }
+
     /** MCP 接线：启用服务器首次建会话触发异步预连接，连接成功后 MCP 工具注册进会话 registry（下一轮 schemas 可见） */
     @Test
     public void createSession_registersMcpToolsAfterConnect() throws Exception {
@@ -1156,6 +1286,13 @@ public class SessionManagerTest {
         SpyManager(ConfirmUi ui, Config config, Path jar, WorkspaceManager ws,
                    ModelManager models) {
             super(ui, config, jar, ws, models, new ArrayList<Skill>(), null, null);
+        }
+
+        /** 延迟恢复构造：created 列表在 super 之后才初始化，恢复路径要等构造完成再走
+         *  （否则 super 内回调 newLlm 时 created 仍为 null） */
+        SpyManager(ConfirmUi ui, Config config, Path jar, WorkspaceManager ws,
+                   ModelManager models, boolean deferRestore) {
+            super(ui, config, jar, ws, models, new ArrayList<Skill>(), null, null, deferRestore);
         }
 
         @Override

@@ -243,7 +243,9 @@ public class InputView extends VBox {
         contextRing.setOnCompress(new Runnable() {
             @Override public void run() {
                 SessionHandle h = current;
-                if (h == null || h.running) return;
+                // 提问挂起时历史里有未配对的 tool_call（等待回答的工具结果）：此时压缩请求会 400，
+                // 且会打断回答流程；必须先回答。运行中同样不可点（原逻辑）
+                if (h == null || h.running || h.askPending) return;
                 contextRing.setCompressing(true); // 提交后立即防重；onCompressingChanged(false) 自然恢复
                 h.pool.execute(new Runnable() {
                     @Override public void run() { h.loop.compactNow(); }
@@ -419,10 +421,11 @@ public class InputView extends VBox {
     }
 
     /** 纯静态判定（可脱离 JavaFX 单测）：运行/提问挂起/有内容 → 按钮模式。
-     *  提问挂起时模型在等待回答而非忙碌，空输入显示变淡箭头而非终止方块 */
+     *  提问挂起优先于运行态：运行中是「等待回答而非忙碌」，空输入显示变淡箭头而非终止方块；
+     *  重启恢复的提问没有运行中的回合（running=false），同样必须进入回答模式。 */
     static BtnMode buttonMode(boolean running, boolean askPending, boolean hasContent) {
-        if (!running) return hasContent ? BtnMode.SEND : BtnMode.SEND_DIM;
         if (askPending) return hasContent ? BtnMode.ANSWER : BtnMode.ANSWER_DIM;
+        if (!running) return hasContent ? BtnMode.SEND : BtnMode.SEND_DIM;
         return hasContent ? BtnMode.SUPPLEMENT : BtnMode.STOP;
     }
 

@@ -55,7 +55,8 @@ public class SessionHandle {
     public volatile boolean stopRequested;
     /** 会话已删除（send 中据此中止，防已删除会话的文件/事件复活） */
     public volatile boolean deleted;
-    /** AskUserQuestion 挂起中（输入框进入回答模式；回答/中断/回合结束复位） */
+    /** AskUserQuestion 挂起中（输入框进入回答模式；回答/中断/回合结束复位；
+     *  重启恢复的未回答提问由 SessionManager.restoreSessions 直接置位，不依赖运行中的回合） */
     public volatile boolean askPending;
     /** AskUserQuestion 问题文本（回答模式占位提示用） */
     public volatile String askQuestion;

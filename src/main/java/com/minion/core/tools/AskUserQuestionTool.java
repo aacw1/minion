@@ -37,6 +37,8 @@ public class AskUserQuestionTool implements Tool {
     public static final String INVALID_PREFIX = "AskUserQuestion 调用无效：";
 
     private final AgentUi ui;
+    /** 挂起时回调（AgentLoop 注入：立即落盘本次提问，防关闭/强杀后提问记录丢失） */
+    private final Runnable onSuspend;
     /** 当前挂起的等待（单槽：同轮多次调用共享同一回答；null=未挂起） */
     private volatile CompletableFuture<String> pending;
     /** 连续「提不出提问内容」次数：任一规范提问即归零（AgentLoop 无轮次上限，须自带刹车） */
@@ -44,7 +46,13 @@ public class AskUserQuestionTool implements Tool {
     /** 畸形提问挂起阈值：第 1 次回传失败让模型自纠，累计到此次数的畸形提问改为挂起交回用户 */
     static final int MAX_INVALID_STRIKES = 2;
 
-    public AskUserQuestionTool(AgentUi ui) { this.ui = ui; }
+    public AskUserQuestionTool(AgentUi ui) { this(ui, null); }
+
+    /** @param onSuspend 进入挂起时回调（先于 ui.onAskUserStart；可空）。AgentLoop 用它提前落盘提问记录。 */
+    public AskUserQuestionTool(AgentUi ui, Runnable onSuspend) {
+        this.ui = ui;
+        this.onSuspend = onSuspend;
+    }
 
     @Override
     public String name() { return "AskUserQuestion"; }
@@ -140,7 +148,11 @@ public class AskUserQuestionTool implements Tool {
                 owner = false;
             }
         }
-        if (owner) ui.onAskUserStart(question);
+        if (owner) {
+            // 先落盘再通知 UI：此刻 assistant(tool_calls) 已入历史，提前保存可覆盖「关闭/强杀」场景
+            if (onSuspend != null) onSuspend.run();
+            ui.onAskUserStart(question);
+        }
         try {
             String answer = fut.get(); // 阻塞到 answerAskUser 或线程中断（终止）
             if (owner) ui.onAskUserDone(answer);
