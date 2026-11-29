@@ -25,7 +25,7 @@ com.minion
 
 ### com.minion（根）
 
-- `Boot`：shade 打包入口（自举启动器：PRISM/控制台/JDK8 探测与重启，--relaunched 防循环），直启或子进程调用 `Main` 进入正常装配；远程桌面/显式 sw 时在 JavaFX 初始化前把 `glass.win.renderScale` 降为 1（HiDPI 不再 2x 超采样，见 2026-10-31 低端机优化设计）
+- `Boot`：shade 打包入口（自举启动器：PRISM/控制台/JDK8 探测与重启，--relaunched 防循环），直启或子进程调用 `Main` 进入正常装配；默认 `prism.order=es2,sw`（可用 `-Dprism.order` / `MINION_PRISM` 覆盖）
 - `Main`：程序入口。装配 Config / WorkspaceManager / ModelManager / SkillManager（技能扫描）/ McpManager（MCP，惰性连接）/ ToolPluginManager（可插拔工具）/ GuiConfirmUi，构造 `SessionManager`（deferRestore=true，只建空间上下文）后 `MinionApp.start` 启动 JavaFX；窗口显示后历史会话在后台恢复。退出钩子统一收口：manager.shutdown（会话+LLM+MCP 子进程）。`Config.jarDir()` 为 jar 所在目录（配置文件与会话目录基准）。
 
 ### gui/
@@ -33,12 +33,11 @@ com.minion
 | 类 | 职责 |
 |---|---|
 | MinionApp | JavaFX 启动（Application），静态注入 Config/WorkspaceManager/ModelManager/SessionManager |
-| MainWindow | 主窗口：无边框自绘标题栏（TitleBar）+ 固定 292px 侧栏（会话列表弹性 + 工作空间按内容高度收口，右侧页签栏+消息区+输入区（外包 StackPane 承载 ConfirmSheet））；关闭确认 confirmClose 由关闭按钮与系统关闭共用；右侧顶部页签栏（tabs-bar，空页签整行隐藏）selectedItem 监听激活会话（启动/切空间用 suppressingTabSelect 补齐页签防误激活，关页签自动激活邻接会话）；消息区贴底自动滚动经 AutoScrollPolicy；会话视图缓存为 `ViewCache`（LRU 上限 4，淘汰/删除/切空间回调 `bind(false)` 解绑事件流，防 20 个会话 = 4000 个 TextArea 常驻）；页签状态点/Tooltip 每页签复用同一节点（running 变化只 start/stopPulse，关闭时 stopPulse——旧实现每次 updateTab 新建 Circle 且不停旧 Timeline，每回合约泄漏一个无限动画）；消息区视口缓存按实际管线分流（sw 开 CacheHint.SPEED、es2 关，见 RenderPipeline）；运行指示器归属 `indicatorSession`（点击会话行/页签立即切换、事件按句柄过滤；压缩/重试快照存于 SessionHandle，切换会话不串台）；无工作空间时空状态由 `applyWorkspaceAvailability()` 单一入口切换（正文 EmptyWorkspaceView、输入区隐藏、会话新建禁用、侧栏空提示） |
+| MainWindow | 主窗口：无边框自绘标题栏（TitleBar）+ 固定 292px 侧栏（会话列表弹性 + 工作空间按内容高度收口，右侧页签栏+消息区+输入区（外包 StackPane 承载 ConfirmSheet））；关闭确认 confirmClose 由关闭按钮与系统关闭共用；右侧顶部页签栏（tabs-bar，空页签整行隐藏）selectedItem 监听激活会话（启动/切空间用 suppressingTabSelect 补齐页签防误激活，关页签自动激活邻接会话）；消息区贴底自动滚动经 AutoScrollPolicy；会话视图缓存为 `ViewCache`（LRU 上限 4，淘汰/删除/切空间回调 `bind(false)` 解绑事件流，防 20 个会话 = 4000 个 TextArea 常驻）；页签状态点/Tooltip 每页签复用同一节点（running/askPending 变化按黄/绿/空闲 update 颜色与呼吸，关闭时 stopPulse——旧实现每次 updateTab 新建 Circle 且不停旧 Timeline，每回合约泄漏一个无限动画）；消息区视口缓存按实际管线分流（sw 开 CacheHint.SPEED、es2 关，见 RenderPipeline）；运行指示器归属 `indicatorSession`（点击会话行/页签立即切换、事件按句柄过滤；压缩/重试快照存于 SessionHandle，切换会话不串台）；无工作空间时空状态由 `applyWorkspaceAvailability()` 单一入口切换（正文 EmptyWorkspaceView、输入区隐藏、会话新建禁用、侧栏空提示） |
 | TitleBar | 自绘标题栏：珊瑚品牌标 + 应用名 + 静态模型 pill（绿点 + 模型名）+ 设置/最小化/最大化/关闭图标按钮（拖动移动/双击最大化；模型切换仍走设置窗） |
 | ResizeHelper | 无边框窗口边缘/四角拖拽缩放（8 个透明区域） |
-| RenderPipeline | 运行时管线探测（反射 `GraphicsPipeline.getPipeline()`，回退 `prism.order` 首项）：`isSoftware()` 决定消息区视口缓存开关（sw 开、es2 关）及渲染侧降级策略 |
-| Motion | 装饰性动画开关：软件管线默认降级（状态点不呼吸、齿轮不转、压缩不转圈、确认卡片不滑入）；`-Dminion.animations=auto\|full\|reduced` 覆盖 |
-| sidebar/SessionListView、WorkspaceListView | 会话/工作空间列表（新建、切换；会话项悬停重命名/删除、工作空间项悬停修改/删除（重命名并入修改弹窗）；当前工作空间名称右侧主色圆点标记（SVG）；名称用 cell-text 样式类显式上色；会话时间 60 秒周期刷新，isHoverButton 防按钮点击误切换；工作空间可拖拽排序；会话项非悬停显示最近消息时间；会话项长标题/摘要省略号截断（无横向滚动条）） |
+| RenderPipeline | 运行时管线探测（反射 `GraphicsPipeline.getPipeline()`，回退 `prism.order` 首项）：`isSoftware()` 仅用于消息区视口缓存开关（sw 开、es2 关） |
+| sidebar/SessionListView、WorkspaceListView | 会话/工作空间列表（新建、切换；会话项悬停重命名/删除；会话状态点绿=运行中/黄=等待回答且带呼吸，`updateStatus` 只更新当前可见 cell 不整表重建；工作空间项悬停修改/删除（重命名并入修改弹窗）；当前工作空间名称右侧主色圆点标记（SVG）；名称用 cell-text 样式类显式上色；会话时间 60 秒周期刷新，isHoverButton 防按钮点击误切换；工作空间可拖拽排序；会话项非悬停显示最近消息时间；会话项长标题/摘要省略号截断（无横向滚动条）） |
 | sidebar/TimeFormatter | 消息时间格式化：ts 与 now 的相对距离（<1min→"1m"、<1h→"Nm"、<24h→"Nh"、≥24h→"Nd"），ts<=0（旧数据）返回 null 不显示 |
 | chat/ChatView（消息流：用户右侧气泡 / AI 头像+正文 / 思考卡 / 工具卡 / 错误横幅 / 系统脚注；正文列 740px 上限居中，行内为只读 MessageTextArea；正文高度自适应无内部滚动条）、MarkdownRenderer、BlockNodeFactory、StreamingPlainText | 每会话一个 ChatView 绑定其 EventList（重建 + bind 重放存量）；Markdown 渲染（BlockNodeFactory 对段落/列表/表格内 Text 显式 setFill，保证深色主题下可读）；AskUserQuestion 提问渲染委托 core `AskUserQuestionTool.normalize`（键名写错/数组退化成字符串/整份参数被再包一层 arguments/参数标记吞正文皆可救回，永不产出空白），摘要行带 header，提问段无视 500 字折叠阈值恒展开（超 4000 才折叠），`toolResultBody(name,data)` 对 AskUserQuestion 成功态抑制正文（回答已由【输入】段渲染，失败态仍显示）；子代理事件按 `subAgentId` 渲染（回复名前显示【子代理N】；工具/子任务卡头部带「子代理N」徽标），视觉由 `log-*` 语义色与中性卡片表面表达，不再使用整段彩色控制台行；流式缓冲/思考定稿/轮次边界均按 id 分组隔离（并发子代理不串台），重新加载会话不重演子代理过程；折叠段（`CollapsibleText`）折叠时不把文本交给内容体 TextArea（宽 0 的 TextArea 仍会被 JavaFX 皮肤布局，含 U+FFFD 等特定文本会让 PrismTextLayout 越界并中断整个 Scene 布局 pass，表现为整页错乱），正文写入统一经 `ChatText.sanitize`（U+FFFD→`?`）；**流式渲染（P1-4/P1-5）**：回复正文走 `StreamingPlainText` 按行增量展平（已完成行只处理一次，每帧只处理新增行），合并窗口按累计字符自适应（<2 万 80ms / 2~5 万 150ms / ≥5 万 250ms），段定稿（轮次边界/STATS/子代理完成）用一次精确 `toPlainText` 覆盖保证最终逐字一致；事件经 `CoalescingQueue` 合并投递（后台线程只入队，FX 线程一次排空整批，不再逐 chunk runLater），流式写入跳过「布局后双 runLater 精校」只保留定稿精校 |
 | input/InputView | 输入区 740px 上限居中大框（与正文同宽；上=块行+输入框、下=底部操作行：上传按钮左+上下文环+发送按钮右，LCD 抗锯齿）：Ctrl+Enter 发送、Enter 换行、Esc 关闭补全弹层；键盘经 capture 过滤器处理（弹层 ↑↓/Enter/Tab 选择优先于 TextArea 默认行为）；按钮状态机（提问挂起空输入=深色弱回答箭头），有内容发送/补充/回答=珊瑚主按钮（btn-send-full）、空输入=深色弱按钮（btn-send-dim）、运行中终止=珊瑚方块（btn-stop）；**终止仅鼠标点击方块按钮**（键盘空输入只弹 3 秒「输入内容为空」提示不终止，按钮聚焦 Space/Enter 在 STOP 模式亦被拦截）；回形针上传按钮（FileChooser 选图→5MB/3 张校验→base64 建 IMAGE 块），带图消息跳过斜杠命令直发 send，回答模式带图拦截提示；发送走 SessionManager.dispatchCommand（斜杠命令本地分发） |
@@ -63,7 +62,7 @@ com.minion
 | 类 | 职责 |
 |---|---|
 | TurnEngine | **共享回合引擎**（主/子同一实现）：`CompressionCheckpoint`（评估+压缩+95% 硬闸）→ `ModelTurnRunner`（流式/长重试/零增量闸门/数据异常继续）→ assistant 入历史 → `ToolBatch`（工具执行/取消/止损，结果过 `ToolOutputGate`）→ 下一轮，直到无工具调用/停止/轮数上限/错误；`Host` 只提供固有差异（消息归属、请求组装、工具表、UI、用量记账、落盘与补充注入钩子、压缩文案风格、工具批次上下文）；`Outcome` 返回 DONE/ROUND_LIMIT/ERROR/INTERRUPTED/ABNORMAL |
-| AgentLoop | 主代理壳：追加用户消息 + `MainTurnHost` 适配（消息=session.messages、请求=system+历史、补充/技能注入、每轮落盘、进度圈、图片降级、并行工具池+inFlight、usage 记账与校准）+ 收尾（scrubHalfTurn/persist/统计行）；轮数上限 DEFAULT_ROUND_LIMIT=1000；TaskTool 在此注册；数据异常丢弃与「继续」重试在 TurnEngine 内统一 |
+| AgentLoop | 主代理壳：追加用户消息 + `MainTurnHost` 适配（消息=session.messages、请求=system+历史、补充/技能注入、每轮落盘、进度圈、图片降级、并行工具池+inFlight、usage 记账与校准）+ 收尾（scrubHalfTurn/persist/统计行）；轮数上限 DEFAULT_ROUND_LIMIT=1000；TaskTool 在此注册；数据异常丢弃与「继续」重试在 TurnEngine 内统一；**提问落盘恢复**：AskUserQuestion 进入挂起时即时落盘（`AskUserQuestionTool` 的 onSuspend 钩子），应用退出时 `scrubHalfTurn(true)` 保留未回答提问（用户主动停止仍清洗），恢复会话检测 `pendingAsk()` 进入回答模式，回答经 `resumePendingAsk` 补配对 TOOL 结果后继续本轮 |
 | SubAgentLoop | 子 agent 壳：独立 system prompt + 消息数组 + 工具白名单（task/Skill/AskUserQuestion 不提供——schema 剔除 + 调用防御，防无限递归与上下文污染）；START 事件仅由 AgentLoop 派发时发一次；`SubTurnHost` 适配后与主代理共用同一个 `TurnEngine`（压缩/长重试/异常回复继续/轮数/止损/usage 全部同一实现）；报告一律先落盘（`subagent-report-<编号>-*.txt`）返回摘要+路径；事件经 `SubAgentUi` 适配为 `AgentUi.onSubAgent*(int no, …)`（编号会话内递增） |
 | ModelTurnRunner | 单次模型回合（主/子共用）：流式累加 + 瞬时错误长重试（按类别 5s/30s、墙钟 12 分钟、零增量闸门）+ 回复数据异常识别（正文 `trim` 空白且无工具调用）→ 丢弃并重建请求副本（末尾临时 `user("继续")`）最多 2 次；返回 content/thinking/toolCalls/usage/finish/error/interrupted；「继续」不落历史 |
 | ToolBatch / ToolCallExecutor | 工具批执行（主：4 线程池并行 + inFlight 登记可取消；子：内联串行防父池死锁）与单工具执行（参数解析→工具白名单→确认闸门→执行→异常转 ToolResult）统一实现；结果统一过 `ToolOutputGate` 入历史、UI 出结果；连续失败计数 + ≥30 次注入系统提醒 |
@@ -160,7 +159,9 @@ com.minion
   3. toolCalls 非空 → 执行工具（同回合并行；Bash 超时 120s；高危经 ConfirmGate→GuiConfirmUi 弹窗）→ tool 消息回传 → 下一轮
      执行依据只认 toolCalls 非空，finish_reason 不作门槛；DeepSeekClient 在 toolCalls 非空时把 finish_reason 归一为 tool_calls（网关/截断流写成 stop 也不丢工具调用）
   4. toolCalls 为空 → 本轮完成 → 落盘
-  5. 任何退出路径（正常结束 / 轮数上限 / 错误 / 中断 / 异常）都经 scrubHalfTurn 清洗未配对的 tool_calls，历史中不留半轮
+  5. 任何退出路径（正常结束 / 轮数上限 / 错误 / 中断 / 异常）都经 scrubHalfTurn 清洗未配对的 tool_calls，历史中不留半轮；
+     唯一例外：应用退出时未回答的 AskUserQuestion 保留（用户可见的提问记录 + 待回答状态），下次启动重演提问段并进入回答模式，
+     回答后补配对 TOOL 结果继续本轮（用户主动停止不保留）
 ```
 
 细节时序见 `docs/superpowers/specs/2026-08-08-minion-design.md` §7。
