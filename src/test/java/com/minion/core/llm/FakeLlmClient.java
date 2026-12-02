@@ -37,6 +37,9 @@ public class FakeLlmClient implements LlmClient {
         public final String partialContent;
         /** 非 null：覆盖 onFinish 的 finishReason（null = 按旧规则 tool_calls/stop） */
         public String finishReason;
+        /** 非 null：先回调 onServerError（模拟 HTTP 200 error 载荷），再按正常空回复收尾 */
+        public String serverErrorCode;
+        public String serverErrorMessage;
 
         public ScriptedTurn(List<ToolCall> toolCalls, String content) {
             this(toolCalls, content, null, null, false);
@@ -104,6 +107,14 @@ public class FakeLlmClient implements LlmClient {
         turns.add(new ScriptedTurn(null, null, null, error, true, delta));
     }
 
+    /** 脚本化 200 响应内的服务端 error 载荷（无正文）：模拟灵豆限额等 SSE/普通 JSON 错误报文 */
+    public void addTurnQuota(String code, String message) {
+        ScriptedTurn t = new ScriptedTurn(null, "");
+        t.serverErrorCode = code;
+        t.serverErrorMessage = message;
+        turns.add(t);
+    }
+
     @Override
     public void streamChat(List<Message> messages, List<JsonObject> tools, StreamHandler handler)
             throws LlmException {
@@ -118,6 +129,9 @@ public class FakeLlmClient implements LlmClient {
             if (turn.throwOnCall) throw turn.error;
             handler.onError(turn.error);
             return;
+        }
+        if (turn.serverErrorCode != null) {
+            handler.onServerError(turn.serverErrorCode, turn.serverErrorMessage);
         }
         Usage u = new Usage();
         u.inputTokens = inputTokens;

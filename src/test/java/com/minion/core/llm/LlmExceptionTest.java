@@ -60,4 +60,15 @@ public class LlmExceptionTest {
         assertEquals(0, e.httpCode);
         assertNull(e.body);
     }
+
+    /** 灵豆限额识别：code=RateLimitError 且 message 含「灵豆达到限额」；其余组合不识别 */
+    @Test
+    public void isQuotaError_requiresCodeAndMessageKeyword() {
+        assertTrue(LlmException.isQuotaError("RateLimitError", "流量控制###灵豆达到限额，请稍后再试"));
+        assertTrue(LlmException.isQuotaError("ratelimiterror", "灵豆达到限额"));
+        assertFalse("code 不匹配", LlmException.isQuotaError("RateLimit", "灵豆达到限额"));
+        assertFalse("message 不含关键词", LlmException.isQuotaError("RateLimitError", "请求过于频繁"));
+        assertFalse(LlmException.isQuotaError(null, "灵豆达到限额"));
+        assertFalse(LlmException.isQuotaError("RateLimitError", null));
+    }
 }

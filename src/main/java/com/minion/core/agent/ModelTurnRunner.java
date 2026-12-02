@@ -21,11 +21,18 @@ import java.util.function.BooleanSupplier;
  * 丢弃该回复（不写历史），界面给系统提示，并在请求副本末尾临时追加一条 {@code user("继续")}
  * 后重试，最多连续 {@link #MAX_ABNORMAL_REPLIES} 次。计数只存在于本次调用内：
  * 收到有效回复即结束；限流/超时等瞬时错误走长重试，不计数也不重置。</p>
+ *
+ * <p>HTTP 200 响应里的服务端 error 载荷（灵豆限额：code=RateLimitError 且 message 含
+ * 「灵豆达到限额」）由客户端经 {@link StreamHandler#onServerError} 上报；本类仍复用同一套
+ * 2 次继续重试，只把提示/最终错误文案换成 {@link #QUOTA_TEXT}（不进入 5 秒长重试）。</p>
  */
 final class ModelTurnRunner {
 
     /** 连续数据异常的最大继续重试次数（不含首次请求） */
     static final int MAX_ABNORMAL_REPLIES = 2;
+
+    /** 灵豆限额文案：服务端以 HTTP 200 的 error 载荷返回时替换「模型回复数据异常」 */
+    static final String QUOTA_TEXT = "灵豆达到限额";
 
     private ModelTurnRunner() { }
 
@@ -45,6 +52,8 @@ final class ModelTurnRunner {
         boolean errorShown;
         /** 连续数据异常已用满 2 次，最终错误已通过 ui.onError 输出 */
         boolean abnormalExhausted;
+        /** 最近一次尝试收到的灵豆限额标记（null=非限额）；复用数据异常 2 次流程，仅替换文案 */
+        String quotaMessage;
     }
 
     /** 单次请求的累加器（异常继续时整体换新，避免上一轮的正文/思考串入） */
@@ -55,8 +64,11 @@ final class ModelTurnRunner {
         String finish;
         LlmException callbackError;
         boolean inRetry;
+        /** 本次流上报的灵豆限额标记（每次新建 handler 时清空，不把上一次流的标记带进重试） */
+        String quotaMessage;
 
         StreamHandler handler(AgentUi ui, List<Usage> usages) {
+            quotaMessage = null;
             return new StreamHandler() {
                 @Override public void onThinking(String delta) {
                     resetRetryIndicator(ui);
@@ -77,6 +89,10 @@ final class ModelTurnRunner {
                 @Override public void onError(LlmException e) {
                     finish = "error";
                     callbackError = e;
+                }
+                @Override public void onServerError(String code, String message) {
+                    // 灵豆限额：只在文案层标记；重试次数/等待策略仍由外层异常与数据异常分支决定
+                    if (LlmException.isQuotaError(code, message)) quotaMessage = QUOTA_TEXT;
                 }
             };
         }
@@ -108,14 +124,27 @@ final class ModelTurnRunner {
             boolean blank = out.content.trim().isEmpty() && out.toolCalls.isEmpty();
             if (!blank) return out;
             if (abnormal >= MAX_ABNORMAL_REPLIES) {
+                if (out.quotaMessage != null) {
+                    // 灵豆限额：沿用同一套「连续 2 次」流程，只把提示从数据异常改为额度文案；
+                    // 借既有 error 通道返回 → 主代理不再重复提示、子代理拼「子代理失败: 灵豆达到限额」
+                    ui.onError(out.quotaMessage);
+                    out.error = new LlmException(LlmException.Type.OTHER, out.quotaMessage, false);
+                    out.errorShown = true;
+                    out.errorDisplay = out.quotaMessage;
+                    return out;
+                }
                 ui.onError("模型回复数据异常：连续 " + MAX_ABNORMAL_REPLIES
                         + " 次自动重试仍无正文输出，本轮已停止（可重试、切换模型或关闭思考模式）");
                 out.abnormalExhausted = true;
                 return out;
             }
             abnormal++;
-            ui.onWarning("模型回复数据异常（" + blankReason(out) + "），已丢弃该回复并自动继续重试（"
-                    + abnormal + "/" + MAX_ABNORMAL_REPLIES + "）");
+            if (out.quotaMessage != null) {
+                ui.onWarning(out.quotaMessage);
+            } else {
+                ui.onWarning("模型回复数据异常（" + blankReason(out) + "），已丢弃该回复并自动继续重试（"
+                        + abnormal + "/" + MAX_ABNORMAL_REPLIES + "）");
+            }
             // 每次重建请求副本，只追加一条「继续」，不累加；session 历史/落盘/气泡都不出现
             current = new ArrayList<Message>(baseRequest);
             current.add(Message.user("继续"));
@@ -137,6 +166,7 @@ final class ModelTurnRunner {
         out.error = null;
         out.errorDisplay = null;
         out.errorShown = false;
+        out.quotaMessage = null;
 
         Acc acc = new Acc();
         StreamHandler handler = acc.handler(ui, out.usages);
@@ -266,5 +296,6 @@ final class ModelTurnRunner {
         out.thinking = acc.thinking.toString();
         out.toolCalls = acc.toolCalls == null ? Collections.<ToolCall>emptyList() : acc.toolCalls;
         out.finish = acc.finish;
+        out.quotaMessage = acc.quotaMessage;
     }
 }

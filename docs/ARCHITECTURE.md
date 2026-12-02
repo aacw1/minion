@@ -64,7 +64,7 @@ com.minion
 | TurnEngine | **共享回合引擎**（主/子同一实现）：`CompressionCheckpoint`（评估+压缩+95% 硬闸）→ `ModelTurnRunner`（流式/长重试/零增量闸门/数据异常继续）→ assistant 入历史 → `ToolBatch`（工具执行/取消/止损，结果过 `ToolOutputGate`）→ 下一轮，直到无工具调用/停止/轮数上限/错误；`Host` 只提供固有差异（消息归属、请求组装、工具表、UI、用量记账、落盘与补充注入钩子、压缩文案风格、工具批次上下文）；`Outcome` 返回 DONE/ROUND_LIMIT/ERROR/INTERRUPTED/ABNORMAL |
 | AgentLoop | 主代理壳：追加用户消息 + `MainTurnHost` 适配（消息=session.messages、请求=system+历史、补充/技能注入、每轮落盘、进度圈、图片降级、并行工具池+inFlight、usage 记账与校准）+ 收尾（scrubHalfTurn/persist/统计行）；轮数上限 DEFAULT_ROUND_LIMIT=1000；TaskTool 在此注册；数据异常丢弃与「继续」重试在 TurnEngine 内统一；**提问落盘恢复**：AskUserQuestion 进入挂起时即时落盘（`AskUserQuestionTool` 的 onSuspend 钩子），应用退出时 `scrubHalfTurn(true)` 保留未回答提问（用户主动停止仍清洗），恢复会话检测 `pendingAsk()` 进入回答模式，回答经 `resumePendingAsk` 补配对 TOOL 结果后继续本轮 |
 | SubAgentLoop | 子 agent 壳：独立 system prompt + 消息数组 + 工具白名单（task/Skill/AskUserQuestion 不提供——schema 剔除 + 调用防御，防无限递归与上下文污染）；START 事件仅由 AgentLoop 派发时发一次；`SubTurnHost` 适配后与主代理共用同一个 `TurnEngine`（压缩/长重试/异常回复继续/轮数/止损/usage 全部同一实现）；报告一律先落盘（`subagent-report-<编号>-*.txt`）返回摘要+路径；事件经 `SubAgentUi` 适配为 `AgentUi.onSubAgent*(int no, …)`（编号会话内递增） |
-| ModelTurnRunner | 单次模型回合（主/子共用）：流式累加 + 瞬时错误长重试（按类别 5s/30s、墙钟 12 分钟、零增量闸门）+ 回复数据异常识别（正文 `trim` 空白且无工具调用）→ 丢弃并重建请求副本（末尾临时 `user("继续")`）最多 2 次；返回 content/thinking/toolCalls/usage/finish/error/interrupted；「继续」不落历史 |
+| ModelTurnRunner | 单次模型回合（主/子共用）：流式累加 + 瞬时错误长重试（按类别 5s/30s、墙钟 12 分钟、零增量闸门）+ 回复数据异常识别（正文 `trim` 空白且无工具调用）→ 丢弃并重建请求副本（末尾临时 `user("继续")`）最多 2 次；HTTP 200 的 error 载荷（灵豆限额：code=RateLimitError 且 message 含「灵豆达到限额」）由客户端上报，复用同一套 2 次继续、只把提示/最终错误改为「灵豆达到限额」，不进 5 秒长重试；返回 content/thinking/toolCalls/usage/finish/error/interrupted；「继续」不落历史 |
 | ToolBatch / ToolCallExecutor | 工具批执行（主：4 线程池并行 + inFlight 登记可取消；子：内联串行防父池死锁）与单工具执行（参数解析→工具白名单→确认闸门→执行→异常转 ToolResult）统一实现；结果统一过 `ToolOutputGate` 入历史、UI 出结果；连续失败计数 + ≥30 次注入系统提醒 |
 | CompressionCheckpoint | 压缩检查点（主/子共用）：评估 → 值得压则 `ContextCompressor`（含长重试）→ 压后复评/提示 → 估算 ≥95% 硬闸；主/子仅文案风格不同，提示经 `AgentUi`（子代理由 `SubAgentUi` 折叠为 notice） |
 | Interruptible | 可中断等待：100ms 片轮询停止标志的 `sleep` + 200ms 分段等待工具 Future 的 `await`；主/子/压缩共用 |
@@ -77,7 +77,7 @@ com.minion
 
 | 类 | 职责 |
 |---|---|
-| LlmClient / DeepSeekClient | SSE 流式请求（内置 deepseek/qwen 思考参数适配）；HTTP 连接 30s / 读取 300s（写死常量） |
+| LlmClient / DeepSeekClient | SSE 流式请求（内置 deepseek/qwen 思考参数适配）；HTTP 连接 30s / 读取 300s（写死常量）；识别 HTTP 200 的 SSE error 事件（`event: error` 行 + 单行 `data:` JSON；普通 `data:` 帧内的单行 `error` 也识别）经 `StreamHandler.onServerError` 上报，不改流式解析/异常分类 |
 | Message | 消息模型（role/content/reasoningContent/toolCalls/toolCallId/name/summary/ts/images）；ts 为创建时间戳（毫秒，四个工厂方法打点，随会话 JSON 落盘，旧数据 ts==0 向后兼容）；assistant 的 reasoningContent 必须原样回传（DeepSeek 硬性要求）；user 带图时 toApiJson 输出 content 数组（text + image_url，OpenAI 兼容视觉协议） |
 | ImagePart | 图片内容块（mime/base64/name；MAX_FILE_BYTES=5MB、MAX_IMAGES=3、IMAGE_TOKENS=500 粗估；displayText 拼「图片：<名>」占位） |
 | ToolCall / Usage / UsageTracker | 工具调用增量解析；按轮+会话累计 input/output/thinking |

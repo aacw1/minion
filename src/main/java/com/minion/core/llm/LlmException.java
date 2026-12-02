@@ -42,6 +42,14 @@ public class LlmException extends Exception {
         return new LlmException(Type.OTHER, "API 错误(" + httpCode + "): " + truncate(body), httpCode >= 500, httpCode, body);
     }
 
+    /** 灵豆限额：HTTP 200 响应里的 SSE error 事件（`event: error` + 单行 `data:` JSON），
+     *  code=RateLimitError 且 message 含「灵豆达到限额」。仅用于识别/文案，
+     *  不参与异常分类与重试策略（429 等非 200 形态保持原样）。 */
+    public static boolean isQuotaError(String code, String message) {
+        return "RateLimitError".equalsIgnoreCase(code == null ? "" : code.trim())
+                && message != null && message.contains("灵豆达到限额");
+    }
+
     private static String truncate(String s) {
         if (s == null) return "";
         return s.length() > 500 ? s.substring(0, 500) : s;

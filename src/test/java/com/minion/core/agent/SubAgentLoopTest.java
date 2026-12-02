@@ -880,6 +880,33 @@ public class SubAgentLoopTest {
         }
     }
 
+    /** 灵豆限额：子代理同样只换文案，仍按 2 次自动继续，失败返回「子代理失败: 灵豆达到限额」 */
+    @Test
+    public void quotaError_reportsQuotaText() throws Exception {
+        Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient llm = new FakeLlmClient();
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new com.minion.core.tools.example.ExampleTool());
+        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
+        RecordingUi ui = new RecordingUi();
+        // 脚本只放一轮：后续请求会重复最后一轮（FakeLlmClient 语义）→ 连续 3 次都是灵豆限额
+        llm.addTurnQuota("RateLimitError", "流量控制###灵豆达到限额");
+
+        java.nio.file.Path reportDir = tmp.newFolder("quota-session").toPath();
+        SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
+                llm, registry, confirm, ui, reportDir.toString(), 2);
+        String result = sub.run();
+
+        assertEquals("子代理失败: 灵豆达到限额", result);
+        assertTrue("应提示灵豆限额: " + ui.subNotices,
+                ui.subNotices.contains("灵豆达到限额"));
+        assertTrue("限额不得发 DONE: " + ui.subDones, ui.subDones.isEmpty());
+        assertEquals("首次 + 2 次继续", 3, llm.requests.size());
+        try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.list(reportDir)) {
+            assertFalse("失败不得落盘报告", s.findAny().isPresent());
+        }
+    }
+
     /** 中断路径不落盘：run 前已中断 → 中断文案、目录内无文件 */
     @Test
     public void report_interrupted_notDumped() throws Exception {

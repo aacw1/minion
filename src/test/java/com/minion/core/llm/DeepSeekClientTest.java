@@ -764,4 +764,91 @@ public class DeepSeekClientTest {
         c.close();
         assertFalse(c.httpInitialized());
     }
+
+    /** 灵豆限额：HTTP 200 的 SSE error 帧 → onServerError 上报原始 code/message，流按正常完成收尾 */
+    @Test
+    public void streamChat_sseQuotaErrorFrame_reportsServerError() throws Exception {
+        String sse = "data: {\"error\":{\"code\":\"RateLimitError\","
+                + "\"message\":\"流量控制###灵豆达到限额，请稍后再试\",\"type\":\"RateLimit\"}}\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        final String[] got = new String[2];
+        final StringBuilder content = new StringBuilder();
+        final List<String> finishes = new ArrayList<String>();
+        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                new StreamHandler() {
+                    @Override public void onServerError(String code, String message) {
+                        got[0] = code;
+                        got[1] = message;
+                    }
+                    @Override public void onContent(String delta) { content.append(delta); }
+                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { finishes.add(f); }
+                });
+        assertEquals("RateLimitError", got[0]);
+        assertTrue(got[1], got[1].contains("灵豆达到限额"));
+        assertEquals("", content.toString());
+        assertEquals(1, finishes.size());
+    }
+
+    /** 用户 Postman 实测格式：event: error 行 + 单行 data: JSON（event: 行本身跳过） */
+    @Test
+    public void streamChat_eventErrorSingleLineQuota_reportsServerError() throws Exception {
+        String sse = "event: error\n"
+                + "data: {\"error\":{\"code\":\"RateLimitError\",\"message\":\"灵豆达到限额\"}}\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        final String[] got = new String[2];
+        final List<String> finishes = new ArrayList<String>();
+        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                new StreamHandler() {
+                    @Override public void onServerError(String code, String message) {
+                        got[0] = code;
+                        got[1] = message;
+                    }
+                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { finishes.add(f); }
+                });
+        assertEquals("RateLimitError", got[0]);
+        assertTrue(got[1], got[1].contains("灵豆达到限额"));
+        assertEquals(1, finishes.size());
+    }
+
+    /** 已吐正文后收到 error 帧：正文保留、流正常完成（不在客户端丢弃已输出内容） */
+    @Test
+    public void streamChat_contentThenQuotaFrame_keepsContent() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"部分\"}}]}\n\n"
+                + "data: {\"error\":{\"code\":\"RateLimitError\",\"message\":\"灵豆达到限额\"}}\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        final StringBuilder content = new StringBuilder();
+        final List<String> finishes = new ArrayList<String>();
+        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                new StreamHandler() {
+                    @Override public void onContent(String delta) { content.append(delta); }
+                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { finishes.add(f); }
+                });
+        assertEquals("部分", content.toString());
+        assertEquals(1, finishes.size());
+    }
+
+    /** 按确认边界：429 形态维持原限流分类（灵豆识别只针对 HTTP 200 的 error 载荷） */
+    @Test
+    public void http429_quotaBody_stillRateLimit() throws Exception {
+        server.enqueue(new MockResponse().setResponseCode(429).setBody(
+                "{\"error\":{\"code\":\"RateLimitError\",\"message\":\"流量控制###灵豆达到限额\"}}"));
+        DeepSeekClient client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { }
+                    });
+            fail("429 应抛 RATE_LIMIT");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.RATE_LIMIT, e.type);
+        } finally {
+            client.close();
+        }
+    }
 }

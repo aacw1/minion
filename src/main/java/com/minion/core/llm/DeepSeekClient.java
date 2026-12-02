@@ -22,7 +22,10 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** OpenAI 兼容 Chat Completions 流式客户端（SSE），内置 deepseek/qwen 思考参数适配。 */
+/** OpenAI 兼容 Chat Completions 流式客户端（SSE），内置 deepseek/qwen 思考参数适配。
+ *  <p>HTTP 200 响应里的 SSE error 事件（{@code event: error} 行 + 单行 {@code data:} JSON）
+ *  会经 {@link StreamHandler#onServerError(String, String)} 上报（如灵豆限额）；
+ *  {@code event:} 行本身跳过，不影响正常流式解析，也不改变异常分类/重试策略。</p> */
 public class DeepSeekClient implements LlmClient {
 
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
@@ -206,6 +209,7 @@ public class DeepSeekClient implements LlmClient {
             String line;
             int malformedFrames = 0; // 连续畸形帧计数（有效帧即清零）
             while ((line = source.readUtf8Line()) != null) {
+                // 只处理 data: 行；event: error / id: / 注释行等一律跳过（真实报文为单行 JSON）
                 if (!line.startsWith("data:")) continue;
                 String data = line.substring(5).trim();
                 if (data.isEmpty()) continue;            // 空 data 事件（心跳/保活）
@@ -214,6 +218,12 @@ public class DeepSeekClient implements LlmClient {
                     // 整帧（解析 + 取值）一起容错：不仅 JSON 语法错误，choices/delta/content
                     // 结构畸形的合法 JSON 同样不得穿透成未受检异常
                     JsonObject chunk = JsonParser.parseString(data).getAsJsonObject();
+                    if (chunk.has("error")) {
+                        // HTTP 200 内部错误帧（如灵豆限额）：上报给调用方识别；合法帧不计数、不打断流
+                        reportServerError(chunk, handler);
+                        malformedFrames = 0;
+                        continue;
+                    }
                     JsonArray choices = chunk.has("choices") && chunk.get("choices").isJsonArray()
                             ? chunk.getAsJsonArray("choices") : null;
                     if (choices != null && choices.size() > 0) {
@@ -373,6 +383,31 @@ public class DeepSeekClient implements LlmClient {
             t = t.getCause();
         }
         return false;
+    }
+
+    /** 从 200 响应的 error 载荷中提取 code/message 并上报；结构不符静默忽略（保持原流程） */
+    private static void reportServerError(JsonObject chunk, StreamHandler handler) {
+        try {
+            JsonElement errEl = chunk.get("error");
+            if (errEl == null || errEl.isJsonNull()) return;
+            String code = "";
+            String message = "";
+            if (errEl.isJsonObject()) {
+                JsonObject err = errEl.getAsJsonObject();
+                code = primitiveString(err, "code");
+                message = primitiveString(err, "message");
+            } else if (errEl.isJsonPrimitive()) {
+                message = errEl.getAsString();
+            }
+            handler.onServerError(code, message);
+        } catch (RuntimeException ignored) {
+            // 错误载荷结构畸形：等同未识别，不改变原有空回复/长重试路径
+        }
+    }
+
+    private static String primitiveString(JsonObject o, String key) {
+        JsonElement e = o.get(key);
+        return e == null || e.isJsonNull() || !e.isJsonPrimitive() ? "" : e.getAsString();
     }
 
     private String responseBody(Response r) {

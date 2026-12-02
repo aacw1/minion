@@ -8,4 +8,6 @@ public interface StreamHandler {
     default void onUsage(Usage usage) { }
     void onFinish(String finishReason, Usage usage, List<ToolCall> toolCalls);
     default void onError(LlmException e) { }
+    /** 服务端错误载荷（HTTP 200 的 SSE error 事件：`event: error` + 单行 `data:` JSON）；默认忽略 */
+    default void onServerError(String code, String message) { }
 }

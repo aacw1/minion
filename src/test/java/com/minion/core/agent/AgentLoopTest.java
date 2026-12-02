@@ -1940,6 +1940,61 @@ public class AgentLoopTest {
         assertEquals("完成", loop.messages().get(loop.messages().size() - 1).content);
     }
 
+    /** 灵豆限额（HTTP 200 error 载荷）：沿用同一套 2 次继续，但提示改为「灵豆达到限额」，
+     *  不得显示「模型回复数据异常」，也不得进入 5 秒长重试。 */
+    @Test
+    public void quotaError_replacesDataAnomalyMessage() {
+        for (int i = 0; i < 3; i++) {
+            llm.addTurnQuota("RateLimitError", "流量控制###灵豆达到限额，请稍后再试");
+        }
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("你好");
+        assertEquals(3, llm.requests.size()); // 首次 + 2 次继续
+        assertEquals(2, ui.warnings.size());  // 1/2、2/2 各一条额度提示
+        for (String w : ui.warnings) {
+            assertEquals("灵豆达到限额", w);
+            assertFalse("不得显示数据异常: " + w, w.contains("模型回复数据异常"));
+        }
+        assertEquals(1, ui.errors.size());
+        assertEquals("灵豆达到限额", ui.errors.get(0));
+        assertTrue("灵豆限额不得进入 5 秒长重试: " + ui.retryProgress, ui.retryProgress.isEmpty());
+        assertEquals("空回复不得入历史", 1, loop.messages().size());
+        // 现有「继续」请求副本机制保持不变：第 2/3 次请求末尾仍是一条「继续」
+        for (int i = 1; i < llm.requests.size(); i++) {
+            List<Message> req = llm.requests.get(i).messages;
+            assertEquals("继续", req.get(req.size() - 1).content);
+        }
+        for (Message m : loop.messages()) assertNotEquals("继续", m.content);
+    }
+
+    /** 灵豆限额后第二次正常回复：只提示一次额度，随即成功并入历史 */
+    @Test
+    public void quotaError_thenSuccess() {
+        llm.addTurnQuota("RateLimitError", "流量控制###灵豆达到限额");
+        llm.addTurn("好的");
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("你好");
+        assertEquals(2, llm.requests.size());
+        assertEquals(1, ui.warnings.size());
+        assertEquals("灵豆达到限额", ui.warnings.get(0));
+        assertTrue(ui.errors.isEmpty());
+        assertEquals("好的", loop.messages().get(1).content);
+    }
+
+    /** 仅 code 匹配、message 不含关键词：仍按原数据异常提示（灵豆识别边界） */
+    @Test
+    public void nonQuotaError_keepsDataAnomalyMessage() {
+        llm.addTurnQuota("RateLimitError", "请求过于频繁");
+        llm.addTurn("好的");
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("你好");
+        assertEquals(1, ui.warnings.size());
+        assertTrue("应保持原数据异常提示: " + ui.warnings.get(0),
+                ui.warnings.get(0).contains("模型回复数据异常"));
+        assertTrue(ui.errors.isEmpty());
+        assertEquals("好的", loop.messages().get(1).content);
+    }
+
     /** 非中断异常退出（如 UI 回调抛 RuntimeException）也不得留下半轮 toolCalls。
      *  两个工具调用：第一条结果入历史后回调抛异常 → 第二条永远拿不到 TOOL 消息，
      *  历史残留「assistant 带 2 个 toolCalls、只有 1 条 TOOL」——旧实现只在 interrupted 时清洗，
