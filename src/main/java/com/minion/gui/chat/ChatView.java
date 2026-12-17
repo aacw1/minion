@@ -334,6 +334,9 @@ public class ChatView extends VBox {
     private boolean mainHeadShown = false;
     /** v3：等待结果的工具调用卡（按 subAgentId + 工具名配对；结果到达后就地更新，不新增卡） */
     private final List<Seg> pendingToolCalls = new ArrayList<Seg>();
+    /** 等待回答的提问卡（置底锚点）：AskUserQuestion 挂起期间新消息都排到它上面，它始终是消息区最后一条。
+     *  回答/提问工具结果/新一轮输入/轮末事件到达时解除（见 releasesPinnedAsk / pinAsk / releasePinnedAsk） */
+    private Seg pinnedAsk;
     private boolean empty = true; // 无任何消息段（新会话正文留空，不显示占位提示）
 
     public ChatView(EventList events, SessionHandle handle) {
@@ -465,6 +468,7 @@ public class ChatView extends VBox {
         getChildren().clear();
         segs.clear();
         pendingToolCalls.clear();
+        pinnedAsk = null;
         mainHeadShown = false;
         streams.clear();
         activeStreams.clear();
@@ -475,6 +479,10 @@ public class ChatView extends VBox {
 
     private void onEventFx(Ev e) {
         int id = e.subAgentId; // 0=主代理，>0=子代理编号
+        // 挂起提问的置底职责在本事件到达时结束（回答 / 提问工具结果 / 新一轮输入 / 错误或统计行）：
+        // 先释放再渲染本事件，保证回答气泡与后续正文正常排在提问卡之后。
+        // 其余事件（并行工具卡/结果、子代理输出、警告等）不释放，渲染时会排到置底提问卡上面。
+        if (releasesPinnedAsk(e.kind, e.text)) releasePinnedAsk();
         // 任何非流式事件到达前先落地待渲染的流式增量：保证思考定稿（finalizeThinking 需要段已存在）、
         // 轮次边界清缓冲、工具/统计行与回复段的先后顺序，与逐事件渲染时代完全一致。
         // CONTENT 只落地思考（到达即思考结束，需先建段再定稿）；回复增量继续在合并窗口内累积。
@@ -537,6 +545,7 @@ public class ChatView extends VBox {
                             withSubAgentBadge(statusSummary(IconFactory.help(), askSummaryText(e.data)), id),
                             askBody, StreamKind.NONE, askExpanded(askBody), id);
                     if (ask.card != null) ask.card.getStyleClass().add("ask-card");
+                    pinAsk(ask); // 挂起期间固定在消息区末尾：后到的并行工具/子代理等消息都排在它上面
                     // 提问必须可见：模型在等回答，滚出视口会静默卡住整个流程
                     if (scrollBottomRequest != null) scrollBottomRequest.run();
                 } else {
@@ -641,7 +650,51 @@ public class ChatView extends VBox {
         attachFocusGovernance(head);
         segs.add(head);
         getChildren().add(head.row);
+        keepPinnedAskLast(head);
         trimHead();
+    }
+
+    /** 挂起提问卡置底：等待回答期间它始终是消息区最后一条（之后到达的其它消息都排到它上面） */
+    private void pinAsk(Seg ask) {
+        pinnedAsk = ask;
+        movePinnedAskToEnd();
+    }
+
+    /** 把置底提问卡同步移到 segs 与子节点列表末尾（两表顺序始终一致，供截断/焦点治理使用）。
+     *  引用已失效（被截断/清理）→ 丢弃锚点。 */
+    private void movePinnedAskToEnd() {
+        Seg ask = pinnedAsk;
+        if (ask == null) return;
+        if (!segs.remove(ask)) {
+            pinnedAsk = null;
+            return;
+        }
+        segs.add(ask);
+        getChildren().remove(ask.row);
+        getChildren().add(ask.row);
+    }
+
+    /** 解除置底：此后的新段按到达顺序正常追加（回答气泡紧跟在提问卡后面） */
+    private void releasePinnedAsk() {
+        pinnedAsk = null;
+    }
+
+    /** 新段已按追加顺序加到末尾后，把置底提问卡挪回末尾 → 新段落在提问卡上面。
+     *  仅当新段不是提问卡自身且存在置底锚点时处理。 */
+    private void keepPinnedAskLast(Seg added) {
+        if (pinnedAsk == null || pinnedAsk == added) return;
+        movePinnedAskToEnd();
+    }
+
+    /** 置底提问卡的释放规则（纯逻辑，可单测）：USER_SUPPLEMENT=回答（onAskUserDone 投递）；
+     *  TOOL_RESULT AskUserQuestion=提问成功/失败/取消结果；USER_MESSAGE=新一轮输入；
+     *  ERROR/STATS=轮末保底。其余事件（并行工具、子代理、警告等）在挂起期间排到提问卡上面。 */
+    static boolean releasesPinnedAsk(EventList.Kind kind, String toolName) {
+        if (kind == EventList.Kind.USER_SUPPLEMENT || kind == EventList.Kind.USER_MESSAGE
+                || kind == EventList.Kind.ERROR || kind == EventList.Kind.STATS) {
+            return true;
+        }
+        return kind == EventList.Kind.TOOL_RESULT && "AskUserQuestion".equals(toolName);
     }
 
     /** v3：按 (subAgentId, 工具名) 取最近等待结果的调用卡；不存在返回 null。 */
@@ -760,6 +813,7 @@ public class ChatView extends VBox {
         attachFocusGovernance(seg);
         segs.add(seg);
         getChildren().add(seg.row);
+        keepPinnedAskLast(seg);
         trimHead();
         return seg;
     }
@@ -813,6 +867,7 @@ public class ChatView extends VBox {
             attachFocusGovernance(seg);
             segs.add(seg);
             getChildren().add(seg.row);
+            keepPinnedAskLast(seg);
             trimHead();
             return seg;
         }
@@ -825,6 +880,7 @@ public class ChatView extends VBox {
         attachFocusGovernance(seg);
         segs.add(seg);
         getChildren().add(seg.row);
+        keepPinnedAskLast(seg);
         trimHead();
         return seg;
     }
@@ -862,6 +918,7 @@ public class ChatView extends VBox {
         }
         segs.subList(0, excess).clear();
         getChildren().remove(0, excess); // ObservableList.remove(from, to)：与 segs 同步删
+        if (pinnedAsk != null && !segs.contains(pinnedAsk)) pinnedAsk = null; // 防御：锚点已被截断则失效
         if (trimListener != null) trimListener.accept(removedH);
     }
 

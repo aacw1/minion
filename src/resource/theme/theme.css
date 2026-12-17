@@ -775,6 +775,32 @@
 .dialog-pane .list-view { -fx-background-color: transparent; }
 .dialog-pane .list-view .list-cell { -fx-text-fill: #D4DEEA; }
 .dialog-pane .list-view .list-cell:filled:selected { -fx-text-fill: #F3F7FC; }
+
+/* ComboBox 下拉弹层（独立 PopupWindow）：全局 .list-view 透明底是给侧栏/弹窗内列表融于面板的，
+   会连带把弹层的 ListView 也变透明 → 下层栏位文字透上来看起来像重叠/混在一起。
+   这里用更高优先级的选择器给弹层铺不透明底 + 描边，选项完全遮住下层栏位。 */
+.combo-box-popup > .list-view {
+    -fx-background-color: #111821;
+    -fx-background-insets: 0;
+    -fx-background-radius: 8;
+    -fx-border-color: #2A3543;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
+    -fx-padding: 4;
+}
+.combo-box-popup > .list-view .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: #D4DEEA;
+    -fx-padding: 7 10 8 10;
+}
+.combo-box-popup > .list-view .list-cell:filled:hover {
+    -fx-background-color: #172230;
+    -fx-text-fill: #F1F5FA;
+}
+.combo-box-popup > .list-view .list-cell:filled:selected {
+    -fx-background-color: #1A2635;
+    -fx-text-fill: #F5F8FC;
+}
 .dialog-exit .content { -fx-text-alignment: center; }
 
 /* ===== 高危确认底部卡片 ===== */
