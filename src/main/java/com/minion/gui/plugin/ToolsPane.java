@@ -29,6 +29,10 @@ import java.util.List;
  */
 public class ToolsPane {
 
+    /** 顶部提示（用户确认口径）：无关工具会增加工具定义、干扰模型选择 → 降低任务成功率 */
+    static final String TOP_HINT_TEXT = "提示：尽量只开启当前任务需要的工具。开启与任务无关的工具"
+            + "（如 Excel、Word）会增加工具定义、干扰模型选择，容易降低任务成功率。";
+
     private final ToolPluginManager plugins;
     private final Window owner;
     private final VBox root = new VBox(10);
@@ -92,6 +96,12 @@ public class ToolsPane {
 
     private void layout() {
         root.setPadding(PluginUi.padding());
+        // 页顶部提示：所有工具行之上，静态展示、不可关闭；不参与开关/落盘/刷新
+        Label topHint = new Label(TOP_HINT_TEXT);
+        topHint.getStyleClass().add("tools-hint");
+        topHint.setWrapText(true);
+        topHint.setMaxWidth(Double.MAX_VALUE); // 铺满内容区：窄窗口时按宽度换行，不截断
+        root.getChildren().add(topHint);
         for (ToolPlugin p : plugins.plugins()) {
             DbPlugin db = plugins.dbPlugin(p.id());
             // 置灰原因（悬停提示）：数据库行需先有数据源；ssh 行需先有连接；excel/docx 行无前置配置

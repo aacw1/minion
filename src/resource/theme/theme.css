@@ -730,6 +730,18 @@
 }
 .dialog-pane .header-panel { -fx-background-color: #111821; }
 .dialog-pane .label { -fx-text-fill: #E9EEF6; }
+/* 工具页顶部提示：暖色提示条（开启无关工具会多注入工具定义、干扰模型选择、降低任务成功率）。
+   选择器带 .dialog-pane 前缀：压过上一行 .dialog-pane .label 的默认白字。 */
+.dialog-pane .tools-hint {
+    -fx-background-color: #201B10;
+    -fx-background-radius: 8;
+    -fx-border-color: #4A3A1A;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
+    -fx-padding: 9 12 9 12;
+    -fx-text-fill: #F4D79B;
+    -fx-font-size: 13px;
+}
 .dialog-pane .content.label { -fx-text-fill: #F1F5FA; }
 .dialog-pane .text-field, .dialog-pane .text-area {
     -fx-background-color: #0E141C;
