@@ -450,6 +450,35 @@
 .tabs-crumb-text { -fx-text-fill: #66758A; -fx-font-size: 12px; }
 .tabs-crumb .icon-folder { -fx-fill: #5A6A80; }
 
+/* 页签右键菜单：Modena 默认浅色，这里改为深色工作台配色（弹层沿用所属场景的样式表） */
+.context-menu {
+    -fx-background-color: #111821;
+    -fx-background-insets: 0;
+    -fx-background-radius: 8;
+    -fx-border-color: #2A3543;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
+    -fx-padding: 5 4 5 4;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 16, 0.0, 0, 6);
+}
+.context-menu .menu-item {
+    -fx-background-color: transparent;
+    -fx-background-radius: 5;
+    -fx-padding: 6 12 6 12;
+}
+.context-menu .menu-item > .left-container { -fx-padding: 0; }
+.context-menu .menu-item > .graphic-container { -fx-padding: 0; }
+.context-menu .menu-item > .label {
+    -fx-padding: 0;
+    -fx-text-fill: #D4DEEA;
+    -fx-font-size: 13.5px;
+}
+.context-menu .menu-item > .right-container { -fx-padding: 0; }
+.context-menu .menu-item:focused { -fx-background-color: #1B2738; }
+.context-menu .menu-item:focused > .label { -fx-text-fill: #F3F7FC; }
+.context-menu .menu-item:disabled { -fx-opacity: 1; }
+.context-menu .menu-item:disabled > .label { -fx-text-fill: #5A6A80; }
+
 /* ===== 聊天内容列 ===== */
 .chat-content { -fx-font-smoothing-type: lcd; -fx-background-color: #080C12; }
 .card-row { -fx-padding: 2 0 8 0; }

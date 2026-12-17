@@ -29,7 +29,9 @@ import javafx.scene.CacheHint;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
@@ -51,10 +53,12 @@ import javafx.stage.Stage;
 import javafx.stage.StageStyle;
 import javafx.util.Duration;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.IntSupplier;
 
 /** 主窗口：自绘标题栏（无边框）/ 左侧固定 286px 侧栏（上会话下工作空间）/ 右侧（页签栏 + 消息区 + 输入区），GridPane 固定分栏不可拖拽 */
 public class MainWindow {
@@ -763,6 +767,56 @@ public class MainWindow {
         return title;
     }
 
+    /** 页签右键菜单文案：关闭其他（保留右键的页签） */
+    static final String TAB_MENU_CLOSE_OTHERS = "关闭其他";
+    /** 页签右键菜单文案：关闭所有（清空页签栏） */
+    static final String TAB_MENU_CLOSE_ALL = "关闭所有";
+
+    /** 「关闭其他」是否可用：至少两个页签才有其他可关（纯逻辑，单测） */
+    static boolean canCloseOtherTabs(int openTabCount) {
+        return openTabCount > 1;
+    }
+
+    /** 「关闭其他」要关闭的页签（纯逻辑，按引用比对页签对象）：保留 keep、其余按原顺序返回；
+     *  keep 不在当前列表（已经被关闭/删除）或入参为 null 时返回空列表，避免误关全部 */
+    static <T> List<T> tabsForCloseOthers(List<T> openTabs, T keep) {
+        List<T> closing = new ArrayList<T>();
+        if (openTabs == null || keep == null) return closing;
+        boolean present = false;
+        for (T t : openTabs) {
+            if (t == keep) { present = true; break; }
+        }
+        if (!present) return closing;
+        for (T t : openTabs) {
+            if (t != keep) closing.add(t);
+        }
+        return closing;
+    }
+
+    /** 批量关闭确认文案（纯逻辑，单测）：无运行中返回 null 免确认；单个沿用单页签关闭文案；多个给出数量 */
+    static String closeTabsConfirmMessage(List<String> runningTitles) {
+        if (runningTitles == null || runningTitles.isEmpty()) return null;
+        if (runningTitles.size() == 1) {
+            String title = runningTitles.get(0);
+            return "会话「" + (title == null ? "(新会话)" : title) + "」正在运行，关闭将中断运行，确认关闭？";
+        }
+        return "有 " + runningTitles.size() + " 个会话正在运行，关闭将中断运行，确认关闭？";
+    }
+
+    /** 构建页签右键菜单（单测）：关闭其他 / 关闭所有；每次弹出前按当前页签数刷新「关闭其他」禁用态 */
+    static ContextMenu buildTabContextMenu(final Runnable closeOthers, final Runnable closeAll,
+                                           final IntSupplier openTabCount) {
+        final ContextMenu menu = new ContextMenu();
+        final MenuItem closeOthersItem = new MenuItem(TAB_MENU_CLOSE_OTHERS);
+        final MenuItem closeAllItem = new MenuItem(TAB_MENU_CLOSE_ALL);
+        closeOthersItem.setOnAction(e -> closeOthers.run());
+        closeAllItem.setOnAction(e -> closeAll.run());
+        closeOthersItem.setDisable(!canCloseOtherTabs(openTabCount.getAsInt()));
+        menu.getItems().addAll(closeOthersItem, closeAllItem);
+        menu.setOnShowing(e -> closeOthersItem.setDisable(!canCloseOtherTabs(openTabCount.getAsInt())));
+        return menu;
+    }
+
     private void updateTab(SessionHandle h) {
         for (Tab t : tabs.getTabs()) {
             if (h.id.equals(t.getUserData())) {
@@ -780,32 +834,117 @@ public class MainWindow {
         applyTabHead(t, h); // 首次建头部：状态点/Tooltip 各建一次，之后只更新
         t.setOnCloseRequest(e -> {
             e.consume(); // 不触发 TabPane 默认移除，由本流程显式移除
-            if (h.running) {
-                // 运行中：确认才关（关闭 = 中断运行，会话不删除）
-                Alert a = new Alert(Alert.AlertType.CONFIRMATION,
-                        "会话「" + (h.title == null ? "(新会话)" : h.title) + "」正在运行，关闭将中断运行，确认关闭？",
-                        ButtonType.OK, ButtonType.CANCEL);
-                a.setHeaderText(null);                 // 去掉左边的"确认"文字
-                a.getDialogPane().setGraphic(null);    // 去掉叹号圆圈图标
-                a.getDialogPane().getStyleClass().add("dialog-exit"); // 正文居中
-                Theme.style(a);
-                a.setTitle("关闭会话");
-                a.showAndWait();
-                if (a.getResult() != ButtonType.OK) return; // 取消：页签保留、运行继续
-                manager.stop(h); // 中断运行（会话不删除，保留在列表）
-            }
-            // 关闭流程：卸载视图缓存（再次从左侧打开时重新加载）+ 移除页签
-            openedIds.remove(h.id);
-            viewCache.remove(h.id);
-            stopTabPulse(t); // 动画引用节点：离开场景图前停止呼吸动画（P1-8）
-            tabs.getTabs().remove(t);
-            if (chatView != null && chatView.handle() == h) {
-                manager.deactivateSession(h); // 幂等守卫不再拦截再次激活
-                clearChatPane();
-            }
+            requestCloseTab(t);
         });
+        // 页签右键菜单：关闭其他（保留本页签）/ 关闭所有；由 TabHeaderSkin 在右键页签头时自动弹出
+        t.setContextMenu(buildTabContextMenu(() -> closeOtherTabs(t), this::closeAllTabs,
+                tabs.getTabs()::size));
         tabs.getTabs().add(t);
         tabs.getSelectionModel().select(t);
+    }
+
+    /** 页签对应的会话句柄（跨工作空间查找）；已删除的孤儿页签返回 null */
+    private SessionHandle sessionOf(Tab t) {
+        Object id = t.getUserData();
+        return id instanceof String ? manager.findSession((String) id) : null;
+    }
+
+    /** 批量关闭前确认：目标页签中无运行中会话直接放行；有则弹一次深色确认（取消/关闭弹窗 → false） */
+    private boolean confirmCloseTabs(List<Tab> closing) {
+        List<String> runningTitles = new ArrayList<String>();
+        for (Tab t : closing) {
+            SessionHandle h = sessionOf(t);
+            if (h != null && h.running) runningTitles.add(h.title);
+        }
+        String message = closeTabsConfirmMessage(runningTitles);
+        if (message == null) return true;
+        Alert a = new Alert(Alert.AlertType.CONFIRMATION, message, ButtonType.OK, ButtonType.CANCEL);
+        a.setHeaderText(null);                 // 去掉左边的"确认"文字
+        a.getDialogPane().setGraphic(null);    // 去掉叹号圆圈图标
+        a.getDialogPane().getStyleClass().add("dialog-exit"); // 正文居中
+        Theme.style(a);
+        a.setTitle("关闭会话");
+        a.showAndWait();
+        return a.getResult() == ButtonType.OK;
+    }
+
+    /** 中断本次要关闭页签中仍在运行的会话（会话不删除，保留在左侧列表） */
+    private void stopRunningTabs(List<Tab> closing) {
+        for (Tab t : closing) {
+            SessionHandle h = sessionOf(t);
+            if (h != null && h.running) manager.stop(h);
+        }
+    }
+
+    /** 页签 × 关闭（单个）：运行中先确认再中断；随后与批量关闭共用收尾 */
+    private void requestCloseTab(Tab t) {
+        if (!tabs.getTabs().contains(t)) return;
+        List<Tab> closing = new ArrayList<Tab>();
+        closing.add(t);
+        if (!confirmCloseTabs(closing)) return;
+        stopRunningTabs(closing);
+        closeTabs(closing);
+    }
+
+    /** 右键「关闭其他」：保留 keep 页签并让它成为当前，其余页签走批量关闭 */
+    private void closeOtherTabs(Tab keep) {
+        if (!tabs.getTabs().contains(keep)) return; // 页签已被删除/关闭：不误关其他
+        List<Tab> closing = tabsForCloseOthers(new ArrayList<Tab>(tabs.getTabs()), keep);
+        if (closing.isEmpty()) return;
+        if (!confirmCloseTabs(closing)) return;
+        stopRunningTabs(closing);
+        // 保留页签不是当前页签：先选中它（走既有切换/跨空间激活监听），再批量移除其余页签。
+        // 这样 TabPane 在移除选中项时不会自动挑选即将被关闭的邻页签，关闭后当前会话即 keep。
+        if (tabs.getSelectionModel().getSelectedItem() != keep) {
+            tabs.getSelectionModel().select(keep);
+        }
+        closeTabs(closing);
+    }
+
+    /** 右键「关闭所有」：确认一次后中断受影响运行中会话并清空页签栏 */
+    private void closeAllTabs() {
+        List<Tab> closing = new ArrayList<Tab>(tabs.getTabs());
+        if (closing.isEmpty()) return;
+        if (!confirmCloseTabs(closing)) return;
+        stopRunningTabs(closing);
+        closeTabs(closing);
+    }
+
+    /**
+     * 批量关闭收尾（单页签 × 也复用）：先摘 openedIds / 视图缓存 / 状态点动画，再一次性 removeAll。
+     * 一次性移除确保 TabPane 只看到最终页签集合（关闭所有→空，不会自动选中邻页签；关闭其他→保留页签已选中），
+     * 防止逐个移除时自动选中邻页签 → onSessionActivated 把已关页签重新加回 openedIds 而复活。
+     * 只有本次关闭包含当前正显示的会话时才解绑 currentSession、清空消息区/输入区/指示器。
+     */
+    private void closeTabs(List<Tab> closing) {
+        if (closing == null || closing.isEmpty()) return;
+        List<Tab> present = new ArrayList<Tab>();
+        for (Tab t : closing) {
+            if (tabs.getTabs().contains(t)) present.add(t);
+        }
+        if (present.isEmpty()) return;
+        String shownId = chatView == null || chatView.handle() == null ? null : chatView.handle().id;
+        boolean shownClosed = false;
+        List<SessionHandle> handles = new ArrayList<SessionHandle>();
+        for (Tab t : present) {
+            Object idObj = t.getUserData();
+            if (idObj instanceof String) {
+                String id = (String) idObj;
+                openedIds.remove(id);
+                viewCache.remove(id); // 解绑事件流并淘汰视图；已关闭页签的后续状态通知不再复活页签
+                if (id.equals(shownId)) shownClosed = true;
+                SessionHandle h = manager.findSession(id);
+                if (h != null) handles.add(h);
+            }
+            stopTabPulse(t);
+        }
+        tabs.getTabs().removeAll(present); // 关键：一次性移除，避免逐个移除触发邻页签自动激活
+        for (SessionHandle h : handles) {
+            manager.deactivateSession(h); // 幂等：仅 currentSession 命中才清（关闭其他时当前已是保留页签 → no-op）
+        }
+        if (shownClosed) {
+            clearChatPane(); // 解绑并回空白占位、输入区 bindSession(null)、指示器复位
+        }
     }
 
     /** 按会话 id 移除页签（删除联动；侧栏删除按钮回调与页签关闭共用） */
