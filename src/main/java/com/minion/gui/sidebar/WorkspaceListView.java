@@ -85,21 +85,23 @@ public class WorkspaceListView extends ListView<String> {
             nameLabel.getStyleClass().add("cell-text");
             nameLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
             nameLabel.setMinWidth(0); // 允许收缩至省略号：长名称不再撑出横向滚动条（悬停 ⚙/✕ 按钮不被挤出）
-            // 当前工作空间：名称右侧主色圆点（SVG，替代原 "  ●" 文本）
+            // v3：所有行左侧预留圆点位；当前项显示珊瑚圆点 + 「当前」pill，含义不再靠猜。
             boolean current = name.equals(workspaces.currentName());
+            SVGPath dot = IconFactory.dot();
+            IconFactory.size(dot, 7);
+            dot.getStyleClass().add("ws-dot");
+            dot.setOpacity(current ? 1 : 0);
+            Label currentPill = null;
             if (current) {
-                SVGPath dot = IconFactory.dot();
-                IconFactory.size(dot, 8);
-                nameLabel.setGraphic(dot);
+                currentPill = new Label("当前");
+                currentPill.getStyleClass().add("ws-pill");
             }
-            nameLabel.setContentDisplay(javafx.scene.control.ContentDisplay.RIGHT);
-            nameLabel.setGraphicTextGap(4);
             Region spacer = new Region();
             HBox.setHgrow(spacer, Priority.ALWAYS);
 
             // 悬停操作按钮（需求：不用右键，鼠标放上去才显示）
             HBox btns = new HBox(4);
-            SVGPath editIcon = IconFactory.settings(); // 修改（齿轮，同原 ⚙ 语义）
+            SVGPath editIcon = IconFactory.edit();
             IconFactory.size(editIcon, 13);
             Button editBtn = new Button();
             editBtn.setGraphic(editIcon);
@@ -116,16 +118,27 @@ public class WorkspaceListView extends ListView<String> {
             btns.getChildren().addAll(editBtn, delBtn);
             btns.setVisible(false);
             btns.setManaged(false);
-            setOnMouseEntered(e -> { btns.setVisible(true); btns.setManaged(true); });
-            setOnMouseExited(e -> { btns.setVisible(false); btns.setManaged(false); });
+            final Label pill = currentPill;
+            setOnMouseEntered(e -> {
+                btns.setVisible(true);
+                btns.setManaged(true);
+                if (pill != null) { pill.setVisible(false); pill.setManaged(false); } // 操作按钮在原 pill 位置出现，不挤标题
+            });
+            setOnMouseExited(e -> {
+                btns.setVisible(false);
+                btns.setManaged(false);
+                if (pill != null) { pill.setVisible(true); pill.setManaged(true); }
+            });
 
-            HBox row = new HBox(6);
+            HBox row = new HBox(7);
             // 行宽绑定 cell 宽：内容超出即截断，根除横向滚动条（须依赖 insetsProperty 重算：
             // CSS 异步应用，updateItem 绑定时刻 getInsets 恒为 0，快照会永久漏抵消 padding，同 SessionCell 修法）
             row.maxWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
                     () -> getWidth() - getInsets().getLeft() - getInsets().getRight() - 4,
                     widthProperty(), insetsProperty()));
-            row.getChildren().addAll(nameLabel, spacer, btns);
+            row.getChildren().addAll(dot, nameLabel);
+            if (currentPill != null) row.getChildren().add(currentPill);
+            row.getChildren().addAll(spacer, btns);
             setGraphic(row);
 
             // 拖拽排序：拖起携带工作空间名，drop 到目标 cell 位置

@@ -18,13 +18,13 @@ import javafx.util.Duration;
 import java.util.Random;
 
 /**
- * 运行状态指示器：正文区左下角悬浮（齿轮旋转 + 文案轮换）。
- * 齿轮 2s/圈旋转；文案每 10s 随机轮换（正在加载中.../可随时补充信息...）；
+ * 运行状态指示器（v3）：正文列左缘底部 Dock 内的胶囊（不随正文滚动；齿轮旋转 + 文案轮换 + 已用时）。
+ * 齿轮 2s/圈旋转；文案每 10s 随机轮换（正在加载中.../可随时补充信息...）；右侧 m:ss 为本次运行已用时；
  * 上下文压缩中固定显示「上下文压缩中...」（不参与轮换，压缩结束恢复）。
  * 停止收尾期固定显示「正在停止...」（优先于重试/压缩与轮换）；等待用户（提问挂起/确认卡片）时隐藏但保留运行态。
  * 弹窗遮挡（suspend/resume）与等待用户是两个独立隐藏原因，任一存在即隐藏，互不覆盖。
  * 动画规约同 StatusDot：隐藏前必须停全部 Timeline，防动画引用节点泄漏。
- * 挂载方式：放入 StackPane 并 setAlignment(BOTTOM_LEFT)（本组件不管理布局）。
+ * 挂载方式：放入底部居中的 `.indicator-dock` HBox（与正文列同宽对齐，由 MainWindow 管理）。
  */
 public class RunningIndicator extends HBox {
 
@@ -46,6 +46,9 @@ public class RunningIndicator extends HBox {
 
     private final SVGPath gear = IconFactory.gear(); // Material 齿轮（IconFactory 集中管理，缩放 0.7 显示）
     private final Label text = new Label();
+    /** v3：胶囊右侧的已用时（m:ss），纯展示；运行开始计时，隐藏/结束停表 */
+    private final Label elapsed = new Label();
+    private final javafx.scene.layout.Region separator = new javafx.scene.layout.Region();
     private final Random rnd = new Random();
     private Timeline spin;       // 齿轮旋转动画
     private Timeline rotateText; // 10s 文案轮换动画
@@ -57,13 +60,18 @@ public class RunningIndicator extends HBox {
     private String retryBase;          // 进入重试态时冻结的基础文案；null = 非重试态
     private RetryProgress retryProgress; // 最近一次进度（挂起/恢复时重绘重试文案用）
     private PauseTransition copyFeedback; // 「已复制 ✓」反馈计时（隐藏/状态更新时停，防过期回调）
+    private Timeline elapsedTimer;
+    private long runStartedAt;
 
     public RunningIndicator() {
         getStyleClass().add("running-indicator");
         gear.setScaleX(0.7);
         gear.setScaleY(0.7);
         text.getStyleClass().add("running-indicator-text");
-        getChildren().addAll(gear, text);
+        separator.getStyleClass().add("running-indicator-sep");
+        elapsed.getStyleClass().add("running-indicator-time");
+        elapsed.setText("0:00");
+        getChildren().addAll(gear, text, separator, elapsed);
         setVisible(false); // 初始隐藏（空闲）；位置由挂载方 StackPane 对齐决定
         // 可见性自洽：手动隐藏（弹窗遮挡等）时停动画防泄漏；恢复可见且运行中时重启动画
         visibleProperty().addListener((obs, ov, nv) -> {
@@ -187,6 +195,7 @@ public class RunningIndicator extends HBox {
     /** 运行状态：false → 整体隐藏 + 停止全部动画（防泄漏）+ 复位压缩/重试/停止/等待/遮挡态；
      *  true → 显示 + 启动动画（收敛到可见性监听；等待用户/弹窗遮挡下保持隐藏） */
     public void setRunning(boolean running) {
+        boolean wasRunning = this.running;
         this.running = running;
         if (!running) {
             compressing = false;
@@ -199,10 +208,23 @@ public class RunningIndicator extends HBox {
             pausedByModal = false;
             setCursor(null);
             stopAnimations();
+            elapsed.setText("0:00");
             setVisible(false);
             return;
         }
+        if (!wasRunning) {
+            runStartedAt = System.currentTimeMillis();
+            elapsed.setText(formatElapsed(0));
+        }
         setVisible(visibleFor(true, waitingUser, pausedByModal)); // 触发 visibleProperty 监听：显示文案 + 启动动画
+    }
+
+    /** 已用时格式（纯函数，供单测）：毫秒 → m:ss；负值按 0 处理 */
+    static String formatElapsed(long elapsedMs) {
+        long totalSeconds = Math.max(0L, elapsedMs) / 1000L;
+        long minutes = totalSeconds / 60L;
+        long seconds = totalSeconds % 60L;
+        return minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
     }
 
     /** 停止态：显示固定文案（齿轮继续转），false 时按当前状态重绘；
@@ -287,6 +309,13 @@ public class RunningIndicator extends HBox {
             spin.setCycleCount(Animation.INDEFINITE);
             spin.play();
         }
+        if (elapsedTimer == null || elapsedTimer.getStatus() != Animation.Status.RUNNING) {
+            elapsed.setText(formatElapsed(System.currentTimeMillis() - runStartedAt));
+            elapsedTimer = new Timeline(new KeyFrame(Duration.seconds(1),
+                    e -> elapsed.setText(formatElapsed(System.currentTimeMillis() - runStartedAt))));
+            elapsedTimer.setCycleCount(Animation.INDEFINITE);
+            elapsedTimer.play();
+        }
         startRotateText();
     }
 
@@ -310,6 +339,7 @@ public class RunningIndicator extends HBox {
     private void stopAnimations() {
         if (spin != null) { spin.stop(); spin = null; }
         if (rotateText != null) { rotateText.stop(); rotateText = null; }
+        if (elapsedTimer != null) { elapsedTimer.stop(); elapsedTimer = null; }
         if (copyFeedback != null) { copyFeedback.stop(); copyFeedback = null; } // 隐藏时停反馈（防过期回调与引用泄漏）
     }
 }

@@ -141,6 +141,7 @@ public class SessionListView extends ListView<SessionHandle> {
             // 右区双态：非悬停显示最近消息时间（5m/3h/2d）；悬停切换为操作按钮
             Label timeLabel = new Label();
             timeLabel.getStyleClass().add("cell-time");
+            timeLabel.setMinWidth(Region.USE_PREF_SIZE); // v3 修复：标题过长时 HBox 会把时间挤成「…」，时间必须保住完整宽度
             String t = TimeFormatter.format(lastMessageTs(h), System.currentTimeMillis());
             if (t != null) timeLabel.setText(t);
             SVGPath renameIcon = IconFactory.edit();

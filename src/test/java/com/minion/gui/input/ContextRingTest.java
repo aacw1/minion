@@ -55,4 +55,17 @@ public class ContextRingTest {
     @Test public void compressable_below30_no() {
         assertFalse(ContextRing.compressable(false, false, 0.1));
     }
+
+    // ===== v3：环心百分比外显（纯函数） =====
+
+    @Test public void percentText_roundsToNearestPercent() {
+        assertEquals("62%", ContextRing.percentText(124000, 200000));
+        assertEquals("70%", ContextRing.percentText(98000, 140000));
+    }
+
+    @Test public void percentText_clampsToZeroAndHundred() {
+        assertEquals("0%", ContextRing.percentText(0, 0));
+        assertEquals("100%", ContextRing.percentText(300, 200));
+        assertEquals("0%", ContextRing.percentText(-10, 200));
+    }
 }

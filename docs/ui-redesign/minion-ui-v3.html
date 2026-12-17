@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minion · 界面优化提案 v3</title>
+<style>
+/* ============================================================
+   minion 界面优化提案 v3（交互 / 视觉评审稿 · 单文件）
+   基线：深色工作台 v1（theme.css 2026-10-30）
+   v3 修订：答案优先（工具摘要默认折叠）、真实快捷键、自动跟随最新消息、
+            键盘/减弱动态效果可访问性、工具提示定位裁剪、输入块分型
+   ============================================================ */
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+:root{
+  --bg-page:#05080C;
+  --bg-window:#080C12;
+  --bg-sidebar:#0C1118;
+  --bg-raised:#0F151E;
+  --bg-raised-2:#131C27;
+  --line:#18212C;
+  --line-2:#22303F;
+  --line-3:#2D3C4E;
+  --text-1:#E9EFF7;
+  --text-2:#A9B6C7;
+  --text-3:#7E8CA1;
+  --text-4:#5F6E82;
+  --accent:#FF8A65;
+  --accent-2:#FFB49D;
+  --accent-soft:rgba(255,138,101,.11);
+  --green:#5AD1A0;
+  --amber:#F2C46D;
+  --red:#FF7B7B;
+  --mono:"JetBrains Mono","Cascadia Mono","Cascadia Code",Consolas,"Courier New",monospace;
+  --sans:"Microsoft YaHei UI","Segoe UI",-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","微软雅黑",sans-serif;
+}
+body{
+  min-height:100vh;
+  background:radial-gradient(1100px 650px at 12% -8%, #131E2C 0%, #070B10 52%, var(--bg-page) 100%) fixed var(--bg-page);
+  color:var(--text-2); font-family:var(--sans); font-size:14px; line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit}
+::selection{background:#2D3F55;color:#fff}
+[hidden]{display:none !important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* ---------- 图标 ---------- */
+.ico{width:16px;height:16px;flex:none;fill:currentColor;display:inline-block;vertical-align:-3px}
+
+/* ---------- 评审工具条 ---------- */
+.review-bar{
+  height:56px;display:flex;align-items:center;gap:16px;padding:0 24px;
+  border-bottom:1px solid #121A24;background:rgba(8,12,18,.82);
+  position:sticky;top:0;z-index:100;
+}
+.rb-brand{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.rb-brand .mark{width:22px;height:22px;border-radius:7px;background:linear-gradient(180deg,#FFA47F,#FF7A59);display:grid;place-items:center;color:#1D0E09}
+.rb-brand .mark .ico{width:13px;height:13px}
+.rb-brand strong{font-size:14px;font-weight:600;color:var(--text-1);letter-spacing:.01em}
+.rb-brand span{font-size:12.5px;color:var(--text-3)}
+.rb-tag{font-size:11px;padding:2px 7px;border-radius:5px;background:var(--accent-soft);color:var(--accent-2);border:1px solid rgba(255,138,101,.22);letter-spacing:.02em}
+.seg{display:flex;gap:2px;padding:3px;background:#0C121A;border:1px solid #1A2532;border-radius:10px;margin-left:auto}
+.seg-btn{height:28px;padding:0 12px;border-radius:7px;border:none;background:transparent;color:var(--text-3);font-size:12.5px;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}
+.seg-btn:hover{color:#C6D1E0}
+.seg-btn.on{background:#17222F;color:#F1F5FA;box-shadow:0 1px 0 rgba(255,255,255,.04)}
+.rb-check{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-3);cursor:pointer;user-select:none;white-space:nowrap}
+.rb-check input{accent-color:var(--accent);width:14px;height:14px;margin:0}
+
+/* ---------- 舞台 ---------- */
+.stage{max-width:1720px;margin:0 auto;padding:20px 24px 32px;display:flex;gap:22px;align-items:flex-start}
+
+/* ---------- 应用窗口外壳 ---------- */
+.app-window{
+  position:relative;flex:1 1 auto;min-width:0;
+  height:calc(100vh - 120px);min-height:640px;max-height:860px;
+  display:flex;flex-direction:column;
+  background:var(--bg-window);border:1px solid #1B2430;border-radius:14px;overflow:hidden;
+  box-shadow:0 30px 90px rgba(0,0,0,.62),0 2px 0 rgba(255,255,255,.02) inset;
+  font-size:13px;line-height:1.5;
+}
+
+/* ---------- 标题栏 ---------- */
+.titlebar{
+  height:48px;flex:none;display:flex;align-items:center;gap:8px;
+  padding:0 8px 0 14px;background:#080C12;border-bottom:1px solid #131C26;
+}
+.tb-brand{display:flex;align-items:center;gap:8px}
+.brand-mark{width:24px;height:24px;border-radius:7px;background:linear-gradient(180deg,#FFA47F,#FF7A59);display:grid;place-items:center;color:#1D0E09}
+.brand-mark .ico{width:14px;height:14px}
+.brand-name{font-size:16px;font-weight:600;color:#F1F5FA;letter-spacing:.01em}
+.tb-grow{flex:1}
+.model-pill{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:7px;background:#0D131C;border:1px solid #1E2937;font-size:12.5px;color:#AEBACC}
+.model-dot{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(90,209,160,.10)}
+.tb-divider{width:1px;height:18px;background:#1C2632;margin:0 2px}
+.icon-btn{width:32px;height:30px;border:none;border-radius:6px;background:transparent;color:#8B98AA;display:grid;place-items:center;cursor:pointer;transition:background .12s,color .12s}
+.icon-btn .ico{width:15px;height:15px}
+.icon-btn:hover{background:#141D27;color:#F1F5FA}
+.icon-btn.close:hover{background:#E5484D;color:#fff}
+
+/* ---------- 主体分栏 ---------- */
+.app-body{flex:1;min-height:0;display:flex}
+
+/* ---------- 侧栏 ---------- */
+.sidebar{
+  width:286px;flex:none;min-height:0;display:flex;flex-direction:column;gap:2px;
+  padding:8px 8px 10px;background:var(--bg-sidebar);border-right:1px solid #16202B;overflow:hidden;
+}
+.sb-head{display:flex;align-items:center;justify-content:space-between;padding:6px 4px 6px 8px}
+.sb-title{font-size:11.5px;font-weight:600;letter-spacing:.14em;color:#78889E}
+.sb-add{width:24px;height:24px;border:none;border-radius:6px;background:transparent;color:#7C8BA0;display:grid;place-items:center;cursor:pointer}
+.sb-add .ico{width:15px;height:15px}
+.sb-add:hover{background:#18222F;color:#FFB49D}
+.sb-sessions{flex:1;min-height:0;display:flex;flex-direction:column}
+.sess-list{flex:1;min-height:0;overflow-y:auto;margin:0;padding:0 0 4px;list-style:none;display:flex;flex-direction:column;gap:1px}
+
+.sess{--sess-bg:transparent;position:relative;padding:8px 10px 9px 12px;border-radius:8px;background:var(--sess-bg);cursor:pointer;transition:background .12s}
+.sess:hover{--sess-bg:#101823}
+.sess.active{--sess-bg:#121C28;box-shadow:inset 2px 0 0 var(--accent)}
+.sess-top{display:flex;align-items:center;gap:7px;min-width:0}
+.state-dot{width:6px;height:6px;border-radius:50%;flex:none;background:transparent}
+.state-dot.run{background:var(--green);box-shadow:0 0 0 3px rgba(90,209,160,.13);animation:pulse 1.8s ease-in-out infinite}
+.state-dot.ask{background:var(--amber);box-shadow:0 0 0 3px rgba(242,196,109,.13);animation:pulse 1.8s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.sess-title{font-size:14px;font-weight:500;color:#D7E1ED;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.sess.active .sess-title{color:#F5F8FC}
+.sess-time{font-size:11.5px;color:#7E8CA1;font-variant-numeric:tabular-nums;flex:none;white-space:nowrap}
+.sess-sum{margin-top:3px;padding-left:13px;font-size:12.5px;color:#73839A;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sess-actions{
+  position:absolute;right:6px;top:5px;display:flex;gap:1px;padding:2px 2px 2px 16px;border-radius:6px;
+  background:linear-gradient(90deg,rgba(16,24,35,0) 0%,var(--sess-bg) 26%);
+  opacity:0;pointer-events:none;transition:opacity .12s;
+}
+.sess:hover .sess-actions{opacity:1;pointer-events:auto}
+.sess:hover .sess-time,.sess:focus-within .sess-time{opacity:0}
+.sess:focus-within{--sess-bg:#101823}
+.sess:focus-within .sess-actions{opacity:1;pointer-events:auto}
+.mini-btn{width:22px;height:22px;border:none;border-radius:5px;background:transparent;color:#8B98AC;display:grid;place-items:center;cursor:pointer}
+.mini-btn .ico{width:13px;height:13px}
+.mini-btn:hover{background:#202C3B;color:#FFA184}
+.mini-btn.del:hover{color:var(--red)}
+
+.sb-ws{flex:none}
+.ws-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:1px}
+.ws-item{position:relative;display:flex;align-items:center;gap:7px;height:34px;padding:0 8px;border-radius:8px;cursor:pointer}
+.ws-item:hover{background:#101823}
+.ws-dot{width:6px;height:6px;border-radius:50%;flex:none;background:transparent}
+.ws-item.current .ws-dot{background:var(--accent)}
+.ws-name{font-size:14px;color:#B9C6D8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.ws-item.current .ws-name{color:#F0F4FA;font-weight:500}
+.ws-pill{flex:none;font-size:10.5px;padding:1px 6px;border-radius:4px;color:var(--accent-2);background:var(--accent-soft);border:1px solid rgba(255,138,101,.22)}
+.ws-actions{position:absolute;right:6px;top:6px;display:flex;gap:1px;padding-left:14px;background:linear-gradient(90deg,rgba(16,24,35,0) 0%,#101823 26%);opacity:0;pointer-events:none}
+.ws-item:hover .ws-actions{opacity:1;pointer-events:auto}
+.ws-item:hover .ws-pill,.ws-item:focus-within .ws-pill{opacity:0}
+.ws-item:focus-within{background:#101823}
+.ws-item:focus-within .ws-actions{opacity:1;pointer-events:auto}
+.ws-empty-hint{display:none;padding:8px 10px;font-size:12.5px;line-height:1.7;color:#5F6E82}
+body[data-scene="empty"] .sb-sessions{display:none}
+body[data-scene="empty"] .ws-item{display:none}
+body[data-scene="empty"] .ws-empty-hint{display:block}
+
+/* ---------- 右侧主区 ---------- */
+.main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg-window);position:relative}
+
+/* ---------- 页签栏 ---------- */
+.tabsbar{
+  height:46px;flex:none;display:flex;align-items:center;gap:4px;padding:0 12px;
+  background:#080C12;border-bottom:1px solid #141D27;
+}
+.tab{
+  display:flex;align-items:center;gap:7px;height:30px;max-width:180px;padding:0 5px 0 10px;
+  border-radius:7px;color:#7E8CA1;font-size:13.5px;cursor:pointer;position:relative;
+  border:1px solid transparent;transition:background .12s,color .12s;
+}
+.tab:hover{background:#0F1620;color:#C6D1E0}
+.tab .tab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tab.active{background:#121B26;color:#EDF2F9;border-color:#1F2C3B;box-shadow:inset 0 2px 0 var(--accent)}
+.tab .state-dot{width:5px;height:5px}
+.tab-x{width:18px;height:18px;border:none;border-radius:4px;background:transparent;color:#7E8CA1;display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity .12s}
+.tab-x .ico{width:12px;height:12px}
+.tab:hover .tab-x,.tab.active .tab-x{opacity:.75}
+.tab-x:hover{background:#233040;color:#fff;opacity:1}
+.tabs-crumb{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:#66758A;white-space:nowrap;padding-right:2px}
+.tabs-crumb .ico{width:13px;height:13px;color:#5A6A80}
+
+/* ---------- 消息区 ---------- */
+.chat-stage{flex:1;min-height:0;display:flex;position:relative}
+.chat{flex:1;min-width:0;min-height:0;overflow-y:auto}
+.chat-inner{max-width:760px;margin:0 auto;padding:26px 24px 110px}
+
+/* 轮次：轮与轮之间 28px，轮内紧凑 */
+.turn{margin-bottom:28px}
+.turn:last-child{margin-bottom:0}
+
+/* 用户气泡 */
+.msg-user{display:flex;justify-content:flex-end;margin-bottom:18px}
+.bubble{
+  max-width:76%;padding:10px 15px;border-radius:16px 16px 4px 16px;
+  background:#1B2738;border:1px solid #2B3B4F;color:#EAF0F8;
+  font-size:15.5px;line-height:1.65;word-break:break-word;
+}
+.bubble code{font-family:var(--mono);font-size:13.5px;background:rgba(255,255,255,.07);border-radius:4px;padding:1px 5px;color:#DCE6F2}
+
+/* AI 身份头（同轮只出现一次） */
+.ai-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.ai-avatar{width:24px;height:24px;border-radius:7px;background:linear-gradient(180deg,#FFA47F,#FF7A59);display:grid;place-items:center;color:#1D0E09;flex:none}
+.ai-avatar .ico{width:14px;height:14px}
+.ai-name{font-size:13px;font-weight:600;color:#C9D5E4}
+
+/* AI 正文 */
+.ai-text{font-size:16px;line-height:1.78;color:#C9D4E3}
+.ai-text p{margin:0 0 10px}
+.ai-text p:last-child{margin-bottom:0}
+.ai-text h4{margin:18px 0 8px;font-size:17px;font-weight:600;color:var(--text-1);letter-spacing:.01em}
+.ai-text ul,.ai-text ol{margin:8px 0 12px;padding-left:22px}
+.ai-text li{margin:4px 0}
+.ai-text li::marker{color:#56657A}
+.ai-text code{font-family:var(--mono);font-size:13.5px;background:#0F1722;border:1px solid #1D2937;border-radius:5px;padding:1px 5px;color:#D5DFEC}
+.ai-text strong{color:var(--text-1);font-weight:600}
+
+/* 代码块 */
+.codeblock{margin:12px 0 14px;background:#0A1017;border:1px solid #1A2634;border-radius:10px;overflow:hidden}
+.cb-head{display:flex;align-items:center;height:30px;padding:0 6px 0 12px;border-bottom:1px solid #16202B;background:#0C131B}
+.cb-lang{font-family:var(--mono);font-size:11px;color:#6E7F95;letter-spacing:.04em}
+.cb-copy{margin-left:auto;border:none;background:transparent;color:#6E7F95;font-size:11.5px;padding:3px 7px;border-radius:5px;cursor:pointer;display:flex;align-items:center;gap:5px}
+.cb-copy .ico{width:12px;height:12px}
+.cb-copy:hover{background:#1A2431;color:#D5DFEC}
+.cb-copy.done{color:var(--green)}
+.codeblock pre{margin:0;padding:11px 14px 12px;overflow-x:auto;font-family:var(--mono);font-size:13px;line-height:1.75;color:#C4D1E1}
+.codeblock pre code{background:none;border:none;padding:0;font-size:13px;color:inherit}
+.tok-k{color:#FF9C82}
+.tok-s{color:#8FD1A8}
+.tok-c{color:#5C6C81}
+.tok-f{color:#8AB4F8}
+.tok-n{color:#F0C674}
+
+/* 思考卡：降级为引用式（左边 2px 竖线，无卡片外框） */
+.think{margin:12px 0 12px;border-left:2px solid #223246;padding-left:14px}
+.think summary{display:flex;align-items:center;gap:7px;height:28px;cursor:pointer;list-style:none;font-size:12.5px;color:#8A98AC;user-select:none}
+.think summary::-webkit-details-marker{display:none}
+.think summary::marker{content:''}
+.think summary .ico.spark{width:12px;height:12px;color:#6E7F94}
+.think summary .think-verb{color:#9AA8BC}
+.think summary .think-time{font-size:11.5px;color:#7E8CA1;font-variant-numeric:tabular-nums}
+.think-body{padding:2px 0 4px;font-size:14px;line-height:1.75;color:#93A1B5}
+.chev{width:14px;height:14px;color:#5F6E82;transition:transform .15s ease;flex:none}
+details[open] > summary .chev{transform:rotate(90deg)}
+.grow{flex:1}
+
+/* 工具卡：结构化头部 */
+.tool{margin:8px 0;background:#0E141C;border:1px solid #1C2835;border-radius:10px;overflow:hidden}
+.tool summary{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px 0 11px;cursor:pointer;list-style:none;user-select:none;transition:background .12s}
+.tool summary::-webkit-details-marker{display:none}
+.tool summary::marker{content:''}
+.tool summary:hover{background:#111A24}
+.tool summary:focus-visible,.think summary:focus-visible{outline-offset:-2px;border-radius:8px}
+.tool-ico{width:15px;height:15px;color:#7E8FA5;flex:none}
+.tool-name{font-size:13px;font-weight:600;color:#D6E0EC;flex:none}
+.tool-arg{font-family:var(--mono);font-size:12.5px;color:#7A889D;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.tool-time{font-family:var(--mono);font-size:11.5px;color:#7E8CA1;font-variant-numeric:tabular-nums;flex:none}
+.tool-ok{width:14px;height:14px;color:var(--green);flex:none}
+.fh-closed,.fh-open{font-size:11.5px;color:#7E8CA1;flex:none}
+details[open] > summary .fh-open{display:inline}
+details:not([open]) > summary .fh-open{display:none}
+details[open] > summary .fh-closed{display:none}
+.tool-body{border-top:1px solid #17212C;background:#0B1017;padding:8px 0;font-family:var(--mono);font-size:12.5px;line-height:1.7}
+.tool-body .cl{display:flex;gap:14px;padding:0 14px}
+.tool-body .no{width:28px;text-align:right;color:#3F4D60;flex:none;user-select:none}
+.tool-body .src{white-space:pre-wrap;color:#B9C6D8}
+.tool.err{border-color:#4A2329;background:#150E12}
+.tool.err summary:hover{background:#1A1117}
+.tool.err .tool-ok{color:var(--red)}
+.tool.err .tool-arg{color:#B98F8F}
+
+/* 统计行 */
+.stats{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:11.5px;color:#7E8CA1;font-variant-numeric:tabular-nums}
+.stats .ico{width:13px;height:13px;color:#6C7B8F}
+
+/* 流式回复（running 场景） */
+.stream-text{font-size:16px;line-height:1.78;color:#C9D4E3}
+.stream-text .cursor{display:inline-block;width:7px;height:15px;margin-left:3px;vertical-align:-2px;background:var(--accent);border-radius:1.5px;animation:blink 1.05s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* 提问卡片（ask 场景） */
+.ask-card{margin-top:14px;background:#14120D;border:1px solid #3B3220;border-radius:10px;padding:12px 14px}
+.ask-head{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:#C9A05C;letter-spacing:.01em}
+.ask-head .ico{width:14px;height:14px;color:var(--amber)}
+.ask-q{margin-top:8px;font-size:15px;color:#EDE3CF;line-height:1.6}
+.ask-opt{display:flex;align-items:center;gap:9px;margin-top:6px;padding:6px 8px;border-radius:7px;border:1px solid transparent;font-size:14px;color:#CFC1A6;cursor:pointer;transition:background .12s,border-color .12s}
+.ask-opt:hover{background:rgba(242,196,109,.06);border-color:rgba(242,196,109,.22);color:#F0E6D0}
+.ask-opt .num{width:19px;height:19px;border-radius:5px;background:#2A2416;border:1px solid #4A3D22;color:#E8C67F;font-size:11.5px;display:grid;place-items:center;flex:none;font-variant-numeric:tabular-nums}
+.ask-hint{margin-top:9px;font-size:11.5px;color:#7C6E52}
+
+/* 运行指示器：贴正文列左缘、底部悬浮（running 场景） */
+.run-dock{position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;pointer-events:none;z-index:5}
+.run-inner{width:100%;max-width:760px;padding:0 24px}
+.run-pill{
+  display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:15px;
+  background:rgba(14,20,28,.94);border:1px solid #202C3A;font-size:12.5px;color:#98A7BA;
+  box-shadow:0 8px 22px rgba(0,0,0,.4);
+}
+.run-pill .pulse-dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 1.4s ease-in-out infinite}
+.run-pill .run-time{font-family:var(--mono);font-size:11.5px;color:#8A99AD;font-variant-numeric:tabular-nums}
+.run-pill .run-sep{width:1px;height:12px;background:#25313F}
+
+/* ---------- 输入区 ---------- */
+.composer{flex:none;padding:8px 24px 10px;background:var(--bg-window);border-top:1px solid #121A24}
+.composer-inner{max-width:760px;margin:0 auto}
+.input-frame{
+  background:var(--bg-raised);border:1px solid #263342;border-radius:14px;padding:9px 10px 8px 12px;
+  transition:border-color .15s,box-shadow .15s,background .15s;
+}
+.input-frame:focus-within{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent),0 0 0 3px rgba(255,138,101,.13);background:#101823}
+.chip-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 4px 0 8px;border-radius:6px;font-family:var(--mono);font-size:11.5px}
+.chip.file{color:#B8C8DC;background:#111B27;border:1px solid #263649}
+.chip.command{color:#F0B49F;background:rgba(255,138,101,.09);border:1px solid rgba(255,138,101,.25)}
+.chip .x{width:17px;height:17px;border:none;border-radius:4px;background:transparent;color:#B98C7C;display:grid;place-items:center;cursor:pointer;padding:0}
+.chip.file .x{color:#7E8CA1}
+.chip .x .ico{width:10px;height:10px}
+.chip .x:hover{background:rgba(255,107,107,.16);color:var(--red)}
+.input-area{
+  display:block;width:100%;min-height:46px;max-height:120px;resize:none;
+  background:transparent;border:none;outline:none;padding:2px 2px 4px;
+  font-family:inherit;font-size:15.5px;line-height:1.65;color:#E7EEF7;
+}
+.input-area::placeholder{color:#64738A}
+.input-actions{display:flex;align-items:center;gap:6px;margin-top:2px}
+.attach{width:30px;height:30px;border:none;border-radius:7px;background:transparent;color:#8D9BB0;display:grid;place-items:center;cursor:pointer}
+.attach .ico{width:17px;height:17px}
+.attach:hover{background:#18222F;color:#EAF0F8}
+.ctx-ring{position:relative;width:36px;height:36px;border:none;background:transparent;padding:0;cursor:pointer;display:grid;place-items:center}
+.ctx-ring svg{position:absolute;inset:0;width:36px;height:36px;transform:rotate(-90deg)}
+.ctx-ring .ring-bg{fill:none;stroke:#22303F;stroke-width:3}
+.ctx-ring .ring-fg{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-dasharray:54.5 88}
+.ctx-ring span{font-size:9.5px;font-weight:600;color:var(--accent-2);font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.ctx-ring:hover .ring-bg{stroke:#2A3A4B}
+.send-btn{
+  width:40px;height:40px;border:none;border-radius:50%;cursor:pointer;
+  background:linear-gradient(180deg,#FF9F7E,#FF7A59);color:#23100A;display:grid;place-items:center;
+  transition:filter .12s,transform .12s;
+}
+.send-btn .ico{width:18px;height:18px}
+.send-btn:hover{filter:brightness(1.08)}
+.send-btn:active{transform:scale(.96)}
+.send-btn .ico-stop{display:none}
+body[data-scene="running"] .send-btn{background:linear-gradient(180deg,#FF9F7E,#FF7A59)}
+body[data-scene="running"] .send-btn .ico-send{display:none}
+body[data-scene="running"] .send-btn .ico-stop{display:inline-block}
+body[data-scene="ask"] .send-btn{background:#18222F;border:1px solid #26313F;color:#66758A}
+body[data-scene="ask"] .input-frame{border-color:rgba(242,196,109,.55);box-shadow:0 0 0 3px rgba(242,196,109,.10)}
+body[data-scene="ask"] .input-frame:focus-within{border-color:var(--amber);box-shadow:inset 0 0 0 1px var(--amber),0 0 0 3px rgba(242,196,109,.14)}
+body[data-scene="ask"].draft-ready .send-btn{background:linear-gradient(180deg,#FF9F7E,#FF7A59);border:none;color:#23100A}
+body[data-scene="chat"].send-idle .send-btn{background:#18222F;border:1px solid #26313F;color:#66758A}
+body[data-scene="chat"].send-idle .send-btn:hover{filter:none}
+.composer-hint{display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-top:8px;font-size:12px;color:#75849A}
+.composer-hint .kbd{display:inline-flex;align-items:center;height:19px;padding:0 5px;border-radius:4px;background:#101824;border:1px solid #243141;border-bottom-width:2px;font-family:var(--sans);font-size:10.5px;color:#93A1B5;letter-spacing:.01em}
+.composer-hint .sep{color:#435065;margin:0 2px}
+
+/* ---------- 高危确认弹层 ---------- */
+.sheet-layer{position:absolute;inset:0;z-index:40}
+.scrim{position:absolute;inset:0;background:rgba(3,6,10,.62)}
+.sheet{
+  position:absolute;left:50%;bottom:24px;transform:translateX(-50%);width:min(620px,calc(100% - 32px));
+  background:#111822;border:1px solid #2A3543;border-radius:14px;overflow:hidden;
+  box-shadow:0 24px 60px rgba(0,0,0,.55);
+}
+.sheet-accent{height:2px;background:linear-gradient(90deg,#F2C46D 0%,rgba(242,196,109,.25) 70%)}
+.sheet-inner{padding:14px 18px 14px}
+.sheet-head{display:flex;align-items:center;gap:10px}
+.sheet-ico{width:26px;height:26px;border-radius:7px;background:rgba(242,196,109,.10);border:1px solid rgba(242,196,109,.24);display:grid;place-items:center;color:var(--amber);flex:none}
+.sheet-ico .ico{width:15px;height:15px}
+.sheet-title{font-size:15.5px;font-weight:600;color:#F1F5FA}
+.sheet-risk{font-size:11px;color:var(--amber);padding:2px 7px;border-radius:5px;background:rgba(242,196,109,.08);border:1px solid rgba(242,196,109,.22)}
+.sheet-msg{margin-top:12px;padding:10px 12px;background:#0A0F15;border:1px solid #1E2935;border-radius:8px;font-family:var(--mono);font-size:13px;line-height:1.65;color:#C7D2E1;word-break:break-all}
+.sheet-actions{display:flex;align-items:center;gap:8px;margin-top:14px}
+.sheet-hint{display:flex;align-items:center;gap:5px;font-size:11.5px;color:#6F7D90}
+.sheet-hint .kbd{display:inline-flex;align-items:center;height:18px;padding:0 5px;border-radius:4px;background:#0E1620;border:1px solid #233040;border-bottom-width:2px;font-size:10px;color:#9AA8BC}
+.btn{height:32px;padding:0 13px;border-radius:7px;font-size:13.5px;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:transparent;border:1px solid #2A3644;color:#A6B2C3}
+.btn.ghost:hover{border-color:var(--accent);color:#E9EEF6}
+.btn.primary{background:linear-gradient(180deg,#FFA07D,#FF7A59);color:#23100A;border:none;font-weight:600}
+.btn.primary:hover{filter:brightness(1.07)}
+
+/* ---------- 无工作空间空态 ---------- */
+.ws-empty{flex:1;display:flex;align-items:center;justify-content:center;padding:32px}
+.ws-card{max-width:480px;background:#0B1119;border:1px solid #18222E;border-radius:16px;padding:28px 30px 24px}
+.ws-eyebrow{font-size:11.5px;font-weight:600;letter-spacing:.14em;color:var(--accent)}
+.ws-card h2{margin:8px 0 0;font-size:26px;font-weight:600;letter-spacing:-.01em;color:#F1F5FA}
+.ws-lead{margin:10px 0 0;font-size:14px;line-height:1.75;color:#93A1B5}
+.ws-points{margin:22px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:12px}
+.ws-points li{display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:1.55;color:#C3CFDE}
+.ws-chk{flex:none;width:18px;height:18px;margin-top:1px;border-radius:6px;background:var(--accent-soft);border:1px solid rgba(255,138,101,.25);display:grid;place-items:center;color:#FFA184}
+.ws-chk .ico{width:11px;height:11px}
+.ws-btn{margin-top:26px;display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 18px;border:none;border-radius:10px;background:linear-gradient(180deg,#FFA07D,#FF7A59);color:#23100A;font-size:14.5px;font-weight:600;cursor:pointer}
+.ws-btn .ico{width:16px;height:16px}
+.ws-btn:hover{filter:brightness(1.07)}
+.ws-note{margin:14px 0 0;font-size:12px;color:#5F6E82}
+
+/* ---------- 优化说明面板 ---------- */
+.notes{
+  width:344px;flex:none;position:sticky;top:20px;max-height:calc(100vh - 120px);overflow-y:auto;
+  background:#0B1017;border:1px solid #171F2A;border-radius:14px;padding:16px 12px 12px;
+}
+.notes-head{padding:0 6px 10px}
+.notes-head h2{margin:0;font-size:15px;font-weight:600;color:#EDF2F9}
+.notes-head p{margin:5px 0 0;font-size:12px;color:#66758A}
+.note-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:1px}
+.note{display:flex;gap:10px;padding:8px 8px 8px 8px;border-radius:9px;border:1px solid transparent;cursor:pointer;transition:background .12s}
+.note:hover{background:#0F1620}
+.note:focus-visible{background:#0F1620;outline-offset:-2px}
+.note.on{background:#111B27;border-color:#1F2D3E}
+.note .no{
+  flex:none;width:22px;height:22px;margin-top:1px;border-radius:6px;display:grid;place-items:center;
+  font-family:var(--mono);font-size:10.5px;font-weight:600;color:#FF9B7E;
+  background:rgba(255,138,101,.10);border:1px solid rgba(255,138,101,.22);
+}
+.note h3{margin:0;font-size:13px;font-weight:600;line-height:1.45;color:#DCE5F0}
+.note p{margin:3px 0 0;font-size:12px;line-height:1.65;color:#7E8CA1}
+.note .where{display:inline-block;margin-top:5px;font-size:10.5px;color:#5D6C80;font-family:var(--mono)}
+.notes-foot{margin:10px 4px 0;padding-top:10px;border-top:1px solid #141C26;font-size:11.5px;line-height:1.7;color:#5F6E82}
+
+/* ---------- 标注层 ---------- */
+.pins{position:absolute;inset:0;pointer-events:none;z-index:60;overflow:hidden}
+.pin{
+  position:absolute;width:18px;height:18px;border-radius:50%;
+  background:var(--accent);color:#1D0E09;font-size:10px;font-weight:700;
+  display:grid;place-items:center;box-shadow:0 0 0 2px #080C12,0 3px 10px rgba(0,0,0,.5);
+  font-family:var(--mono);
+}
+.hl{outline:2px solid var(--accent) !important;outline-offset:2px;border-radius:8px;animation:hlFade 1.8s ease forwards}
+@keyframes hlFade{0%,55%{outline-color:rgba(255,138,101,.95)}100%{outline-color:rgba(255,138,101,0)}}
+
+/* ---------- 滚动条 ---------- */
+.chat::-webkit-scrollbar,.sess-list::-webkit-scrollbar,.notes::-webkit-scrollbar,.codeblock pre::-webkit-scrollbar{width:9px;height:9px}
+.chat::-webkit-scrollbar-thumb,.sess-list::-webkit-scrollbar-thumb,.notes::-webkit-scrollbar-thumb,.codeblock pre::-webkit-scrollbar-thumb{background:#2E3C4D;border-radius:5px}
+.chat::-webkit-scrollbar-thumb:hover,.sess-list::-webkit-scrollbar-thumb:hover,.notes::-webkit-scrollbar-thumb:hover{background:#3E4E62}
+.chat::-webkit-scrollbar-track,.sess-list::-webkit-scrollbar-track,.notes::-webkit-scrollbar-track{background:transparent}
+
+/* ---------- 响应式 ---------- */
+@media (max-width:1360px){
+  .stage{flex-direction:column}
+  .app-window{width:100%;height:82vh}
+  .notes{width:100%;position:static;max-height:none}
+  .note-list{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+}
+@media (max-width:980px){
+  .sidebar{display:none}
+  .review-bar{flex-wrap:wrap;height:auto;padding:10px 16px;gap:10px}
+  .seg{margin-left:0}
+  .note-list{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}
+}
+</style>
+</head>
+<body data-scene="chat">
+<!-- SVG 图标库（Material Symbols 24×24，与 IconFactory 一致） -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2C12.8 7.7 16.3 11.2 22 12C16.3 12.8 12.8 16.3 12 22C11.2 16.3 7.7 12.8 2 12C7.7 11.2 11.2 7.7 12 2Z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z"/></symbol>
+  <symbol id="i-min" viewBox="0 0 24 24"><path d="M19 13H5v-2h14v2z"/></symbol>
+  <symbol id="i-max" viewBox="0 0 24 24"><path d="M18 4H6c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H6V6h12v12z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></symbol>
+  <symbol id="i-build" viewBox="0 0 24 24"><path d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></symbol>
+  <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><path d="M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42C16.07 4.74 14.12 4 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></symbol>
+  <symbol id="i-attach" viewBox="0 0 24 24"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 4 L20 13 L15 13 L15 21 L9 21 L9 13 L4 13 Z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7 L17 7 L17 17 L7 17 Z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></symbol>
+  <symbol id="i-error" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></symbol>
+</svg>
+<!-- ================= 评审工具条 ================= -->
+<header class="review-bar">
+  <div class="rb-brand">
+    <span class="mark"><svg class="ico"><use href="#i-spark"/></svg></span>
+    <strong>minion</strong>
+    <span>界面优化提案</span>
+    <span class="rb-tag">v3 · 交互评审稿</span>
+  </div>
+  <div class="seg" id="seg" role="tablist" aria-label="界面场景">
+    <button class="seg-btn on" data-scene="chat" role="tab" aria-selected="true">对话中</button>
+    <button class="seg-btn" data-scene="running" role="tab" aria-selected="false">运行中</button>
+    <button class="seg-btn" data-scene="ask" role="tab" aria-selected="false">等待回答</button>
+    <button class="seg-btn" data-scene="confirm" role="tab" aria-selected="false">确认弹窗</button>
+    <button class="seg-btn" data-scene="empty" role="tab" aria-selected="false">无工作空间</button>
+  </div>
+  <label class="rb-check" title="在界面上显示优化点编号"><input type="checkbox" id="notesToggle">显示标注</label>
+</header>
+
+<main class="stage">
+  <!-- ================= 应用窗口 ================= -->
+  <section class="app-window" id="app">
+    <!-- 标题栏 -->
+    <header class="titlebar">
+      <div class="tb-brand">
+        <span class="brand-mark"><svg class="ico"><use href="#i-spark"/></svg></span>
+        <span class="brand-name">minion</span>
+      </div>
+      <div class="tb-grow"></div>
+      <div class="model-pill" title="当前模型：deepseek-chat"><span class="model-dot"></span>deepseek-chat</div>
+      <span class="tb-divider"></span>
+      <button class="icon-btn" title="设置"><svg class="ico"><use href="#i-settings"/></svg></button>
+      <button class="icon-btn" title="最小化"><svg class="ico"><use href="#i-min"/></svg></button>
+      <button class="icon-btn" title="最大化"><svg class="ico"><use href="#i-max"/></svg></button>
+      <button class="icon-btn close" title="关闭"><svg class="ico"><use href="#i-close"/></svg></button>
+    </header>
+
+    <div class="app-body">
+      <!-- 侧栏 -->
+      <aside class="sidebar" data-note="1" data-pin="bottom">
+        <div class="sb-sessions">
+          <div class="sb-head" data-note="4">
+            <span class="sb-title">会话</span>
+            <button class="sb-add" title="新建会话"><svg class="ico"><use href="#i-plus"/></svg></button>
+          </div>
+          <ul class="sess-list">
+            <li class="sess active" data-note="5">
+              <div class="sess-top">
+                <span class="state-dot"></span>
+                <span class="sess-title">修复输入框聚焦边框</span>
+                <span class="sess-time">3m</span>
+              </div>
+              <div class="sess-sum">找到原因了：监听器注册在 frame 构造之前…</div>
+              <div class="sess-actions">
+                <button class="mini-btn" title="重命名"><svg class="ico"><use href="#i-edit"/></svg></button>
+                <button class="mini-btn del" title="删除"><svg class="ico"><use href="#i-del"/></svg></button>
+              </div>
+            </li>
+            <li class="sess">
+              <div class="sess-top">
+                <span class="state-dot run"></span>
+                <span class="sess-title">重构 Excel 导出模块</span>
+                <span class="sess-time">12m</span>
+              </div>
+              <div class="sess-sum">正在读取 excel/ExcelExportTool.java…</div>
+              <div class="sess-actions">
+                <button class="mini-btn" title="重命名"><svg class="ico"><use href="#i-edit"/></svg></button>
+                <button class="mini-btn del" title="删除"><svg class="ico"><use href="#i-del"/></svg></button>
+              </div>
+            </li>
+            <li class="sess">
+              <div class="sess-top">
+                <span class="state-dot ask"></span>
+                <span class="sess-title">排查 MCP 连接超时</span>
+                <span class="sess-time">1h</span>
+              </div>
+              <div class="sess-sum">模型向你提问：选择哪种传输方式？</div>
+              <div class="sess-actions">
+                <button class="mini-btn" title="重命名"><svg class="ico"><use href="#i-edit"/></svg></button>
+                <button class="mini-btn del" title="删除"><svg class="ico"><use href="#i-del"/></svg></button>
+              </div>
+            </li>
+            <li class="sess">
+              <div class="sess-top">
+                <span class="state-dot"></span>
+                <span class="sess-title">整理 README 命令列表</span>
+                <span class="sess-time">3h</span>
+              </div>
+              <div class="sess-sum">汇总了 32 个命令与 6 个配置项…</div>
+              <div class="sess-actions">
+                <button class="mini-btn" title="重命名"><svg class="ico"><use href="#i-edit"/></svg></button>
+                <button class="mini-btn del" title="删除"><svg class="ico"><use href="#i-del"/></svg></button>
+              </div>
+            </li>
+            <li class="sess">
+              <div class="sess-top">
+                <span class="state-dot"></span>
+                <span class="sess-title">优化上下文压缩提示</span>
+                <span class="sess-time">2d</span>
+              </div>
+              <div class="sess-sum">压缩阈值调整为 0.69×max…</div>
+              <div class="sess-actions">
+                <button class="mini-btn" title="重命名"><svg class="ico"><use href="#i-edit"/></svg></button>
+                <button class="mini-btn del" title="删除"><svg class="ico"><use href="#i-del"/></svg></button>
+              </div>
+            </li>
+          </ul>
+        </div>
+        <div class="sb-ws">
+          <div class="sb-head">
+            <span class="sb-title">工作空间</span>
+            <button class="sb-add" title="新建工作空间"><svg class="ico"><use href="#i-plus"/></svg></button>
+          </div>
+          <ul class="ws-list">
+            <li class="ws-item current" data-note="6">
+              <span class="ws-dot"></span>
+              <span class="ws-name">minion</span>
+              <span class="ws-pill">当前</span>
+              <span class="ws-actions">
+                <button class="mini-btn" title="修改"><svg class="ico"><use href="#i-edit"/></svg></button>
+                <button class="mini-btn del" title="删除"><svg class="ico"><use href="#i-del"/></svg></button>
+              </span>
+            </li>
+            <li class="ws-item">
+              <span class="ws-dot"></span>
+              <span class="ws-name">data-platform</span>
+              <span class="ws-actions">
+                <button class="mini-btn" title="修改"><svg class="ico"><use href="#i-edit"/></svg></button>
+                <button class="mini-btn del" title="删除"><svg class="ico"><use href="#i-del"/></svg></button>
+              </span>
+            </li>
+            <li class="ws-item">
+              <span class="ws-dot"></span>
+              <span class="ws-name">docs-site</span>
+              <span class="ws-actions">
+                <button class="mini-btn" title="修改"><svg class="ico"><use href="#i-edit"/></svg></button>
+                <button class="mini-btn del" title="删除"><svg class="ico"><use href="#i-del"/></svg></button>
+              </span>
+            </li>
+          </ul>
+          <div class="ws-empty-hint">暂无工作空间<br>点击右上角 + 新建</div>
+        </div>
+      </aside>
+
+      <!-- 右侧主区 -->
+      <div class="main">
+        <!-- 页签栏 -->
+        <div class="tabsbar" data-note="11" data-show="chat running ask confirm">
+          <div class="tab active">
+            <span class="tab-title">修复输入框聚焦边框</span>
+            <button class="tab-x" title="关闭"><svg class="ico"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="tab">
+            <span class="state-dot run"></span>
+            <span class="tab-title">重构 Excel 导出模块</span>
+            <button class="tab-x" title="关闭"><svg class="ico"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="tab">
+            <span class="tab-title">排查 MCP 连接超时</span>
+            <button class="tab-x" title="关闭"><svg class="ico"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="tabs-crumb" title="当前工作空间">
+            <svg class="ico"><use href="#i-folder"/></svg>minion
+          </div>
+        </div>
+        <!-- 消息区：滚动层与运行指示器分离，指示器不会跟着正文滚走 -->
+        <div class="chat-stage" data-show="chat running ask confirm">
+        <div class="chat">
+          <div class="chat-inner" id="chatInner">
+
+            <!-- ========== 第一轮 ========== -->
+            <div class="turn">
+              <div class="msg-user">
+                <div class="bubble">帮我看看输入框的聚焦样式为什么没生效，顺便把发送按钮做得醒目一点。</div>
+              </div>
+
+              <!-- AI 身份头：同轮只出现一次 -->
+              <div class="ai-head" data-note="7">
+                <span class="ai-avatar"><svg class="ico"><use href="#i-spark"/></svg></span>
+                <span class="ai-name">minion</span>
+              </div>
+
+              <!-- 思考卡：引用式，无卡片外框 -->
+              <details class="think" data-note="9">
+                <summary>
+                  <svg class="ico spark"><use href="#i-spark"/></svg>
+                  <span class="think-verb">思考</span>
+                  <span class="think-time">2.1s</span>
+                  <span class="grow"></span>
+                  <svg class="chev"><use href="#i-chev-right"/></svg>
+                </summary>
+                <div class="think-body">用户反馈输入框聚焦后边框颜色不变。先读 InputView 里 focusedProperty 的监听逻辑，再对照 theme.css 的 .input-frame-focused。怀疑是 frame 初始化顺序的问题：监听器注册在 frame 构造之前，第一次聚焦时 frame 还是 null，被判空跳过了。</div>
+              </details>
+
+              <!-- 工具卡 1（默认折叠；点击展开，答案优先） -->
+              <details class="tool" data-note="10">
+                <summary>
+                  <svg class="ico tool-ico"><use href="#i-build"/></svg>
+                  <span class="tool-name">Read</span>
+                  <span class="tool-arg">gui/input/InputView.java</span>
+                  <span class="grow"></span>
+                  <span class="tool-time">86ms</span>
+                  <svg class="ico tool-ok"><use href="#i-check"/></svg>
+                  <span class="fh-closed">展开</span><span class="fh-open">收起</span>
+                  <svg class="chev"><use href="#i-chev-right"/></svg>
+                </summary>
+                <div class="tool-body">
+                  <div class="cl"><span class="no">124</span><span class="src">input.focusedProperty().addListener((obs, ov, nv) -&gt; {</span></div>
+                  <div class="cl"><span class="no">125</span><span class="src">    if (frame != null) {</span></div>
+                  <div class="cl"><span class="no">126</span><span class="src">        if (nv) frame.getStyleClass().add("input-frame-focused");</span></div>
+                  <div class="cl"><span class="no">127</span><span class="src">        else frame.getStyleClass().remove("input-frame-focused");</span></div>
+                  <div class="cl"><span class="no">128</span><span class="src">    }</span></div>
+                  <div class="cl"><span class="no">129</span><span class="src">    ...</span></div>
+                  <div class="cl"><span class="no">130</span><span class="src">});</span></div>
+                  <div class="cl"><span class="no">131</span><span class="src">// frame 在监听器注册之后才 new VBox(6)</span></div>
+                </div>
+              </details>
+
+              <!-- 工具卡 2（折叠态） -->
+              <details class="tool">
+                <summary>
+                  <svg class="ico tool-ico"><use href="#i-build"/></svg>
+                  <span class="tool-name">Grep</span>
+                  <span class="tool-arg">input-frame-focused · src/main</span>
+                  <span class="grow"></span>
+                  <span class="tool-time">41ms</span>
+                  <svg class="ico tool-ok"><use href="#i-check"/></svg>
+                  <span class="fh-closed">展开</span><span class="fh-open">收起</span>
+                  <svg class="chev"><use href="#i-chev-right"/></svg>
+                </summary>
+                <div class="tool-body">
+                  <div class="cl"><span class="no">1</span><span class="src">gui/input/InputView.java:129</span></div>
+                  <div class="cl"><span class="no">2</span><span class="src">gui/input/InputView.java:131</span></div>
+                  <div class="cl"><span class="no">3</span><span class="src">resource/theme/theme.css:216</span></div>
+                </div>
+              </details>
+
+              <!-- 工具卡 3（失败态） -->
+              <details class="tool err">
+                <summary>
+                  <svg class="ico tool-ico"><use href="#i-build"/></svg>
+                  <span class="tool-name">Bash</span>
+                  <span class="tool-arg">mvn -q compile</span>
+                  <span class="grow"></span>
+                  <span class="tool-time">1.2s</span>
+                  <svg class="ico tool-ok"><use href="#i-error"/></svg>
+                  <span class="fh-closed">展开</span><span class="fh-open">收起</span>
+                  <svg class="chev"><use href="#i-chev-right"/></svg>
+                </summary>
+                <div class="tool-body">
+                  <div class="cl"><span class="no">1</span><span class="src">[ERROR] InputView.java:[126,17] 找不到符号</span></div>
+                  <div class="cl"><span class="no">2</span><span class="src">  符号:   方法 add(String)</span></div>
+                  <div class="cl"><span class="no">3</span><span class="src">  位置: 类型为 ObservableList 的变量 getStyleClass()</span></div>
+                </div>
+              </details>
+
+              <!-- AI 正文 -->
+              <div class="ai-text">
+                <p>找到原因了：<code>focusedProperty</code> 的监听注册在 <code>frame</code> 构造<strong>之前</strong>，首次聚焦时 <code>frame == null</code> 的判空把加类这一步跳过了，所以边框一直不会变。</p>
+                <h4>修复方式</h4>
+                <ol>
+                  <li>把监听器移到 <code>frame</code> 创建之后（推荐，只挪一段代码）；</li>
+                  <li>或者保留原位置，在 <code>frame</code> 构造完成后补一次初始状态同步。</li>
+                </ol>
+                <div class="codeblock">
+                  <div class="cb-head">
+                    <span class="cb-lang">java</span>
+                    <button class="cb-copy"><svg class="ico"><use href="#i-copy"/></svg>复制</button>
+                  </div>
+                  <pre><code><span class="tok-f">input</span>.<span class="tok-f">focusedProperty</span>().<span class="tok-f">addListener</span>((obs, ov, nv) -&gt; {
+    <span class="tok-k">if</span> (frame == <span class="tok-k">null</span>) <span class="tok-k">return</span>;
+    <span class="tok-k">if</span> (nv) frame.<span class="tok-f">getStyleClass</span>().<span class="tok-f">add</span>(<span class="tok-s">"input-frame-focused"</span>);
+    <span class="tok-k">else</span> frame.<span class="tok-f">getStyleClass</span>().<span class="tok-f">remove</span>(<span class="tok-s">"input-frame-focused"</span>);
+});</code></pre>
+                </div>
+              </div>
+
+              <!-- 统计行（弱文字下限示例） -->
+              <div class="stats" data-note="3">
+                <svg class="ico"><use href="#i-timer"/></svg>8.2s · 3 轮 · 12,480 tokens
+              </div>
+            </div><!-- /turn 1 -->
+
+            <!-- ========== 第二轮 ========== -->
+            <div class="turn" id="turn-2" data-note="8">
+              <div class="msg-user">
+                <div class="bubble">好，帮我改到文件里。</div>
+              </div>
+              <div class="ai-head">
+                <span class="ai-avatar"><svg class="ico"><use href="#i-spark"/></svg></span>
+                <span class="ai-name">minion</span>
+              </div>
+
+              <!-- 完成态回复（chat / ask / confirm 场景） -->
+              <div class="ai-text" data-show="chat ask confirm">
+                <p>已把监听器移到 <code>frame</code> 构造之后，<code>mvn compile</code> 通过。</p>
+              </div>
+
+              <!-- 流式回复（running 场景） -->
+              <div class="stream-text" data-show="running">我来把这段监听移到 frame 构造之后，然后重新编译确认：<span class="cursor"></span></div>
+
+              <!-- AskUserQuestion 提问卡（ask 场景） -->
+              <div class="ask-card" data-show="ask">
+                <div class="ask-head"><svg class="ico"><use href="#i-help"/></svg>minion 向你提问</div>
+                <div class="ask-q">要不要顺手把发送按钮也调成 40px 圆形？</div>
+                <div class="ask-opt"><span class="num">1</span>调整，改成 40px 圆形</div>
+                <div class="ask-opt"><span class="num">2</span>保持现状 36px 圆角方形</div>
+                <div class="ask-opt"><span class="num">3</span>先看效果再决定</div>
+                <div class="ask-hint">在下方输入编号 1~3，或直接输入你的回答</div>
+              </div>
+            </div><!-- /turn 2 -->
+
+          </div><!-- /chat-inner -->
+
+        </div><!-- /chat -->
+
+        <!-- 运行指示器：贴正文列左缘、悬浮在滚动层之上（不随正文滚走） -->
+        <div class="run-dock" data-show="running">
+          <div class="run-inner">
+            <div class="run-pill" data-note="15">
+              <span class="pulse-dot"></span><span>正在思考</span>
+              <span class="run-sep"></span>
+              <span class="run-time">0:42</span>
+            </div>
+          </div>
+        </div>
+        </div><!-- /chat-stage -->
+
+        <!-- ========== 输入区 ========== -->
+        <div class="composer" data-show="chat running ask confirm">
+          <div class="composer-inner">
+            <div class="input-frame" data-note="12">
+              <div class="chip-row" data-show="chat">
+                <span class="chip file">@ gui/input/InputView.java
+                  <button class="x" title="移除引用"><svg class="ico"><use href="#i-close"/></svg></button>
+                </span>
+                <span class="chip command">/ 修复
+                  <button class="x" title="移除命令"><svg class="ico"><use href="#i-close"/></svg></button>
+                </span>
+              </div>
+              <textarea class="input-area" rows="2" spellcheck="false" placeholder="输入消息…"></textarea>
+              <div class="input-actions">
+                <button class="attach" title="上传图片（最多 3 张，每张 ≤ 5MB）"><svg class="ico"><use href="#i-attach"/></svg></button>
+                <button class="ctx-ring" title="上下文 62%（约 127k / 200k）· 点击立即压缩" data-note="13">
+                  <svg viewBox="0 0 36 36"><circle class="ring-bg" cx="18" cy="18" r="14"/><circle class="ring-fg" cx="18" cy="18" r="14"/></svg>
+                  <span>62%</span>
+                </button>
+                <span class="grow"></span>
+                <button class="send-btn" title="发送 (Enter)" data-note="2">
+                  <svg class="ico ico-send"><use href="#i-send"/></svg>
+                  <svg class="ico ico-stop"><use href="#i-stop"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="composer-hint" data-note="14">
+              <span class="kbd">Enter</span><span>发送</span>
+              <span class="sep">·</span>
+              <span class="kbd">Ctrl</span><span class="kbd">Enter</span><span>换行</span>
+              <span class="sep">·</span>
+              <span class="kbd">@</span><span>引用文件</span>
+              <span class="sep">·</span>
+              <span class="kbd">/</span><span>命令</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ========== 无工作空间空态 ========== -->
+        <div class="ws-empty" data-show="empty">
+          <div class="ws-card" data-note="17">
+            <span class="ws-eyebrow">开始使用</span>
+            <h2>还没有工作空间</h2>
+            <p class="ws-lead">工作空间是 minion 的文件边界 —— 读取、写入和所有输出都发生在它指向的项目目录里。</p>
+            <ul class="ws-points">
+              <li><span class="ws-chk"><svg class="ico"><use href="#i-check"/></svg></span>选择一个已存在的项目文件夹作为工作空间</li>
+              <li><span class="ws-chk"><svg class="ico"><use href="#i-check"/></svg></span>可填项目主说明文件与技能目录（可选）</li>
+              <li><span class="ws-chk"><svg class="ico"><use href="#i-check"/></svg></span>首个工作空间自动成为当前工作空间</li>
+            </ul>
+            <button class="ws-btn"><svg class="ico"><use href="#i-plus"/></svg>新建工作空间</button>
+            <p class="ws-note">所有文件读写都限制在工作空间目录内</p>
+          </div>
+        </div>
+
+      </div>
+    </div>
+    <!-- 高危确认弹层（confirm 场景） -->
+    <div class="sheet-layer" data-show="confirm">
+      <div class="scrim"></div>
+      <div class="sheet" data-note="16">
+        <div class="sheet-accent"></div>
+        <div class="sheet-inner">
+          <div class="sheet-head">
+            <span class="sheet-ico"><svg class="ico"><use href="#i-alert"/></svg></span>
+            <span class="sheet-title">需要确认</span>
+            <span class="grow"></span>
+            <span class="sheet-risk">高危操作</span>
+          </div>
+          <div class="sheet-msg">rm -rf build/tmp &amp;&amp; ./gradlew clean assembleRelease</div>
+          <div class="sheet-actions">
+            <span class="sheet-hint"><span class="kbd">Esc</span>拒绝<span class="sep">·</span><span class="kbd">Enter</span>同意</span>
+            <span class="grow"></span>
+            <button class="btn ghost">拒绝</button>
+            <button class="btn ghost">本次会话批准</button>
+            <button class="btn ghost">批准并记住</button>
+            <button class="btn primary">同意</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 标注层（勾选「显示标注」后由 JS 生成编号） -->
+    <div class="pins" id="pins" aria-hidden="true"></div>
+    <div id="live" class="sr-only" aria-live="polite"></div>
+  </section>
+
+  <!-- ================= 优化说明 ================= -->
+  <aside class="notes">
+    <div class="notes-head">
+      <h2>优化说明 · 17 条</h2>
+      <p>点击条目定位到界面对应位置，自动切换所需场景</p>
+    </div>
+    <ol class="note-list">
+      <li class="note" data-target=".sidebar" data-goto="chat">
+        <span class="no">01</span>
+        <div>
+          <h3>表面与层次</h3>
+          <p>侧栏、正文、卡片按 3 级表面与 3 级描边区分；侧栏提亮一档并用细线分区，不再只靠 1px 边线硬分。</p>
+          <span class="where">sidebar · #0C1118 / 描边 #16202B</span>
+        </div>
+      </li>
+      <li class="note" data-target=".send-btn" data-goto="chat">
+        <span class="no">02</span>
+        <div>
+          <h3>强调色只留给主操作</h3>
+          <p>珊瑚橙收敛为「主操作 + 当前项 + 焦点」；其余 hover / 选中用中性色。发送按钮 36 → 40px 圆形，成为明确的主操作。</p>
+          <span class="where">发送按钮 40px 圆形</span>
+        </div>
+      </li>
+      <li class="note" data-target=".stats" data-goto="chat">
+        <span class="no">03</span>
+        <div>
+          <h3>弱文字有下限</h3>
+          <p>统计行 11 → 11.5px、颜色 #6F7D90 → #7E8CA1（对比度约 3.6 → 5.7）；时间、提示等次要信息不再低于这一档。</p>
+          <span class="where">统计行 · composer 提示</span>
+        </div>
+      </li>
+      <li class="note" data-target=".sb-head" data-goto="chat">
+        <span class="no">04</span>
+        <div>
+          <h3>侧栏分组标题</h3>
+          <p>「会话 / 工作空间」降为 11.5px 字距标签；「新建」从文字按钮收成 24px 图标按钮，把视觉重量还给内容。</p>
+          <span class="where">分组标题 + 新建按钮</span>
+        </div>
+      </li>
+      <li class="note" data-target=".sess.active" data-goto="chat">
+        <span class="no">05</span>
+        <div>
+          <h3>会话项的信息结构</h3>
+          <p>时间与标题同一行右对齐，摘要固定第二行单行截断；hover 时编辑 / 删除按钮浮在时间位置（渐变遮罩），不挤动布局。</p>
+          <span class="where">悬停第一项查看操作按钮</span>
+        </div>
+      </li>
+      <li class="note" data-target=".ws-item.current" data-goto="chat">
+        <span class="no">06</span>
+        <div>
+          <h3>当前工作空间</h3>
+          <p>从「名称后面的一个小圆点」改成「左侧圆点 + 名称 + 当前 pill」，当前项含义一眼可辨。</p>
+          <span class="where">minion · 当前</span>
+        </div>
+      </li>
+      <li class="note" data-target=".ai-head" data-goto="chat">
+        <span class="no">07</span>
+        <div>
+          <h3>AI 身份头去重</h3>
+          <p>同一轮只在第一段出现头像 + minion；思考、工具、正文不再重复身份头，长回复的噪音立减。</p>
+          <span class="where">每轮一次的 .ai-head</span>
+        </div>
+      </li>
+      <li class="note" data-target="#turn-2" data-goto="chat">
+        <span class="no">08</span>
+        <div>
+          <h3>轮次的呼吸感</h3>
+          <p>轮内 6~10px 紧凑排列，轮与轮之间 28px 大留白：一次提问和它的回答在视觉上成组。</p>
+          <span class="where">第二轮与第一轮间距 28px</span>
+        </div>
+      </li>
+      <li class="note" data-target=".think" data-goto="chat">
+        <span class="no">09</span>
+        <div>
+          <h3>思考卡降级为引用式</h3>
+          <p>思考不是重点：去掉卡片外框，改为左侧 2px 竖线 + 弱色文字；工具卡保留卡片容器，两类信息一眼可分。</p>
+          <span class="where">点击「思考」可展开</span>
+        </div>
+      </li>
+      <li class="note" data-target=".tool" data-goto="chat">
+        <span class="no">10</span>
+        <div>
+          <h3>答案优先，工具退居一行</h3>
+          <p>工具调用默认只占一行摘要，点击再看详情；失败卡（Bash）保留红色告警。头部按 [工具名] [等宽参数] …… [耗时] [✓ / ✗] [展开 / 收起] 排布，答案不再被工具输出顶到首屏之外。</p>
+          <span class="where">Read / Grep / Bash 三张卡 · 点击可展开</span>
+        </div>
+      </li>
+      <li class="note" data-target=".tabsbar" data-goto="chat">
+        <span class="no">11</span>
+        <div>
+          <h3>页签与面包屑</h3>
+          <p>选中页签：实心底 + 顶部 2px 强调条；关闭按钮 hover 才点亮；页签栏右侧显示当前工作空间（静态面包屑）。</p>
+          <span class="where">页签栏 · 右侧 minion</span>
+        </div>
+      </li>
+      <li class="note" data-target=".input-frame" data-goto="chat">
+        <span class="no">12</span>
+        <div>
+          <h3>输入框聚焦态</h3>
+          <p>聚焦：1px 边框变 2px 珊瑚 + 3px 柔光 + 内底微提亮（点一下输入框查看）；输入块 chip 也一并重做。</p>
+          <span class="where">点击输入框验证聚焦效果</span>
+        </div>
+      </li>
+      <li class="note" data-target=".ctx-ring" data-goto="chat">
+        <span class="no">13</span>
+        <div>
+          <h3>上下文环百分比外显</h3>
+          <p>环形中央直接写 62%，不用悬停也知道用量；超过 30% 环变珊瑚色，提示可点击立即压缩。</p>
+          <span class="where">输入框左下 · 62%</span>
+        </div>
+      </li>
+      <li class="note" data-target=".composer-hint" data-goto="chat">
+        <span class="no">14</span>
+        <div>
+          <h3>快捷键提示用键帽，并跟随配置</h3>
+          <p>hint 行 11 → 12px，按键做成 kbd 键帽。文案不写死：当前为 Enter 发送、Ctrl+Enter 换行；改配置后同步变化。</p>
+          <span class="where">Enter 发送 · Ctrl+Enter 换行 · @ 引用文件 · / 命令</span>
+        </div>
+      </li>
+      <li class="note" data-target=".run-pill" data-goto="running">
+        <span class="no">15</span>
+        <div>
+          <h3>运行指示器贴正文列</h3>
+          <p>从窗口左下角（容易被当成侧栏的一部分）移到正文列左缘、底部悬浮；胶囊形，带脉冲点与已用时。</p>
+          <span class="where">切到「运行中」场景</span>
+        </div>
+      </li>
+      <li class="note" data-target=".sheet" data-goto="confirm">
+        <span class="no">16</span>
+        <div>
+          <h3>确认卡片按钮分组</h3>
+          <p>键盘提示在左、操作在右（弱操作 → 主操作「同意」）；Esc / Enter 用键帽呈现，按钮顺序不变。</p>
+          <span class="where">切到「确认弹窗」场景</span>
+        </div>
+      </li>
+      <li class="note" data-target=".ws-card" data-goto="empty">
+        <span class="no">17</span>
+        <div>
+          <h3>无工作空间空态</h3>
+          <p>收进 480px 居中卡片：eyebrow + 标题 + 三个要点 + 主按钮 + 脚注，信息有了阅读顺序。</p>
+          <span class="where">切到「无工作空间」场景</span>
+        </div>
+      </li>
+    </ol>
+    <div class="notes-foot">不新增功能。工具卡默认折叠属于交互调整，其余为视觉 / 布局 / 文案一致性优化。JavaFX 8 落地：色值硬编码（无 CSS 变量）；聚焦态用 2px 边框替代柔光，避免在输入父节点使用 -fx-effect；指示器 / 标号用 StackPane 对齐。</div>
+  </aside>
+</main>
+
+<script>
+(function () {
+  var body = document.body;
+  var app = document.getElementById('app');
+  var segBtns = document.querySelectorAll('.seg-btn');
+  var ta = document.querySelector('.input-area');
+  var chatEl = document.querySelector('.chat');
+  var stageEl = document.querySelector('.chat-stage');
+  var layer = document.getElementById('pins');
+  var live = document.getElementById('live');
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var VALID = ['chat', 'running', 'ask', 'confirm', 'empty'];
+  var SCENE_NAMES = {chat: '对话中', running: '运行中', ask: '等待回答', confirm: '确认弹窗', empty: '无工作空间'};
+  var current = 'chat';
+  var PHRASES = {
+    chat: '输入消息…',
+    running: '运行中：输入补充信息给正在运行的模型…',
+    ask: '回答: 要不要顺手把发送按钮也调成 40px 圆形？',
+    confirm: '输入消息…',
+    empty: '输入消息…'
+  };
+
+  function announce(message) {
+    if (!live) return;
+    live.textContent = '';
+    setTimeout(function () { live.textContent = message; }, 30);
+  }
+
+  function updateComposerState() {
+    if (!ta) return;
+    var hasChips = document.querySelectorAll('.chip-row .chip').length > 0;
+    var hasText = ta.value.trim().length > 0;
+    body.classList.toggle('send-idle', current === 'chat' && !hasChips && !hasText);
+    body.classList.toggle('draft-ready', current === 'ask' && hasText);
+  }
+
+  function resetComposer() {
+    if (!ta) return;
+    ta.value = '';
+    ta.style.height = '';
+    updateComposerState();
+  }
+
+  function setScene(scene, opts) {
+    opts = opts || {};
+    if (VALID.indexOf(scene) === -1) scene = 'chat';
+    var changed = current !== scene;
+    current = scene;
+    if (changed && !opts.keepDraft) resetComposer();
+    body.dataset.scene = scene;
+    var all = document.querySelectorAll('[data-show]');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      el.hidden = el.getAttribute('data-show').split(' ').indexOf(scene) === -1;
+    }
+    for (var j = 0; j < segBtns.length; j++) {
+      var on = segBtns[j].getAttribute('data-scene') === scene;
+      segBtns[j].classList.toggle('on', on);
+      segBtns[j].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    if (ta) ta.placeholder = PHRASES[scene] || '输入消息…';
+    updateComposerState();
+    if (chatEl) {
+      chatEl.scrollTop = 0;
+      // 运行中 / 等待回答：自动跟随最新一条，让流式输出或提问卡留在视野内。
+      if (scene === 'running' || scene === 'ask') chatEl.scrollTop = chatEl.scrollHeight;
+    }
+    if (!opts.fromHistory) {
+      try { history.replaceState(null, '', '#' + scene); } catch (e) {}
+    }
+    if (opts.announce) announce('已切换到「' + SCENE_NAMES[scene] + '」场景');
+    requestAnimationFrame(function () {
+      if (chatEl && (scene === 'running' || scene === 'ask')) chatEl.scrollTop = chatEl.scrollHeight;
+      renderPins();
+    });
+  }
+
+  function renderPins() {
+    if (!layer) return;
+    layer.innerHTML = '';
+    if (!body.classList.contains('show-notes')) return;
+    var win = app.getBoundingClientRect();
+    var chatRect = chatEl ? chatEl.getBoundingClientRect() : null;
+    var nodes = document.querySelectorAll('[data-note]');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.bottom < win.top || r.top > win.bottom) continue;
+      // 正文滚动区会裁剪内容：只给完整露出的目标打标，避免编号漂到输入区上方。
+      if (stageEl && stageEl.contains(el) && chatRect) {
+        if (r.top < chatRect.top - 1 || r.bottom > chatRect.bottom + 1) continue;
+      }
+      var pin = document.createElement('span');
+      pin.className = 'pin';
+      pin.textContent = el.getAttribute('data-note');
+      var x = r.right - win.left - 10;
+      var y = el.getAttribute('data-pin') === 'bottom' ? r.bottom - win.top - 26 : r.top - win.top - 9;
+      if (x < 4) x = 4;
+      if (x > win.width - 22) x = win.width - 22;
+      if (y < 4) y = 4;
+      if (y > win.height - 22) y = win.height - 22;
+      pin.style.left = x + 'px';
+      pin.style.top = y + 'px';
+      layer.appendChild(pin);
+    }
+  }
+
+  function flash(el) {
+    el.classList.remove('hl');
+    void el.offsetWidth;
+    el.classList.add('hl');
+    setTimeout(function () { el.classList.remove('hl'); }, 1900);
+  }
+
+  var notes = document.querySelectorAll('.note');
+  function activateNote(note) {
+    var goto = note.getAttribute('data-goto');
+    if (goto && body.dataset.scene !== goto) setScene(goto, {announce: true});
+    for (var k = 0; k < notes.length; k++) notes[k].classList.toggle('on', notes[k] === note);
+    var target = document.querySelector(note.getAttribute('data-target'));
+    if (!target) return;
+    requestAnimationFrame(function () {
+      target.scrollIntoView({behavior: reduceMotion ? 'auto' : 'smooth', block: 'center'});
+      flash(target);
+      requestAnimationFrame(renderPins);
+      setTimeout(renderPins, 350);
+    });
+  }
+
+  for (var s = 0; s < segBtns.length; s++) {
+    segBtns[s].addEventListener('click', function () {
+      for (var n = 0; n < notes.length; n++) notes[n].classList.remove('on');
+      var scene = this.getAttribute('data-scene');
+      setScene(scene, {announce: true});
+    });
+  }
+
+  for (var n = 0; n < notes.length; n++) {
+    notes[n].setAttribute('role', 'button');
+    notes[n].setAttribute('tabindex', '0');
+    notes[n].setAttribute('aria-label', '优化点 ' + notes[n].querySelector('h3').textContent);
+    notes[n].addEventListener('click', function () { activateNote(this); });
+    notes[n].addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        activateNote(this);
+      }
+    });
+  }
+
+  var toggle = document.getElementById('notesToggle');
+  toggle.addEventListener('change', function () {
+    body.classList.toggle('show-notes', toggle.checked);
+    renderPins();
+    announce(toggle.checked ? '已显示 ' + layer.children.length + ' 个界面标注' : '已隐藏界面标注');
+  });
+
+  // 输入框：原型里的引用 chip、回答选项与发送可用态也真实联动。
+  var chipButtons = document.querySelectorAll('.chip .x');
+  for (var c = 0; c < chipButtons.length; c++) {
+    chipButtons[c].addEventListener('click', function () {
+      var chip = this.parentNode;
+      chip.parentNode.removeChild(chip);
+      updateComposerState();
+      if (ta) ta.focus();
+    });
+  }
+  if (ta) {
+    ta.addEventListener('input', function () {
+      updateComposerState();
+      this.style.height = 'auto';
+      this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+    });
+  }
+  var askOptions = document.querySelectorAll('.ask-opt');
+  for (var a = 0; a < askOptions.length; a++) {
+    askOptions[a].setAttribute('role', 'button');
+    askOptions[a].setAttribute('tabindex', '0');
+    askOptions[a].addEventListener('click', function () {
+      if (!ta) return;
+      ta.value = this.textContent.replace(/^\s*\d+\s*/, '').trim();
+      ta.focus();
+      ta.dispatchEvent(new Event('input'));
+    });
+    askOptions[a].addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        this.click();
+      }
+    });
+  }
+
+  // 代码块「复制」：使用真实剪贴板，失败时退化为选区复制。
+  var copyBtn = document.querySelector('.cb-copy');
+  var copyText = copyBtn ? copyBtn.parentNode.parentNode.querySelector('pre code') : null;
+  var copyTimer = null;
+  function markCopied(ok) {
+    if (!copyBtn) return;
+    var textNode = copyBtn.lastChild;
+    if (!textNode || textNode.nodeType !== 3) return;
+    if (copyTimer) clearTimeout(copyTimer);
+    copyBtn.classList.toggle('done', ok);
+    textNode.nodeValue = ok ? '已复制' : '复制失败';
+    copyTimer = setTimeout(function () {
+      textNode.nodeValue = '复制';
+      copyBtn.classList.remove('done');
+    }, 1600);
+  }
+  function fallbackCopy(text) {
+    var helper = document.createElement('textarea');
+    helper.value = text;
+    helper.setAttribute('readonly', '');
+    helper.style.position = 'fixed';
+    helper.style.opacity = '0';
+    document.body.appendChild(helper);
+    helper.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(helper);
+    markCopied(ok);
+  }
+  if (copyBtn && copyText) {
+    copyBtn.addEventListener('click', function () {
+      var text = copyText.textContent;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { markCopied(true); }, function () { fallbackCopy(text); });
+      } else {
+        fallbackCopy(text);
+      }
+    });
+  }
+
+  window.addEventListener('resize', function () { requestAnimationFrame(renderPins); });
+  if (chatEl) chatEl.addEventListener('scroll', function () { requestAnimationFrame(renderPins); });
+  document.addEventListener('toggle', function () { requestAnimationFrame(renderPins); }, true);
+  window.addEventListener('hashchange', function () {
+    setScene(location.hash.replace('#', ''), {fromHistory: true, announce: true});
+  });
+
+  var initial = location.hash.replace('#', '');
+  setScene(VALID.indexOf(initial) !== -1 ? initial : 'chat', {fromHistory: true});
+})();
+</script>
+
+</body>
+</html>

@@ -56,8 +56,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-/** 主窗口：自绘标题栏（无边框）/ 左侧 1/4 侧栏（上会话下工作空间）/ 右侧 3/4（页签栏 + 消息区 + 输入区），GridPane 固定 25%/75% 不可拖拽 */
+/** 主窗口：自绘标题栏（无边框）/ 左侧固定 286px 侧栏（上会话下工作空间）/ 右侧（页签栏 + 消息区 + 输入区），GridPane 固定分栏不可拖拽 */
 public class MainWindow {
+
+    /** 侧栏固定宽度（v3：与效果稿对齐，主区随之多出 6px） */
+    private static final double SIDEBAR_WIDTH = 286;
 
     private final Stage stage;
     private final SessionManager manager;
@@ -86,13 +89,14 @@ public class MainWindow {
     private Label wsEmptyHint;
     /** 工作空间列表提升为字段：空提示与刷新共用 */
     private WorkspaceListView wsList;
-    /** 运行状态指示器（正文区左下角悬浮齿轮+动态文案；仅当前激活会话运行时显示） */
+    /** 运行状态指示器（v3：正文列左缘底部 Dock 胶囊 + 已用时；仅当前激活会话运行时显示） */
     private RunningIndicator runningIndicator;
     /** 指示器当前归属的会话（FX 线程）：用户点选会话后立即切换，不等 ChatView 异步绑定完成。
      *  running/压缩/重试/停止/等待等状态都从该句柄读取，避免 A 的运行态显示在 B 的视图上。 */
     private SessionHandle indicatorSession;
     private TitleBar titleBar; // 自绘标题栏（openSettings 刷新顶部模型名用）
     private HBox tabsBar; // 右侧顶部页签栏（无会话时整行隐藏）
+    private Label tabsWorkspaceLabel; // 页签栏右侧的当前工作空间（静态面包屑）
     /** 已打开会话 id 集合：页签存在性的唯一权威（页签 ⇔ openedIds 含 id）；切工作空间保留 */
     private final Set<String> openedIds = new HashSet<String>();
 
@@ -152,12 +156,12 @@ public class MainWindow {
         titleBar = new TitleBar(stage, modelLabel, this::openSettings, this::confirmClose);
         root.setTop(titleBar);
 
-        // 左侧固定宽度侧栏（292px）：会话列表占满剩余高度，工作空间按内容高度收口
-        VBox sidebar = new VBox(8);
+        // 左侧固定宽度侧栏：会话列表占满剩余高度，工作空间按内容高度收口
+        VBox sidebar = new VBox(2);
         sidebar.getStyleClass().add("panel");
-        sidebar.setMinWidth(292);
-        sidebar.setPrefWidth(292);
-        sidebar.setMaxWidth(292);
+        sidebar.setMinWidth(SIDEBAR_WIDTH);
+        sidebar.setPrefWidth(SIDEBAR_WIDTH);
+        sidebar.setMaxWidth(SIDEBAR_WIDTH);
         sessionList = new SessionListView(manager,
                 h -> {
                     removeTabById(h.id);
@@ -174,10 +178,10 @@ public class MainWindow {
         Region sessionSpacer = new Region();
         HBox.setHgrow(sessionSpacer, Priority.ALWAYS);
         SVGPath newSessionIcon = IconFactory.plus();
-        IconFactory.size(newSessionIcon, 12);
-        newSessionBtn = new Button("新建");
+        IconFactory.size(newSessionIcon, 14);
+        newSessionBtn = new Button();
         newSessionBtn.setGraphic(newSessionIcon);
-        newSessionBtn.getStyleClass().add("btn-new");
+        newSessionBtn.getStyleClass().add("sb-add");
         newSessionBtn.setTooltip(new Tooltip("新建会话"));
         newSessionBtn.setOnAction(e -> onNewSession());
         HBox sessionHeader = new HBox(7, sessionTitle, sessionSpacer, newSessionBtn);
@@ -198,10 +202,10 @@ public class MainWindow {
         Region wsSpacer = new Region();
         HBox.setHgrow(wsSpacer, Priority.ALWAYS);
         SVGPath newWsIcon = IconFactory.plus();
-        IconFactory.size(newWsIcon, 12);
+        IconFactory.size(newWsIcon, 14);
         Button newWs = new Button();
         newWs.setGraphic(newWsIcon);
-        newWs.getStyleClass().add("btn-icon-mini");
+        newWs.getStyleClass().add("sb-add");
         newWs.setTooltip(new Tooltip("新建工作空间"));
         newWs.setOnAction(e -> onNewWorkspace(wsList));
         HBox wsHeader = new HBox(7, wsTitle, wsSpacer, newWs);
@@ -231,17 +235,38 @@ public class MainWindow {
         emptyWorkspaceView = new EmptyWorkspaceView(new Runnable() {
             @Override public void run() { onNewWorkspace(wsList); } // 与侧栏「＋」同一入口
         });
-        // 运行状态指示器：正文区左下角悬浮（齿轮+动态文案），StackPane 叠加于消息区之上，不占布局
+        // 运行状态指示器：正文列左缘底部 Dock（不随消息滚动、不占聊天布局），仅当前会话运行态可见
         runningIndicator = new RunningIndicator();
-        StackPane chatHost = new StackPane(chatScroll, runningIndicator);
-        StackPane.setAlignment(runningIndicator, Pos.BOTTOM_LEFT);
-        StackPane.setMargin(runningIndicator, new Insets(0, 0, 10, 14));
+        StackPane chatHost = new StackPane(chatScroll);
+        // v3：运行指示器改底部 Dock —— 740px 正文列对齐、位于滚动层之外（不随聊天内容滚走）。
+        HBox indicatorDock = new HBox(runningIndicator);
+        indicatorDock.setAlignment(Pos.BOTTOM_LEFT);
+        indicatorDock.setMinWidth(0);
+        indicatorDock.setPrefWidth(740);
+        indicatorDock.setMaxWidth(740);
+        // 关键：HBox 默认可被 StackPane 纵向拉满，会变成覆盖整个正文列的事件拦截层（滚轮/点击全失效）。
+        // 高度必须收紧到自身 pref（仅 40px 高），且无背景、pickOnBounds=false：空白处放行到滚动区/正文。
+        indicatorDock.setMaxHeight(Region.USE_PREF_SIZE);
+        indicatorDock.setPadding(new Insets(0, 24, 10, 24));
+        indicatorDock.setPickOnBounds(false); // 空白区域不拦截滚轮/点击；指示器自身仍可点击复制错误详情
+        StackPane.setAlignment(indicatorDock, Pos.BOTTOM_CENTER);
+        chatHost.getChildren().add(indicatorDock);
         // JavaFX 8 无 StackPane.setFillWidth/Height（12+ 才有）：用 max 钳制防默认 fill 拉伸铺满
         runningIndicator.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         VBox.setVgrow(chatHost, Priority.ALWAYS); // 原 chatScroll 的 vgrow 约束移交 chatHost
         // 页签栏（右侧顶部，下带 1px 分隔线；页签为空时整行隐藏）
-        tabsBar = new HBox(tabs);
+        tabs.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(tabs, Priority.ALWAYS);
+        SVGPath folderIcon = IconFactory.folder();
+        IconFactory.size(folderIcon, 13);
+        tabsWorkspaceLabel = new Label();
+        tabsWorkspaceLabel.getStyleClass().add("tabs-crumb-text");
+        HBox tabsCrumb = new HBox(6, folderIcon, tabsWorkspaceLabel);
+        tabsCrumb.setAlignment(Pos.CENTER_RIGHT);
+        tabsCrumb.getStyleClass().add("tabs-crumb");
+        tabsBar = new HBox(4, tabs, tabsCrumb);
         tabsBar.getStyleClass().add("tabs-bar");
+        updateWorkspaceCrumb();
         tabs.getTabs().addListener((ListChangeListener<Tab>) c -> {
             boolean empty = tabs.getTabs().isEmpty();
             tabsBar.setVisible(!empty);
@@ -262,12 +287,12 @@ public class MainWindow {
             syncIndicator(indicatorSession); // 遮挡态按指示器归属会话刷新（无归属时直接忽略）
         }));
 
-        // 需求：侧栏固定 292px（不随窗口百分比拉伸），右侧占满剩余宽度
+        // 侧栏固定宽度（不随窗口百分比拉伸），右侧占满剩余宽度
         GridPane center = new GridPane();
-        ColumnConstraints leftCol = new ColumnConstraints(292);
-        leftCol.setMinWidth(292);
-        leftCol.setPrefWidth(292);
-        leftCol.setMaxWidth(292);
+        ColumnConstraints leftCol = new ColumnConstraints(SIDEBAR_WIDTH);
+        leftCol.setMinWidth(SIDEBAR_WIDTH);
+        leftCol.setPrefWidth(SIDEBAR_WIDTH);
+        leftCol.setMaxWidth(SIDEBAR_WIDTH);
         ColumnConstraints rightCol = new ColumnConstraints();
         rightCol.setHgrow(Priority.ALWAYS);
         rightCol.setFillWidth(true);
@@ -407,6 +432,7 @@ public class MainWindow {
                     viewCache.clear(); // 工作空间切换：不跨空间残留缓存视图；openedIds 保留（页签与空间无关）
                     wsList.refresh();
                     sessionList.refresh();
+                    updateWorkspaceCrumb();
                     applyWorkspaceAvailability(); // 工作空间增删：进入/退出空状态
                 });
             }
@@ -464,6 +490,13 @@ public class MainWindow {
         String name = (c != null && c.modelName != null && !c.modelName.trim().isEmpty())
                 ? c.modelName.trim() : manager.models().currentName();
         return name;
+    }
+
+    /** 页签栏右侧的当前工作空间名（静态面包屑，切空间/改名时刷新；只展示，不可点） */
+    private void updateWorkspaceCrumb() {
+        if (tabsWorkspaceLabel == null) return;
+        String name = manager.workspaces().currentName();
+        tabsWorkspaceLabel.setText(name == null || name.trim().isEmpty() ? "未选择工作空间" : name);
     }
 
     /** 右上角 ⚙：打开设置窗，关闭后刷新顶部模型名（TitleBar.modelLabel() 持有引用） */

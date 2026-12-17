@@ -120,4 +120,48 @@ public class ChatViewToolBodyTest {
         assertTrue(ChatView.defaultExpanded(null));
         assertTrue(ChatView.defaultExpanded(""));
     }
+
+    // ---- v3：答案优先（工具/失败默认折叠）----
+
+    @Test
+    public void initiallyExpanded_toolAlwaysCollapsedUnlessForced() {
+        assertFalse("短工具调用也不自动展开",
+                ChatView.initiallyExpanded("log-tool", ChatView.StreamKind.NONE, false, "{\"path\":\"a\"}"));
+        assertFalse("失败工具结果默认折叠成红色摘要",
+                ChatView.initiallyExpanded("log-error", ChatView.StreamKind.NONE, false, "编译失败"));
+        assertTrue("AskUserQuestion 强制展开不受影响",
+                ChatView.initiallyExpanded("log-tool", ChatView.StreamKind.NONE, true, "选哪个？"));
+    }
+
+    @Test
+    public void initiallyExpanded_otherCollapsibleKeepsLengthRule() {
+        assertTrue(ChatView.initiallyExpanded("log-subagent", ChatView.StreamKind.NONE, false, "短报告"));
+        assertTrue("思考流式先展开", ChatView.initiallyExpanded("log-think", ChatView.StreamKind.THINK, false, "短"));
+    }
+
+    // ---- v3：工具参数摘要（与工具名分列）----
+
+    @Test
+    public void toolArgSummary_extractsPrimaryArgument() {
+        assertEquals("src/Foo.java", ChatView.toolArgSummary("Read", "{\"path\":\"src/Foo.java\",\"offset\":1}"));
+        assertEquals("git status", ChatView.toolArgSummary("Bash", "{\"command\":\"git status\"}"));
+        assertEquals("TODO", ChatView.toolArgSummary("Grep", "{\"pattern\":\"TODO\",\"path\":\"src\"}"));
+    }
+
+    @Test
+    public void toolArgSummary_unknownOrMalformed_fallsBackToSingleLine() {
+        assertEquals("", ChatView.toolArgSummary("Tool", "{\"foo\":1}"));
+        assertEquals("not json", ChatView.toolArgSummary("Tool", "not   json"));
+        assertEquals("", ChatView.toolArgSummary("Tool", "{}"));
+    }
+
+    // ---- v3：工具耗时展示 ----
+
+    @Test
+    public void formatDurationMs_ranges() {
+        assertEquals("0ms", ChatView.formatDurationMs(-1));
+        assertEquals("86ms", ChatView.formatDurationMs(86));
+        assertEquals("1.2s", ChatView.formatDurationMs(1234));
+        assertEquals("1m 5s", ChatView.formatDurationMs(65000));
+    }
 }

@@ -38,6 +38,7 @@ public class IconFactoryTest {
         assertIcon(IconFactory.send(), "icon-send");
         assertIcon(IconFactory.stop(), "icon-stop");
         assertIcon(IconFactory.attachFile(), "icon-upload");
+        assertIcon(IconFactory.folder(), "icon-folder");
     }
 
     @Test

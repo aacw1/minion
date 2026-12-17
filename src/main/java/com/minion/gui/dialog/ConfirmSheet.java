@@ -135,8 +135,8 @@ public class ConfirmSheet {
         final VBox card = buildCard(message);
         StackPane.setAlignment(card, Pos.BOTTOM_CENTER);
         StackPane.setMargin(card, new Insets(0, 16, 24, 16)); // 距底 24px ≈ 1 行（行高单位同输入框 6*24）
-        // 宽度随右侧面板收缩（分栏拖窄时不越过分隔线），上限 640
-        card.maxWidthProperty().bind(Bindings.min(640, host.widthProperty().subtract(32)));
+        // 宽度随右侧面板收缩（分栏拖窄时不越过分隔线），上限 620（v3）
+        card.maxWidthProperty().bind(Bindings.min(620, host.widthProperty().subtract(32)));
 
         currentCard = card;
         currentScrim = scrim;
@@ -164,7 +164,7 @@ public class ConfirmSheet {
     private static VBox buildCard(String message) {
         VBox card = new VBox();
         card.getStyleClass().add("sheet-card");
-        card.setPrefWidth(600);
+        card.setPrefWidth(620);
         // 宿主 StackPane 默认把可缩放子节点拉伸铺满自身（maxHeight 无界 → 卡片铺满整页），
         // 置 USE_PREF_SIZE 使卡片紧贴内容高度，仅占内容高度
         card.setMaxHeight(Region.USE_PREF_SIZE);
@@ -191,8 +191,12 @@ public class ConfirmSheet {
         body.setWrapText(true);
         body.getStyleClass().add("sheet-message");
 
-        Label hint = new Label("Esc 拒绝 · Enter 同意");
+        // v3：键盘提示键帽化（Esc 拒绝 · Enter 同意），行为与文案语义不变
+        HBox hint = new HBox(5);
+        hint.setAlignment(Pos.CENTER_LEFT);
         hint.getStyleClass().add("sheet-hint");
+        hint.getChildren().addAll(keyCap("Esc"), hintText("拒绝"), hintText("·"),
+                keyCap("Enter"), hintText("同意"));
 
         Button reject = new Button("拒绝");
         reject.getStyleClass().add("btn-ghost");
@@ -214,10 +218,23 @@ public class ConfirmSheet {
         buttons.setAlignment(Pos.CENTER_RIGHT);
         buttons.getStyleClass().add("sheet-actions");
 
-        VBox content = new VBox(11, header, body, buttons);
-        content.setPadding(new Insets(12, 16, 12, 16));
+        VBox content = new VBox(12, header, body, buttons);
+        content.setPadding(new Insets(14, 18, 14, 18));
         card.getChildren().addAll(accent, content);
         return card;
+    }
+
+    /** 键帽标签（与输入区 hint 共用 .kbd 基础样式，在 .sheet-hint 内收小） */
+    private static Label keyCap(String text) {
+        Label l = new Label(text);
+        l.getStyleClass().add("kbd");
+        return l;
+    }
+
+    private static Label hintText(String text) {
+        Label l = new Label(text);
+        l.getStyleClass().add("sheet-hint-text");
+        return l;
     }
 
     /** 收尾：移除拦截 → 120ms 淡出 → 卸载节点 → 回调结果 → 出队展示下一个 */

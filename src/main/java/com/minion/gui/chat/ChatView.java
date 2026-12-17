@@ -15,6 +15,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.OverrunStyle;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.SVGPath;
@@ -76,6 +77,8 @@ public class ChatView extends VBox {
 
     /** 重放分批闸门：首次绑定/切回时历史按批渲染，期间直通事件入队，重放完再按序处理（见 ReplayGate） */
     private final ReplayGate replayGate = new ReplayGate();
+    /** v3：重放历史时工具调用的耗时不可测（事件是同时回放的），不伪造成 0ms/1ms 展示 */
+    private boolean replayingEvents;
 
     /** 每批渲染的历史事件条数：16 条/帧可把长会话首屏从"冻结数百 ms"摊到多帧，界面保持可响应 */
     private static final int REPLAY_BATCH = 12;
@@ -121,6 +124,12 @@ public class ChatView extends VBox {
         final int subAgentId;
         final HBox row;                  // 挂到 ChatView 的整行
         boolean thinkFinalized; // THINK 段已按最终长度定稿（防 CONTENT 增量重复折叠覆盖手动展开）
+        // v3 工具卡：调用到达先建卡，结果按 (subAgentId, 工具名) 配对后就地更新，不新增第二张卡
+        VBox card;              // tool-card 外层 VBox（失败态加 tool-card-error）
+        String toolName;
+        String toolArg;
+        boolean toolPending;
+        long toolStartedNanos;
 
         Seg(String tagText, String tagColorClass, String text, StreamKind kind, int subAgentId) {
             this(tagText, tagColorClass, (Node) null, text, false, kind, subAgentId);
@@ -143,6 +152,31 @@ public class ChatView extends VBox {
             this.kind = kind;
             this.subAgentId = subAgentId;
             this.row = buildRow(tagText, tagColorClass, summary, text);
+        }
+
+        /** v3：主代理每轮只出现一次的助手身份头（头像 + minion）；不承载正文，不打断截断/选区治理 */
+        Seg() {
+            tag = new Label("minion");
+            tag.getStyleClass().addAll("log-tag", "log-reply");
+            collapsible = null;
+            body = new MessageTextArea("");
+            body.getStyleClass().addAll("log-body", "log-body-reply");
+            body.setVisible(false);
+            body.setManaged(false);
+            kind = StreamKind.NONE;
+            subAgentId = 0;
+            StackPane avatar = new StackPane();
+            avatar.getStyleClass().add("ai-avatar");
+            SVGPath spark = IconFactory.spark();
+            IconFactory.size(spark, 14);
+            avatar.getChildren().add(spark);
+            Label name = new Label("minion");
+            name.getStyleClass().add("ai-name");
+            HBox head = new HBox(8, avatar, name);
+            head.setAlignment(Pos.CENTER_LEFT);
+            head.setMaxWidth(CONTENT_WIDTH);
+            head.getStyleClass().add("ai-head-row");
+            this.row = head;
         }
 
         /** 加入段行的节点：折叠段为 CollapsibleText 整体，普通段为正文 */
@@ -183,8 +217,18 @@ public class ChatView extends VBox {
             return row;
         }
 
-        /** AI 回复：24px 头像 + 名称 + 正文；主代理显示 minion，子代理显示原【子代理N】标签 */
+        /** AI 回复（v3）：主代理身份头已独立一行，正文不再重复头像/名称；子代理仍保留自身标识行 */
         private HBox replyRow(String tagText) {
+            if (subAgentId == 0) {
+                VBox content = new VBox(body);
+                content.getStyleClass().add("ai-body");
+                HBox.setHgrow(content, Priority.ALWAYS);
+                HBox row = new HBox(content);
+                row.setAlignment(Pos.TOP_LEFT);
+                row.setMaxWidth(CONTENT_WIDTH);
+                row.getStyleClass().add("msg-ai-row");
+                return row;
+            }
             StackPane avatar = new StackPane();
             avatar.getStyleClass().add("ai-avatar");
             SVGPath spark = IconFactory.spark();
@@ -213,6 +257,7 @@ public class ChatView extends VBox {
             VBox card = new VBox();
             for (String c : classes.split(" ")) card.getStyleClass().add(c);
             card.getChildren().add(collapsible);
+            this.card = card;
             HBox row = new HBox(card);
             row.setAlignment(Pos.TOP_LEFT);
             row.setMaxWidth(CONTENT_WIDTH);
@@ -285,6 +330,10 @@ public class ChatView extends VBox {
     }
 
     private final List<Seg> segs = new ArrayList<Seg>();
+    /** v3：主代理本轮是否已显示身份头（USER_MESSAGE/USER_SUPPLEMENT 后复位，下一段主代理输出前补一次） */
+    private boolean mainHeadShown = false;
+    /** v3：等待结果的工具调用卡（按 subAgentId + 工具名配对；结果到达后就地更新，不新增卡） */
+    private final List<Seg> pendingToolCalls = new ArrayList<Seg>();
     private boolean empty = true; // 无任何消息段（新会话正文留空，不显示占位提示）
 
     public ChatView(EventList events, SessionHandle handle) {
@@ -293,8 +342,8 @@ public class ChatView extends VBox {
         getStyleClass().add("panel-dark"); // 背景 #0B0F15，随 ScrollPane fitToHeight 铺满正文窗口
         setAlignment(Pos.TOP_CENTER);      // 行最大 740px：宽窗口居中，窄窗口随视口收缩
         setSpacing(0);
-        // 左右 24px 是窄窗口的呼吸位；宽窗口由行 maxWidth=740 居中；底部 40px 仍为运行指示器让位
-        setStyle("-fx-padding: 20 24 40 24;");
+        // 左右 24px 是窄窗口的呼吸位；宽窗口由行 maxWidth=740 居中；底部 54px 给运行胶囊 Dock 留出安全间距
+        setStyle("-fx-padding: 22 24 54 24;");
         clear();
     }
 
@@ -379,8 +428,7 @@ public class ChatView extends VBox {
         if (!replayGate.isCurrent(gen)) return;
         int to = Math.min(tail.size(), from + REPLAY_BATCH);
         for (int i = from; i < to; i++) {
-            replayed++;
-            onEventFx(tail.get(i));
+            replayOne(tail.get(i));
         }
         if (to < tail.size()) {
             Platform.runLater(() -> replayBatch(tail, to, gen));
@@ -388,10 +436,21 @@ public class ChatView extends VBox {
         }
         // 重放完成：按到达顺序处理重放期间入队的直通事件（游标在这里推进）
         for (Ev e : replayGate.finish()) {
-            replayed++;
-            onEventFx(e);
+            replayOne(e);
         }
         flushStreams(); // 历史末尾的流式增量立即落地，不等合并窗口（首屏不应有 80ms 空白）
+    }
+
+    /** 重放单条事件：打上 replayingEvents 标记，使工具耗时等实时信息不把回放速度当结果。 */
+    private void replayOne(Ev e) {
+        replayed++;
+        boolean old = replayingEvents;
+        replayingEvents = true;
+        try {
+            onEventFx(e);
+        } finally {
+            replayingEvents = old;
+        }
     }
 
     public void clear() {
@@ -405,6 +464,8 @@ public class ChatView extends VBox {
         flushPolicy.reset();
         getChildren().clear();
         segs.clear();
+        pendingToolCalls.clear();
+        mainHeadShown = false;
         streams.clear();
         activeStreams.clear();
         empty = true;
@@ -435,12 +496,19 @@ public class ChatView extends VBox {
         // 思考段定稿：任何非思考事件到达即该主人思考结束，按最终长度折叠（≥阈值折叠、短展开）；
         // 按 id 隔离：主代理事件不得把并发子代理的思考段提前折叠（反之亦然）
         if (e.kind != EventList.Kind.THINKING) finalizeThinking(id);
+        // v3：主代理每轮只在第一段有效输出前出现一次头像 + minion（思考/工具/正文共用，不再逐段重复）
+        if (id == 0 && !mainHeadShown && beginsMainAssistantOutput(e)) {
+            appendAssistantHead();
+            mainHeadShown = true;
+        }
         switch (e.kind) {
             case USER_MESSAGE:
+                if (id == 0) mainHeadShown = false;
                 append(tagOf(id, "【输入】"), "log-input", e.text, StreamKind.NONE, id);
                 if (scrollBottomRequest != null) scrollBottomRequest.run(); // 发送消息后强制滚动到底
                 break;
             case USER_SUPPLEMENT:
+                if (id == 0) mainHeadShown = false;
                 append(tagOf(id, "【输入】"), "log-input", e.text, StreamKind.NONE, id);
                 break;
             case THINKING: {
@@ -465,26 +533,41 @@ public class ChatView extends VBox {
                 if ("AskUserQuestion".equals(e.text)) {
                     // 提问段无视长度阈值恒展开（长选项被折叠 = 「看不见提问内容」的第二类成因）
                     String askBody = askQuestionOf(e.data);
-                    appendCollapsible(tagOf(id, "【工具】"), "log-tool",
+                    Seg ask = appendCollapsible(tagOf(id, "【工具】"), "log-tool",
                             withSubAgentBadge(statusSummary(IconFactory.help(), askSummaryText(e.data)), id),
                             askBody, StreamKind.NONE, askExpanded(askBody), id);
+                    if (ask.card != null) ask.card.getStyleClass().add("ask-card");
                     // 提问必须可见：模型在等回答，滚出视口会静默卡住整个流程
                     if (scrollBottomRequest != null) scrollBottomRequest.run();
                 } else {
-                    appendCollapsible(tagOf(id, "【工具】"), "log-tool",
-                            withSubAgentBadge(toolSummary(toolCallSummary(e.text, e.data)), id),
-                            toolCallBody(e.text, e.data), id);
+                    String arg = toolArgSummary(e.text, e.data);
+                    Node header = withSubAgentBadge(toolHeader(e.text, arg, -1), id);
+                    Seg call = appendCollapsible(tagOf(id, "【工具】"), "log-tool",
+                            header, toolCallBody(e.text, e.data), id);
+                    call.toolName = e.text == null ? "" : e.text;
+                    call.toolArg = arg;
+                    call.toolPending = true;
+                    call.toolStartedNanos = replayingEvents ? 0L : System.nanoTime();
+                    pendingToolCalls.add(call);
                 }
                 break;
             }
             case TOOL_RESULT: {
                 String data = e.data == null ? "" : e.data.toString();
                 boolean ok = data.startsWith("ok");
-                appendCollapsible(tagOf(id, ok ? "【工具】" : "【系统】"),
-                        ok ? "log-tool" : "log-error",
-                        withSubAgentBadge(statusSummary(ok ? IconFactory.success() : IconFactory.error(),
-                                e.text + (ok ? " 成功" : " 失败")), id),
-                        toolResultBody(e.text, data), id);
+                Seg pending = takePendingToolCall(id, e.text);
+                if (pending != null) {
+                    long elapsedMs = pending.toolStartedNanos > 0L
+                            ? Math.max(1L, (System.nanoTime() - pending.toolStartedNanos) / 1000000L) : -1L;
+                    completeToolCall(pending, toolResultBody(e.text, data), ok, elapsedMs);
+                } else {
+                    // 找不到配对调用（残缺历史/AskUserQuestion 成功态等）：保留原独立结果行行为
+                    appendCollapsible(tagOf(id, ok ? "【工具】" : "【系统】"),
+                            ok ? "log-tool" : "log-error",
+                            withSubAgentBadge(statusSummary(ok ? IconFactory.success() : IconFactory.error(),
+                                    e.text + (ok ? " 成功" : " 失败")), id),
+                            toolResultBody(e.text, data), id);
+                }
                 break;
             }
             case ERROR:
@@ -534,6 +617,129 @@ public class ChatView extends VBox {
         }
     }
 
+    /** v3：哪些主代理事件需要保证本轮已有身份头（空流式增量不算，避免空思考/空 content 留下孤立头像） */
+    private static boolean beginsMainAssistantOutput(Ev e) {
+        switch (e.kind) {
+            case THINKING:
+            case CONTENT:
+                return e.text != null && !e.text.isEmpty();
+            case TOOL_CALL:
+            case TOOL_RESULT:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** v3：插入一次主代理身份头行；作为普通 Seg 参与截断和焦点治理，不改变事件游标。 */
+    private void appendAssistantHead() {
+        if (empty) {
+            getChildren().clear();
+            empty = false;
+        }
+        Seg head = new Seg();
+        attachFocusGovernance(head);
+        segs.add(head);
+        getChildren().add(head.row);
+        trimHead();
+    }
+
+    /** v3：按 (subAgentId, 工具名) 取最近等待结果的调用卡；不存在返回 null。 */
+    private Seg takePendingToolCall(int subAgentId, String toolName) {
+        if (toolName == null) return null;
+        for (int i = pendingToolCalls.size() - 1; i >= 0; i--) {
+            Seg s = pendingToolCalls.get(i);
+            if (s.subAgentId == subAgentId && s.toolPending && toolName.equals(s.toolName)) {
+                s.toolPending = false;
+                pendingToolCalls.remove(i);
+                return s;
+            }
+        }
+        return null;
+    }
+
+    /** v3：工具结果到达后就地完成调用卡：替换正文/头部、加失败态与耗时；不新增第二张卡。 */
+    private static void completeToolCall(Seg seg, String body, boolean ok, long elapsedMs) {
+        if (seg == null || seg.collapsible == null) return;
+        String display = body == null || body.trim().isEmpty()
+                ? (ok ? "（无输出）" : "（无错误详情）") : body;
+        seg.collapsible.setStaticText(display);
+        seg.collapsible.setSummary(toolHeader(seg.toolName, seg.toolArg, ok ? 1 : 0));
+        if (elapsedMs >= 0L) {
+            Label time = new Label(formatDurationMs(elapsedMs));
+            time.getStyleClass().add("tool-time");
+            seg.collapsible.setTrailing(time);
+        }
+        if (!ok && seg.card != null && !seg.card.getStyleClass().contains("tool-card-error")) {
+            seg.card.getStyleClass().add("tool-card-error");
+        }
+    }
+
+    /** v3：工具卡结构化头部：[状态/工具图标] [工具名] [等宽参数]；status=-1 进行中，1 成功，0 失败。 */
+    static Node toolHeader(String name, String arg, int status) {
+        SVGPath icon = status < 0 ? IconFactory.build() : (status == 1 ? IconFactory.success() : IconFactory.error());
+        IconFactory.size(icon, 14);
+        icon.getStyleClass().add("tool-status-icon");
+        Label nameLabel = new Label(name == null || name.isEmpty() ? "工具" : name);
+        nameLabel.getStyleClass().add("tool-name");
+        nameLabel.setMinWidth(Region.USE_PREF_SIZE); // 工具名绝不被长参数挤成省略号；压缩时只截参数
+        Label argLabel = new Label(arg == null ? "" : arg);
+        argLabel.getStyleClass().add("tool-arg");
+        argLabel.setMinWidth(0);
+        argLabel.setTextOverrun(OverrunStyle.ELLIPSIS);
+        boolean hasArg = arg != null && !arg.trim().isEmpty();
+        argLabel.setVisible(hasArg);
+        argLabel.setManaged(hasArg);
+        HBox box = new HBox(7, icon, nameLabel, argLabel);
+        box.setAlignment(Pos.CENTER_LEFT);
+        box.setMinWidth(0);
+        box.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(argLabel, Priority.ALWAYS);
+        return box;
+    }
+
+    /** v3：工具参数摘要（与工具名分列显示，纯函数供单测）。无法识别参数键时回退单行 JSON。 */
+    static String toolArgSummary(String name, Object data) {
+        if (data == null) return "";
+        String raw = data.toString();
+        if (raw.trim().isEmpty()) return "";
+        try {
+            JsonObject o = JsonParser.parseString(raw).getAsJsonObject();
+            String[] keys;
+            if ("Grep".equals(name) || "Glob".equals(name)) {
+                keys = new String[]{"pattern", "glob", "path"};
+            } else if ("Bash".equals(name)) {
+                keys = new String[]{"command"};
+            } else if ("WebFetch".equals(name)) {
+                keys = new String[]{"url"};
+            } else if ("Skill".equals(name)) {
+                keys = new String[]{"skill", "name"};
+            } else if ("task".equals(name) || "Task".equals(name)) {
+                keys = new String[]{"description", "prompt"};
+            } else {
+                keys = new String[]{"path", "file_path", "command", "pattern", "query", "url", "skill", "description"};
+            }
+            for (String key : keys) {
+                if (o.has(key) && !o.get(key).isJsonNull() && o.get(key).isJsonPrimitive()) {
+                    String v = o.get(key).getAsString().replaceAll("\\s+", " ").trim();
+                    if (!v.isEmpty()) return v;
+                }
+            }
+            return "";
+        } catch (Exception e) {
+            return raw.replaceAll("\\s+", " ").trim();
+        }
+    }
+
+    /** v3：工具耗时展示（纯函数供单测）：<1s 用 ms，<60s 用 1 位小数秒，否则 m s。 */
+    static String formatDurationMs(long elapsedMs) {
+        long ms = Math.max(0L, elapsedMs);
+        if (ms < 1000L) return ms + "ms";
+        if (ms < 60000L) return String.format(java.util.Locale.ROOT, "%.1fs", ms / 1000.0);
+        long seconds = ms / 1000L;
+        return (seconds / 60L) + "m " + (seconds % 60L) + "s";
+    }
+
     /** 系统行（错误横幅等，MainWindow.showError 入口） */
     public void appendSystemLine(String text) {
         append("【系统】", "log-error", text, StreamKind.NONE, 0);
@@ -542,11 +748,15 @@ public class ChatView extends VBox {
     /** 追加一段输出（首段先清空占位；kind 仅记录流身份，NONE 静态行恒新起一段）；
      *  subAgentId=段主人（0=主代理，>0=子代理编号，用于流式判等与思考定稿隔离）；返回新段供流式引用登记 */
     private Seg append(String tagText, String tagColorClass, String text, StreamKind kind, int subAgentId) {
+        boolean hadSegs = !segs.isEmpty();
         if (empty) {
             getChildren().clear();
             empty = false;
         }
         Seg seg = new Seg(tagText, tagColorClass, text, kind, subAgentId);
+        if ("log-input".equals(tagColorClass) && hadSegs) {
+            seg.row.getStyleClass().add("msg-user-row-follow"); // v3：轮与轮之间额外上留白（28px 呼吸感）
+        }
         attachFocusGovernance(seg);
         segs.add(seg);
         getChildren().add(seg.row);
@@ -569,6 +779,14 @@ public class ChatView extends VBox {
      *  与 shouldCollapse 语义相反（package-private 供单测） */
     static boolean defaultExpanded(String text) {
         return !CollapsibleText.shouldCollapse(text);
+    }
+
+    /** v3 默认展开判定：工具/失败结果默认只留一行摘要（答案优先）；提问段强制展开；思考流式先展开；
+     *  其余（子代理报告/系统行）沿用长度阈值。纯函数供单测。 */
+    static boolean initiallyExpanded(String colorClass, StreamKind kind, boolean forcedExpanded, String text) {
+        if (forcedExpanded || kind == StreamKind.THINK) return true;
+        if ("log-tool".equals(colorClass) || "log-error".equals(colorClass)) return false;
+        return defaultExpanded(text);
     }
 
     /** 追加可折叠段（Node 摘要：图标+文本组合行）；正文为空则只渲染摘要行；返回新段供流式引用登记 */
@@ -602,7 +820,7 @@ public class ChatView extends VBox {
             getChildren().clear();
             empty = false;
         }
-        boolean expanded = forcedExpanded || kind == StreamKind.THINK ? true : defaultExpanded(text);
+        boolean expanded = initiallyExpanded(tagColorClass, kind, forcedExpanded, text);
         Seg seg = new Seg(tagText, tagColorClass, summary, text, expanded, kind, subAgentId);
         attachFocusGovernance(seg);
         segs.add(seg);
@@ -640,6 +858,7 @@ public class ChatView extends VBox {
             // 头部段早已布局（新段只加在尾部），layoutBounds 高度准确
             removedH += getChildren().get(i).getLayoutBounds().getHeight();
             activeStreams.removeValue(segs.get(i)); // 被截断段同步失效流引用（防增量写进已移除的段）
+            pendingToolCalls.remove(segs.get(i)); // 待结果工具卡被截断：移除登记，防持有已移除节点
         }
         segs.subList(0, excess).clear();
         getChildren().remove(0, excess); // ObservableList.remove(from, to)：与 segs 同步删
@@ -815,6 +1034,8 @@ public class ChatView extends VBox {
         label.setTextOverrun(OverrunStyle.ELLIPSIS);
         HBox box = new HBox(6);
         box.setAlignment(Pos.CENTER_LEFT);
+        box.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(label, Priority.ALWAYS);
         box.getChildren().addAll(icon, label);
         return box;
     }
@@ -831,8 +1052,10 @@ public class ChatView extends VBox {
         if (subAgentId <= 0) return summary;
         Label badge = new Label("子代理" + subAgentId);
         badge.getStyleClass().add("subagent-badge");
+        badge.setMinWidth(Region.USE_PREF_SIZE);
         HBox box = new HBox(6, badge, summary);
         box.setAlignment(Pos.CENTER_LEFT);
+        box.setMaxWidth(Double.MAX_VALUE);
         return box;
     }
 

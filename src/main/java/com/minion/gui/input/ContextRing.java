@@ -6,29 +6,31 @@ import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
-import javafx.scene.layout.VBox;
+import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.ArcType;
 import javafx.scene.shape.StrokeLineCap;
 
-/** 上下文环形进度圈（参考 Claude VSCode context 指示器）：
- *  Canvas 自绘背景环+进度弧；悬停显示"上下文大小xk,占比y%,剩余z%自动压缩"，
- *  超 30% 第二行浅色提示"点击立即压缩"（点击动作在环形圈本体，InputView 注入 onCompress）；
- *  压缩中显示"正在压缩中"且不可点击，环体旋转动画。
- *  组件本体需 FX toolkit 不单测，纯静态逻辑（arcAngle/compressable/formatInfo）由 ContextRingTest 覆盖。 */
-public class ContextRing extends Canvas {
+/**
+ * 上下文环形进度圈（v3：36px 环 + 居中百分比外显）。
+ * Canvas 自绘背景环+进度弧；悬停仍显示完整 tooltip（大小/占比/剩余自动压缩；>30% 提示点击立即压缩）；
+ * 压缩中显示旋转弧且不可点击。点击语义、阈值与纯静态逻辑保持原接口不变。
+ *
+ * 组件本体需 FX toolkit 不单测，纯静态逻辑（arcAngle/compressable/formatInfo/percentText）由单测覆盖。
+ */
+public class ContextRing extends StackPane {
 
     /** 可点击压缩阈值：超过 30% 才可点击（代码常量，不加配置项） */
     public static final double COMPRESS_HINT_PCT = 0.3;
 
-    private static final double SIZE = 24;      // 画布宽
-    private static final double HEIGHT = 38;    // 画布高（保证圆完整不裁剪：CY_RATIO*H + 半径8 + 线宽1.5 ≤ H；改 CY_RATIO 时按此公式核对）
-    private static final double CY_RATIO = 0.41; // 圆心垂直位置（相对画布高；改小=上移，改大=下移。0.36 ≈ 上移一行后再下移 3px）
-    private static final double STROKE = 3;     // 环线宽
-    private static final Color RING_BG = Color.web("#27323F");      // 背景环
-    private static final Color RING_NORMAL = Color.web("#5A6779");  // ≤30% 中性灰蓝
-    private static final Color RING_HOT = Color.web("#FF8A65");     // >30% 主题珊瑚橙
+    private static final double SIZE = 36;      // v3：环与点击区放大到 36px，中央可容纳两位百分比
+    private static final double STROKE = 3;
+    private static final Color RING_BG = Color.web("#22303F");
+    private static final Color RING_NORMAL = Color.web("#5A6779");
+    private static final Color RING_HOT = Color.web("#FF8A65");
 
+    private final Canvas canvas = new Canvas(SIZE, SIZE);
+    private final Label percentLabel = new Label("0%");
     private int used;
     private int max;
     private boolean running;
@@ -38,7 +40,7 @@ public class ContextRing extends Canvas {
 
     private final Label infoLine = new Label();
     private final Label hintLine = new Label();
-    /** 压缩中旋转动画：每秒一圈、固定弧长 300°；动画循环内每帧重绘，结束自动停 */
+    /** 压缩中旋转动画：每秒一圈、固定弧长 300°；动画循环内每帧重绘，结束自动停。 */
     private final AnimationTimer spinner = new AnimationTimer() {
         @Override public void handle(long now) {
             if (!compressing) { stop(); return; }
@@ -47,19 +49,28 @@ public class ContextRing extends Canvas {
     };
 
     public ContextRing() {
-        super(SIZE, HEIGHT);
-        VBox box = new VBox(3);
-        hintLine.setStyle("-fx-text-fill: #8B98AC;"); // 提示行浅色（需求）
+        getStyleClass().add("ctx-ring");
+        setMinSize(SIZE, SIZE);
+        setPrefSize(SIZE, SIZE);
+        setMaxSize(SIZE, SIZE);
+        percentLabel.getStyleClass().add("ctx-ring-label");
+        percentLabel.setMouseTransparent(true);
+        canvas.setMouseTransparent(true);
+        getChildren().addAll(canvas, percentLabel);
+
+        hintLine.setStyle("-fx-text-fill: #8B98AC;");
+        javafx.scene.layout.VBox box = new javafx.scene.layout.VBox(3);
         box.getChildren().addAll(infoLine, hintLine);
         Tooltip tip = new Tooltip();
         tip.setGraphic(box);
-        tip.setStyle("-fx-show-delay: 300ms;"); // 悬停即时显示（JDK8 此版本无 setShowDelay，走 CSS）
+        tip.setStyle("-fx-show-delay: 300ms;");
         Tooltip.install(this, tip);
-        // hover 微亮：重绘时按 isHover() 取亮色
+
         hoverProperty().addListener((obs, ov, nv) -> repaint(-1));
         setOnMouseClicked(e -> {
             if (compressable(compressing, running, pct()) && onCompress != null) onCompress.run();
         });
+        updateLabelAppearance();
         repaint(-1);
     }
 
@@ -70,6 +81,7 @@ public class ContextRing extends Canvas {
         this.threshold = threshold;
         this.running = running;
         refreshTooltip();
+        updateLabelAppearance();
         repaint(-1);
     }
 
@@ -77,13 +89,15 @@ public class ContextRing extends Canvas {
     public void setRunning(boolean running) {
         this.running = running;
         refreshTooltip();
+        updateLabelAppearance();
         repaint(-1);
     }
 
-    /** 压缩中状态：true 启动旋转动画，false 停止并重绘静态进度 */
+    /** 压缩中状态：true 启动旋转动画，false 停止并重绘静态进度。 */
     public void setCompressing(boolean compressing) {
         this.compressing = compressing;
-        refreshTooltip(); // 压缩中文案切换（"正在压缩中" ↔ 原文案）
+        refreshTooltip();
+        updateLabelAppearance();
         if (compressing) {
             spinner.start();
         } else {
@@ -97,8 +111,20 @@ public class ContextRing extends Canvas {
 
     private double pct() { return max > 0 ? (double) used / max : 0; }
 
-    /** 悬停信息刷新：第一行大小/占比/剩余；第二行文案优先级：压缩中 > 运行中不可压缩 > 点击立即压缩；
-     *  可见性 over || compressing（手动 /compact 可能在 ≤30% 时触发，压缩中必须显示文案） */
+    /** 中央外显的百分比文案（纯函数供单测）：0~100 取整并钳制。 */
+    static String percentText(int used, int max) {
+        int pct = max > 0 ? (int) Math.round(used * 100.0 / max) : 0;
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        return pct + "%";
+    }
+
+    private void updateLabelAppearance() {
+        percentLabel.setText(percentText(used, max));
+        percentLabel.getStyleClass().remove("hot");
+        if (compressing || pct() > COMPRESS_HINT_PCT) percentLabel.getStyleClass().add("hot");
+    }
+
     private void refreshTooltip() {
         infoLine.setText(formatInfo(used, max, threshold));
         boolean over = pct() > COMPRESS_HINT_PCT;
@@ -112,25 +138,25 @@ public class ContextRing extends Canvas {
     }
 
     private void repaint(long nowMs) {
-        GraphicsContext gc = getGraphicsContext2D();
-        double w = getWidth(), h = getHeight();
+        GraphicsContext gc = canvas.getGraphicsContext2D();
+        double w = SIZE, h = SIZE;
         gc.clearRect(0, 0, w, h);
-        double cx = w / 2;          // 水平居中
-        double cy = h * CY_RATIO;   // 垂直位置由 CY_RATIO 决定（改小=上移，改大=下移）
+        double cx = w / 2;
+        double cy = h / 2;
         double r = Math.min(w, h) / 2 - STROKE / 2 - 0.5;
         gc.setLineWidth(STROKE);
         gc.setStroke(RING_BG);
-        gc.strokeOval(cx - r, cy - r, 2 * r, 2 * r); // 背景环
+        gc.strokeOval(cx - r, cy - r, 2 * r, 2 * r);
         gc.setLineCap(StrokeLineCap.ROUND);
         if (compressing) {
-            double start = nowMs < 0 ? 0 : (nowMs % 1000) / 1000.0 * 360; // 每秒一圈
+            double start = nowMs < 0 ? 0 : (nowMs % 1000) / 1000.0 * 360;
             gc.setStroke(RING_HOT);
             gc.strokeArc(cx - r, cy - r, 2 * r, 2 * r, start, 300, ArcType.OPEN);
             return;
         }
         double p = pct();
         Color c = p > COMPRESS_HINT_PCT ? RING_HOT : RING_NORMAL;
-        if (isHover()) c = c.brighter(); // hover 微亮
+        if (isHover()) c = c.brighter();
         gc.setStroke(c);
         gc.strokeArc(cx - r, cy - r, 2 * r, 2 * r, -90, arcAngle(p), ArcType.OPEN);
     }

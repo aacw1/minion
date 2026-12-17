@@ -249,4 +249,14 @@ public class RunningIndicatorTest {
         RetryProgress p = RetryProgress.ofNetwork(3, "网络超时", "请求超时：60 秒内未收到模型输出");
         assertEquals("请求超时：60 秒内未收到模型输出", RunningIndicator.copyText(p));
     }
+
+    /** v3：运行胶囊右侧已用时格式（纯函数）：负数按 0，进位与补零稳定。 */
+    @Test
+    public void formatElapsed_mmss() {
+        assertEquals("0:00", RunningIndicator.formatElapsed(-500));
+        assertEquals("0:00", RunningIndicator.formatElapsed(0));
+        assertEquals("0:09", RunningIndicator.formatElapsed(9999));
+        assertEquals("1:05", RunningIndicator.formatElapsed(65000));
+        assertEquals("61:01", RunningIndicator.formatElapsed(3661000));
+    }
 }

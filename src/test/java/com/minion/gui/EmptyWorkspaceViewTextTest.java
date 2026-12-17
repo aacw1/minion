@@ -9,11 +9,14 @@ public class EmptyWorkspaceViewTextTest {
 
     @Test
     public void copy_matchesApprovedDesign() {
-        assertEquals("先创建一个工作空间", EmptyWorkspaceView.TITLE);
-        assertEquals("工作空间决定了助手能在哪里读写文件", EmptyWorkspaceView.SUBTITLE);
-        assertEquals("需要读写的文件，要放进工作空间目录", EmptyWorkspaceView.POINT_FILES);
-        assertEquals("所有输出的文件也都会写在工作空间目录", EmptyWorkspaceView.POINT_OUTPUT);
+        assertEquals("开始使用", EmptyWorkspaceView.EYEBROW);
+        assertEquals("还没有工作空间", EmptyWorkspaceView.TITLE);
+        assertEquals("工作空间是 minion 的文件边界 —— 读取、写入和所有输出都发生在它指向的项目目录里。",
+                EmptyWorkspaceView.LEAD);
+        assertEquals("选择一个已存在的项目文件夹作为工作空间", EmptyWorkspaceView.POINT_DIRECTORY);
+        assertEquals("可填项目主说明文件与技能目录（可选）", EmptyWorkspaceView.POINT_OPTIONAL);
+        assertEquals("首个工作空间自动成为当前工作空间", EmptyWorkspaceView.POINT_CURRENT);
         assertEquals("新建工作空间", EmptyWorkspaceView.BUTTON_CREATE);
-        assertEquals("项目路径须为已存在的文件夹", EmptyWorkspaceView.NOTE);
+        assertEquals("所有文件读写都限制在工作空间目录内", EmptyWorkspaceView.NOTE);
     }
 }

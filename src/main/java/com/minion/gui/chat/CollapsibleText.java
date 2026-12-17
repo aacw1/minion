@@ -23,7 +23,8 @@ public class CollapsibleText extends VBox {
     private final HBox toggle;          // 摘要行（可点击）
     private final SVGPath chevron;      // 折叠态指示（expand_more/chevron_right）
     private final Label state;          // 「收起」/「展开（N 字符）」
-    private final Node summaryNode;     // 摘要（String 构造时 = Label）
+    private Node summaryNode;           // 摘要（v3：工具结果到达时可替换为成功/失败头部）
+    private Node trailing;              // 可选尾部信息（如工具耗时），位于状态文字之前
     private String text; // 流式思考段需更新，不可 final
     private boolean expanded;
     /** 流式写入中（P1-4）：内容体走 setStreamText（跳过每帧精校），其余路径走 setDisplayText */
@@ -45,13 +46,19 @@ public class CollapsibleText extends VBox {
         IconFactory.size(chevron, 12);
         state = new Label();
         state.getStyleClass().add("log-collapse-toggle");
+        state.setMinWidth(Region.USE_PREF_SIZE); // 收起/展开二字不允许被长工具参数挤成省略号
         toggle = new HBox(6);
         toggle.getStyleClass().addAll("log-collapse-toggle", "collapse-header");
         toggle.setAlignment(Pos.CENTER_LEFT);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        // 头部：摘要左，状态与箭头右（箭头在右更符合「可展开卡片」的阅读习惯）
-        toggle.getChildren().addAll(summaryNode, spacer, state, chevron);
+        toggle.setFocusTraversable(true); // 键盘可达：Tab 聚焦后 Enter/Space 切换
+        toggle.setOnKeyPressed(e -> {
+            if ((e.getCode() == javafx.scene.input.KeyCode.ENTER || e.getCode() == javafx.scene.input.KeyCode.SPACE)
+                    && text != null && !text.trim().isEmpty()) {
+                e.consume();
+                setExpanded(!expanded);
+            }
+        });
+        rebuildHeader();
         toggle.setOnMouseClicked(e -> {
             if (text != null && !text.trim().isEmpty()) setExpanded(!expanded);
         });
@@ -67,6 +74,33 @@ public class CollapsibleText extends VBox {
 
     /** 内容体（焦点治理等需要直接访问内部 TextArea 的场景） */
     public MessageTextArea contentArea() { return content; }
+
+    /** v3：工具结果到达时就地替换摘要头（成功/失败图标与耗时）；不重建卡片节点 */
+    public void setSummary(Node summary) {
+        if (summary == null) return;
+        summaryNode = summary;
+        rebuildHeader();
+    }
+
+    /** v3：设置可选尾部信息（如工具耗时），位于弹性空白与展开/收起文字之间 */
+    public void setTrailing(Node node) {
+        trailing = node;
+        rebuildHeader();
+    }
+
+    /** v3：工具调用与结果合并后就地替换正文（折叠态仍遵守懒挂载，不提前把文本交给 TextArea） */
+    public void setStaticText(String t) {
+        this.text = t == null ? "" : t;
+        update();
+    }
+
+    private void rebuildHeader() {
+        toggle.getChildren().clear();
+        HBox.setHgrow(summaryNode, Priority.ALWAYS); // 摘要吃满剩余宽度，内部参数自行省略；状态/耗时固定靠右
+        toggle.getChildren().add(summaryNode);
+        if (trailing != null) toggle.getChildren().add(trailing);
+        toggle.getChildren().addAll(state, chevron);
+    }
 
     public boolean isExpanded() { return expanded; }
 
@@ -120,7 +154,7 @@ public class CollapsibleText extends VBox {
         state.setManaged(hasText);
         if (hasText) {
             chevron.setContent(expanded ? IconFactory.CHEVRON_DOWN_PATH : IconFactory.CHEVRON_RIGHT_PATH);
-            state.setText(expanded ? "收起" : "展开（" + text.length() + " 字符）");
+            state.setText(expanded ? "收起" : "展开");
         }
     }
 

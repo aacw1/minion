@@ -66,8 +66,8 @@ public class InputView extends VBox {
     private final Button uploadButton = new Button();
     /** 键盘空输入提示浮层：悬浮输入框上方居中，3 秒自动淡出（不占布局、鼠标穿透） */
     private final Label inputToast = new Label();
-    /** 输入框下方快捷键提示（纯展示，不参与交互） */
-    private final Label composerHint = new Label();
+    /** 输入框下方快捷键提示（v3：键帽 HBox，纯展示，不参与交互） */
+    private final HBox composerHint = new HBox(5);
     private final FadeTransition toastIn = new FadeTransition(Duration.millis(150), inputToast);
     private final PauseTransition toastHold = new PauseTransition(Duration.millis(3000));
     private final FadeTransition toastOut = new FadeTransition(Duration.millis(250), inputToast);
@@ -141,8 +141,8 @@ public class InputView extends VBox {
         uploadButton.setTooltip(new Tooltip("上传图片 (最多" + ImagePart.MAX_IMAGES + "张, 每张≤" + (ImagePart.MAX_FILE_BYTES / 1024 / 1024) + "MB)"));
         uploadButton.setOnAction(e -> chooseImages());
 
-        sendButton.setMinSize(36, 36);
-        sendButton.setPrefSize(36, 36);
+        sendButton.setMinSize(40, 40);
+        sendButton.setPrefSize(40, 40);
         sendButton.setOnAction(e -> onAction(true)); // 鼠标点击：唯一可触发 STOP 的路径
         // 方块按钮鼠标专用：按钮聚焦时 Space/Enter 的键盘激活在 STOP 模式一律拦截（其他模式保持 JavaFX 默认行为）
         sendButton.addEventFilter(KeyEvent.ANY, e -> {
@@ -232,6 +232,7 @@ public class InputView extends VBox {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         HBox bottomRow = new HBox(8);
+        bottomRow.setAlignment(Pos.CENTER_LEFT);
         bottomRow.getChildren().addAll(uploadButton, contextRing, spacer, sendButton);
         frame.getChildren().addAll(composer, bottomRow);
 
@@ -677,10 +678,48 @@ public class InputView extends VBox {
         } else {
             input.setPromptText("输入消息…");
         }
-        String sendKey = sendKeyLabel(config.enterSends());
-        composerHint.setText(sendKey + " 发送  ·  "
-                + (config.enterSends() ? "Shift+Enter 换行" : "Enter 换行")
-                + "  ·  @ 引用文件  ·  / 命令");
+        refreshComposerHint(config.enterSends());
+    }
+
+    /** 输入区下方 hint 的纯文本口径（纯函数供单测；键帽渲染由 refreshComposerHint 负责） */
+    static String composerHintText(boolean enterSends) {
+        return sendKeyLabel(enterSends) + " 发送  ·  "
+                + newlineKeyLabel(enterSends) + " 换行  ·  @ 引用文件  ·  / 命令";
+    }
+
+    /** 换行键文案（纯函数供单测）：Enter 发送模式 = Ctrl+Enter；Ctrl+Enter 发送模式 = Enter */
+    static String newlineKeyLabel(boolean enterSends) {
+        return enterSends ? "Ctrl+Enter" : "Enter";
+    }
+
+    /** v3：把提示行重建为键帽 + 文本交替的 HBox（JavaFX 无富文本 Label，按键与说明分样式） */
+    private void refreshComposerHint(boolean enterSends) {
+        composerHint.getChildren().clear();
+        appendHintKeys(enterSends ? new String[]{"Enter"} : new String[]{"Ctrl", "Enter"});
+        appendHintText("发送");
+        appendHintText("·");
+        appendHintKeys(enterSends ? new String[]{"Ctrl", "Enter"} : new String[]{"Enter"});
+        appendHintText("换行");
+        appendHintText("·");
+        appendHintKeys(new String[]{"@"});
+        appendHintText("引用文件");
+        appendHintText("·");
+        appendHintKeys(new String[]{"/"});
+        appendHintText("命令");
+    }
+
+    private void appendHintKeys(String... keys) {
+        for (String key : keys) {
+            Label k = new Label(key);
+            k.getStyleClass().add("kbd");
+            composerHint.getChildren().add(k);
+        }
+    }
+
+    private void appendHintText(String text) {
+        Label t = new Label(text);
+        t.getStyleClass().add(text.equals("·") ? "hint-sep" : "hint-label");
+        composerHint.getChildren().add(t);
     }
 
     /** 按钮模式 → 背景样式类：发送/补充/回答=珊瑚主按钮；空输入=深色弱按钮；运行中=珊瑚终止按钮 */
@@ -697,8 +736,8 @@ public class InputView extends VBox {
         }
     }
 
-    /** 当前发送键模式下该按键事件是否为「发送」：默认=Ctrl+Enter（精确修饰键语义，同 KeyCodeCombination）；
-     *  Enter 发送模式=纯 Enter。弹层打开时由事件过滤器分流，不算发送 */
+    /** 当前发送键模式下该按键事件是否为「发送」：enterSends=true → 纯 Enter；false → Ctrl+Enter
+     *  （精确修饰键语义，同 KeyCodeCombination）。弹层打开时由事件过滤器分流，不算发送 */
     static boolean isSendKey(KeyCode code, boolean ctrl, boolean shift, boolean alt, boolean meta, boolean enterSends) {
         if (code != KeyCode.ENTER) return false;
         if (enterSends) return !ctrl && !shift && !alt && !meta;

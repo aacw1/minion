@@ -71,6 +71,8 @@ public final class IconFactory {
     public static final String PLUS_PATH = "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z";
     /** warning（三角叹号：确认卡片 / 警告横幅） */
     public static final String ALERT_PATH = "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
+    /** folder（工作空间面包屑，v3 界面优化） */
+    public static final String FOLDER_PATH = "M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z";
 
     // ---- 工厂方法（样式类在 theme.css 定义颜色） ----
 
@@ -105,6 +107,7 @@ public final class IconFactory {
     public static SVGPath spark() { return create(SPARK_PATH, "icon-spark"); }
     public static SVGPath plus() { return create(PLUS_PATH, "icon-plus"); }
     public static SVGPath alert() { return create(ALERT_PATH, "icon-alert"); }
+    public static SVGPath folder() { return create(FOLDER_PATH, "icon-folder"); }
 
     /** 按 24×24 viewport 缩放到目标像素（scale = px/24） */
     public static void size(SVGPath icon, double px) {
