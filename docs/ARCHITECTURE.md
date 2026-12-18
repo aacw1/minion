@@ -77,7 +77,7 @@ com.minion
 
 | 类 | 职责 |
 |---|---|
-| LlmClient / DeepSeekClient | SSE 流式请求（内置 deepseek/qwen 思考参数适配）；HTTP 连接 30s / 读取 300s（写死常量）；识别 HTTP 200 的 SSE error 事件（`event: error` 行 + 单行 `data:` JSON；普通 `data:` 帧内的单行 `error` 也识别）经 `StreamHandler.onServerError` 上报，不改流式解析/异常分类 |
+| LlmClient / DeepSeekClient | SSE 流式请求（内置 deepseek/qwen 思考参数适配）；HTTP 连接 30s / 读取 300s（写死常量）；首增量看门狗 240s（从发出请求到首个有效增量，超时抛 TIMEOUT 进长重试；首个增量到达后由 READ_TIMEOUT 管 chunk 间隔）；识别 HTTP 200 的 SSE error 事件（`event: error` 行 + 单行 `data:` JSON；普通 `data:` 帧内的单行 `error` 也识别）经 `StreamHandler.onServerError` 上报，不改流式解析/异常分类 |
 | Message | 消息模型（role/content/reasoningContent/toolCalls/toolCallId/name/summary/ts/images）；ts 为创建时间戳（毫秒，四个工厂方法打点，随会话 JSON 落盘，旧数据 ts==0 向后兼容）；assistant 的 reasoningContent 必须原样回传（DeepSeek 硬性要求）；user 带图时 toApiJson 输出 content 数组（text + image_url，OpenAI 兼容视觉协议） |
 | ImagePart | 图片内容块（mime/base64/name；MAX_FILE_BYTES=5MB、MAX_IMAGES=3、IMAGE_TOKENS=500 粗估；displayText 拼「图片：<名>」占位） |
 | ToolCall / Usage / UsageTracker | 工具调用增量解析；按轮+会话累计 input/output/thinking |
@@ -212,6 +212,7 @@ com.minion
 | Grep/Glob 遍历预算 MAX_MILLIS / MAX_ENTRIES / MAX_DEPTH | 30s / 200000 项 / 64 层 | WalkBudget |
 | HTTP 连接超时 CONNECT_TIMEOUT | 30s | DeepSeekClient.java |
 | HTTP 读取超时 READ_TIMEOUT | 300s | DeepSeekClient.java |
+| 首增量超时 firstTokenTimeoutMs | 240s（硬编码，单测可覆写） | DeepSeekClient.java |
 | 数据库连接超时 LOGIN_TIMEOUT_SECONDS | 10s | DbExecutor |
 | 数据库查询超时 QUERY_TIMEOUT_SECONDS | 300s | DbExecutor |
 | 数据库结果行数上限 MAX_ROWS（探测截断 101） | 100 行 | DbExecutor |

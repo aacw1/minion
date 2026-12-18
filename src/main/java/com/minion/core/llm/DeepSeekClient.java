@@ -32,8 +32,9 @@ public class DeepSeekClient implements LlmClient {
     private static final int CONNECT_TIMEOUT = 30;
     private static final int READ_TIMEOUT = 300;
 
-    /** 首增量等待上限默认值：60s 内没收到任何有效增量即判定请求卡死 */
-    private static final long DEFAULT_FIRST_TOKEN_TIMEOUT_MS = 60_000L;
+    /** 首增量等待上限默认值：240s 内没收到任何有效增量即判定请求卡死
+     *  （公司内网到首条消息常超过 60s，2026-12-18 由 60s 调整为 240s，其余超时不变） */
+    private static final long DEFAULT_FIRST_TOKEN_TIMEOUT_MS = 240_000L;
 
     /** 连续畸形 SSE 帧阈值：网关/代理插入心跳、半截 JSON、HTML 错误页时跳过；
      *  连续达到该值才升级为可重试异常（零输出）或降级为正常完成（已有正文/思考） */

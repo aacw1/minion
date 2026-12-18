@@ -460,6 +460,17 @@ public class DeepSeekClientTest {
         }
     }
 
+    /** 默认首增量阈值：240s（公司内网到首条消息常超过 60s；连接 30s / 读取 300s 不变） */
+    @Test
+    public void defaultFirstTokenTimeout_is240Seconds() {
+        DeepSeekClient c = newClient();
+        try {
+            assertEquals(240_000L, c.firstTokenTimeoutMs);
+        } finally {
+            c.close();
+        }
+    }
+
     /** 阈值内正常吐字：看门狗不得干扰流式（子线程提前 cancel，后续 chunk 照常） */
     @Test
     public void streamChat_firstDeltaInTime_watchdogStaysQuiet() throws Exception {
