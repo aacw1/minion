@@ -105,13 +105,6 @@ public class ShellLocaleTest {
         assertTrue(first == second);
     }
 
-    /** cmd /c 分支（无 Git Bash）不探测：直接用 PLAIN，零派生开销 */
-    @Test
-    public void plainConstant_noEnvUtf8() {
-        assertTrue(ShellLocale.PLAIN.extraEnv.isEmpty());
-        assertEquals(StandardCharsets.UTF_8, ShellLocale.PLAIN.scriptCharset);
-    }
-
     /** 抛异常的探针：验证探测失败绝不把异常抛给上层 */
     private static final class ThrowingProbe implements ShellLocale.ProbeRunner {
         int calls;

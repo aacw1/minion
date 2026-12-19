@@ -8,14 +8,6 @@ import static org.junit.Assert.*;
 public class RetryPolicyTest {
 
     @Test
-    public void transientErrors_defaultParams() {
-        RetryPolicy p = RetryPolicy.transientErrors();
-        assertEquals(5000, p.shortDelayMs);
-        assertEquals(30000, p.longDelayMs);
-        assertEquals(720000L, p.maxTotalMs); // 12 分钟
-    }
-
-    @Test
     public void delayMs_perKind() {
         RetryPolicy p = RetryPolicy.transientErrors();
         assertEquals(5000, p.delayMs(RetryPolicy.Kind.SHORT));

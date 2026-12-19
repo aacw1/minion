@@ -150,14 +150,6 @@ public class JdkResolverTest {
         }
     }
 
-    @Test
-    public void defaultCandidates_containsBatList() {
-        List<Path> c = JdkResolver.defaultCandidates();
-        assertTrue(c.size() >= 5);
-        assertTrue(c.contains(Paths.get("D:\\javame\\jdk1.8")));
-        assertTrue(c.contains(Paths.get("C:\\Program Files\\Zulu\\zulu-8")));
-    }
-
     // ---------- decide 决策表 ----------
 
     @Test

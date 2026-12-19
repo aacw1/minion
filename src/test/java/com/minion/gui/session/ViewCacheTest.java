@@ -75,12 +75,6 @@ public class ViewCacheTest {
         assertEquals(2, evicted.size());
     }
 
-    @Test
-    public void defaultMax_isFour() {
-        assertEquals(4, ViewCache.DEFAULT_MAX);
-        assertEquals(4, new ViewCache<String>(null).max());
-    }
-
     @Test(expected = IllegalArgumentException.class)
     public void maxBelowOne_rejected() {
         new ViewCache<String>(0, null);

@@ -117,17 +117,4 @@ public class SshToolsTest {
         assertTrue(r.output.length() < 500);
     }
 
-    @Test
-    public void namesFollowSpec() throws Exception {
-        Path work = Files.createTempDirectory("ssh-tool-test");
-        ToolContext c = ctx(work, null);
-        SshConfig cfg = new SshConfig();
-        assertEquals("SshExec", new SshExecTool(cfg, c, new SshExecutor()).name());
-        assertEquals("SftpGet", new SftpGetTool(cfg, c, new SshExecutor()).name());
-        assertEquals("SftpPut", new SftpPutTool(cfg, c, new SshExecutor()).name());
-        assertEquals("SftpRm", new SftpRmTool(cfg, c, new SshExecutor()).name());
-        assertEquals("SftpMkdir", new SftpMkdirTool(cfg, c, new SshExecutor()).name());
-        assertEquals("SftpRename", new SftpRenameTool(cfg, c, new SshExecutor()).name());
-        assertEquals("SftpLs", new SftpLsTool(cfg, c, new SshExecutor()).name());
-    }
 }

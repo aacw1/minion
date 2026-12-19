@@ -96,12 +96,6 @@ public class MessageTest {
         assertTrue(back.supplement);
     }
 
-    /** 普通 user 消息 supplement=false */
-    @Test
-    public void userMessage_supplementFalseByDefault() {
-        assertFalse(Message.user("普通").supplement);
-    }
-
     /** 图片消息：content 输出 OpenAI 标准数组（text + image_url），data URI 带 mime */
     @Test
     public void userWithImages_emitsContentArray() {

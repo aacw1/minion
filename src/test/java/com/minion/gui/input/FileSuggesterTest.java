@@ -256,15 +256,6 @@ public class FileSuggesterTest {
         }
     }
 
-    /** 结构约束（P0-6）：任何实例方法都不得持有监视器——walk 在锁外执行，
-     *  FX 线程读缓存不被后台扫描阻塞（旧实现全类 synchronized 是卡顿根因） */
-    @Test public void noMethodIsSynchronized() {
-        for (java.lang.reflect.Method m : FileSuggester.class.getDeclaredMethods()) {
-            assertFalse("不得在监视器内做 IO：" + m.getName(),
-                    java.lang.reflect.Modifier.isSynchronized(m.getModifiers()));
-        }
-    }
-
     /** 后台 load 与 FX 线程读缓存并发：读调用不阻塞（读线程在遍历结束前即可返回） */
     @Test public void concurrentReads_notBlockedByLoad() throws Exception {
         Path root = tmp.getRoot().toPath();

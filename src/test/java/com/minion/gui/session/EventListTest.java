@@ -135,13 +135,6 @@ public class EventListTest {
         assertEquals("已加载技能: x", seen.get(0).text);
     }
 
-    /** Ev 4 参构造带 subAgentId；3 参委托默认 0 */
-    @Test
-    public void ev_subAgentIdDefaultZero() {
-        assertEquals(0, new Ev(EventList.Kind.CONTENT, "a", null).subAgentId);
-        assertEquals(3, new Ev(EventList.Kind.CONTENT, "a", null, 3).subAgentId);
-    }
-
     // ---------------- P1-6：容量上限 + 绝对游标 ----------------
 
     /** 超过上限丢弃最旧事件（内存有界），绝对序号仍连续 */

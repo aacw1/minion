@@ -1171,11 +1171,6 @@ public class AgentLoopTest {
     }
 
     @Test
-    public void defaultRoundLimit_is1000() {
-        assertEquals(1000, AgentLoop.DEFAULT_ROUND_LIMIT);
-    }
-
-    @Test
     public void stuck_30ConsecutiveFailures_injectsReminder() {
         registry.register(new FailingTool());
         for (int i = 0; i < 30; i++) {

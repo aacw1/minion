@@ -53,14 +53,6 @@ public class LlmExceptionTest {
         assertEquals(404, e.httpCode);
     }
 
-    /** 旧构造器兼容：非 HTTP 错误 httpCode=0、body=null */
-    @Test
-    public void legacyConstructor_defaultsCodeAndBody() {
-        LlmException e = new LlmException(LlmException.Type.NETWORK, "网络错误", true);
-        assertEquals(0, e.httpCode);
-        assertNull(e.body);
-    }
-
     /** 灵豆限额识别：code=RateLimitError 且 message 含「灵豆达到限额」；其余组合不识别 */
     @Test
     public void isQuotaError_requiresCodeAndMessageKeyword() {

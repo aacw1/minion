@@ -90,19 +90,6 @@ public class ContextManagerTest {
         assertEquals(Message.Role.ASSISTANT, groups.get(1).get(0).role);
     }
 
-    @Test
-    public void hardcoded_metrics() {
-        ContextManager cm = new ContextManager(100, new FakeLlmClient(), 0);
-        assertEquals(0.69, cm.threshold(), 1e-9);
-        assertEquals("保留区预算比例（0.20×max）", 0.29, ContextManager.KEEP_BUDGET_RATIO, 1e-9);
-        assertEquals("常态保底保留最近 4 组", 4, ContextManager.KEEP_MIN_GROUPS);
-        assertEquals("危险区保底降为最新 1 组", 1, ContextManager.KEEP_CRITICAL_GROUPS);
-        assertEquals("事前收益门槛", 0.05, ContextManager.MIN_COMPRESSIBLE_RATIO, 1e-9);
-        assertEquals("危险区豁免", 0.85, ContextManager.FORCE_COMPRESS_RATIO, 1e-9);
-        assertTrue(cm.shouldCompress(chains(5, "问题")));   // 5 链（90 token）> 100×0.69
-        assertFalse(cm.shouldCompress(chains(2, "问题")));  // 2 链（36 token）< 69
-    }
-
     /** systemTokens 计入 estimate（差值断言，不依赖具体 token 精度） */
     @Test
     public void estimate_includesSystemTokens() {

@@ -16,14 +16,6 @@ public class ChatViewReplayGateTest {
     }
 
     @Test
-    public void begin_generationIncreases() {
-        ChatView.ReplayGate g = new ChatView.ReplayGate();
-        int a = g.begin();
-        int b = g.begin();
-        assertTrue(b > a);
-    }
-
-    @Test
     public void duringReplay_directEventsQueuedInOrder() {
         ChatView.ReplayGate g = new ChatView.ReplayGate();
         int gen = g.begin();

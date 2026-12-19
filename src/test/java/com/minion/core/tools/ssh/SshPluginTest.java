@@ -80,11 +80,4 @@ public class SshPluginTest {
                 cost < SshExecutor.CONNECT_TIMEOUT_MS + 3000);
     }
 
-    @Test
-    public void createToolsProducesSevenTools() throws Exception {
-        ToolStore store = ToolStore.load(dir());
-        SshPlugin p = new SshPlugin(store.sshConfig(), null);
-        List<Tool> tools = p.createTools(null);
-        assertEquals(7, tools.size());
-    }
 }

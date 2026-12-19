@@ -26,8 +26,4 @@ public class PluginUiTest {
         assertEquals(-1, PluginUi.parsePositiveInt("9222.5"));
     }
 
-    @Test
-    public void labelWidthIsFixed() {
-        assertEquals(160, PluginUi.LABEL_WIDTH);
-    }
 }

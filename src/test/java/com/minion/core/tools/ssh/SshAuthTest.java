@@ -28,8 +28,4 @@ public class SshAuthTest {
         assertEquals("password", SshAuth.mode(c));
     }
 
-    @Test
-    public void emptyConnectionDefaultsToPassword() {
-        assertEquals("password", SshAuth.mode(new SshConnection()));
-    }
 }

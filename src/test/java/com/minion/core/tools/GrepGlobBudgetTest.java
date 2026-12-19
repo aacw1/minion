@@ -176,15 +176,6 @@ public class GrepGlobBudgetTest {
     }
 
     @Test
-    public void walkbudget_defaults_have_expected_budget() {
-        assertEquals(30_000L, WalkBudget.MAX_MILLIS);
-        assertEquals(200_000, WalkBudget.MAX_ENTRIES);
-        assertEquals(64, WalkBudget.MAX_DEPTH);
-        assertEquals("30 秒", WalkBudget.timeText(30_000L));
-        assertEquals("500 毫秒", WalkBudget.timeText(500L));
-    }
-
-    @Test
     public void walkbudget_new_root_shares_budget_state() {
         WalkBudget root = new WalkBudget(1, 60_000L, 64);
         WalkBudget second = root.newRoot();

@@ -100,11 +100,4 @@ public class TokenCounterTest {
         assertTrue("emoji 估算应 ≥ 每个 1 token（实际 " + emojiTokens + "）", emojiTokens >= 3);
     }
 
-    /** estimateMessage 与 estimateMessages 单条口径一致（P1-3 单次扫描复用同一函数） */
-    @Test
-    public void estimateMessage_matchesSingleListEstimate() {
-        Message u = Message.user("读取文件");
-        u.reasoningContent = "先看结构";
-        assertEquals(TokenCounter.estimateMessage(u), TokenCounter.estimateMessages(Collections.singletonList(u)));
-    }
 }

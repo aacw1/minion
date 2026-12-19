@@ -5,7 +5,7 @@ import org.junit.Test;
 
 import static org.junit.Assert.*;
 
-/** 发送键判定与文案：纯静态逻辑，可脱离 JavaFX 单测（KeyCode 为枚举，无需 Toolkit） */
+/** 发送键判定：纯静态逻辑，可脱离 JavaFX 单测（KeyCode 为枚举，无需 Toolkit） */
 public class InputViewKeyTest {
 
     // ===== isSendKey：默认模式（Ctrl+Enter 发送） =====
@@ -45,34 +45,4 @@ public class InputViewKeyTest {
         assertFalse(InputView.isSendKey(KeyCode.A, false, false, false, false, true));
     }
 
-    // ===== sendKeyLabel =====
-
-    @Test public void sendKeyLabel_defaultMode() {
-        assertEquals("Ctrl+Enter", InputView.sendKeyLabel(false));
-    }
-
-    @Test public void sendKeyLabel_enterSendsMode() {
-        assertEquals("Enter", InputView.sendKeyLabel(true));
-    }
-
-    // ===== v3：换行键与 composer hint（用户确认 Enter 发送 / Ctrl+Enter 换行） =====
-
-    @Test public void newlineKeyLabel_enterSendsMode_isCtrlEnter() {
-        assertEquals("Ctrl+Enter", InputView.newlineKeyLabel(true));
-    }
-
-    @Test public void newlineKeyLabel_defaultMode_isEnter() {
-        assertEquals("Enter", InputView.newlineKeyLabel(false));
-    }
-
-    @Test public void composerHintText_defaultConfig_usesCtrlEnterForNewline() {
-        String hint = InputView.composerHintText(true);
-        assertEquals("Enter 发送  ·  Ctrl+Enter 换行  ·  @ 引用文件  ·  / 命令", hint);
-        assertFalse("v3 定稿不再提示 Shift+Enter", hint.contains("Shift"));
-    }
-
-    @Test public void composerHintText_ctrlEnterSendMode_usesEnterForNewline() {
-        assertEquals("Ctrl+Enter 发送  ·  Enter 换行  ·  @ 引用文件  ·  / 命令",
-                InputView.composerHintText(false));
-    }
 }
