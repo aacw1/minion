@@ -47,7 +47,7 @@ public class ExcelWriteTool extends ExcelTool {
                 + "编号/前导零/超长数字请用字符串写入（数字会按 Excel 数值精度存储）。"
                 + "header 默认 true（首行加粗浅灰、冻结首行）；autoWidth 默认 true。"
                 + "公式会计算缓存值，生成后可直接用 ExcelRead 读取。"
-                + "只支持 .xlsx（不写 .xls/.xlsm）；覆盖已有文件会弹确认。"
+                + "只支持 .xlsx（不写 .xls/.xlsm）；覆盖已有文件可能需确认。"
                 + "上限：" + ExcelSupport.MAX_WRITE_ROWS + " 行/表、"
                 + ExcelSupport.MAX_WRITE_COLS + " 列/表、"
                 + ExcelSupport.MAX_WRITE_CELLS + " 单元格/次。";

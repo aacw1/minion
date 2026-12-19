@@ -42,7 +42,7 @@ public class DocxEditTool extends DocxTool {
                 + "tableCells 数组 [{table, row, col, text}] 按 1-based 表格/行/列改单元格"
                 + "（只支持正文顶层表格；text 可为空串清空）；"
                 + "appendMarkdown 把一段 Markdown 追加到文末（语法同 DocxWrite）。"
-                + "至少提供一项操作。修改已有文件会弹确认；只支持 .docx，不支持 .doc/.docm。";
+                + "至少提供一项操作。修改已有文件可能需确认；只支持 .docx，不支持 .doc/.docm。";
     }
 
     @Override

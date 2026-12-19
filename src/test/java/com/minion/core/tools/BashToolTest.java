@@ -68,6 +68,17 @@ public class BashToolTest {
     }
 
     @Test
+    public void schemaAndDescription_declareTimeoutAndCdSemantics() {
+        JsonObject props = bash.schema().getAsJsonObject("properties");
+        assertEquals("integer", props.getAsJsonObject("timeoutSeconds").get("type").getAsString());
+        assertTrue(props.getAsJsonObject("command").has("description"));
+        assertTrue(props.getAsJsonObject("timeoutSeconds").has("description"));
+        assertTrue(bash.description().contains("纯 cd"));
+        assertTrue(bash.description().contains("不会持久化"));
+        assertTrue(bash.description().contains("可能需确认"));
+    }
+
+    @Test
     public void execute_echo() throws Exception {
         ToolResult r = bash.execute(args("{\"command\":\"echo hello-from-minion\"}"));
         assertTrue(r.ok);

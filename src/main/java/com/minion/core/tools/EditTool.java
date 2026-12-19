@@ -36,13 +36,20 @@ public class EditTool implements Tool {
     public String name() { return "Edit"; }
 
     @Override
-    public String description() { return "在文件中做精确字符串替换，需严格匹配原文"; }
+    public String description() {
+        return "在已有文本中按字面量替换（非正则），保留原编码与换行。"
+                + "oldString 默认须唯一匹配；多处匹配设 replaceAll=true；newString 为空串表示删除。";
+    }
 
     @Override
     public JsonObject schema() {
-        return SchemaGenerator.objectSchema("编辑文件",
-                new String[]{"path", "oldString", "newString", "replaceAll"},
-                new String[]{"path", "oldString", "newString"});
+        return SchemaGenerator.builder("编辑已有文本文件")
+                .string("path", "已有文件路径（相对会话当前目录）")
+                .string("oldString", "待替换的字面量（不能为空；非正则）")
+                .string("newString", "替换后的字面量；空串表示删除")
+                .booleanProp("replaceAll", "是否替换全部匹配，默认 false；oldString 多处匹配时必须为 true")
+                .required("path", "oldString", "newString")
+                .build();
     }
 
     @Override

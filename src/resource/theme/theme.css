@@ -537,6 +537,16 @@
 }
 .tool-card .collapse-header { -fx-padding: 0 10 0 11; -fx-min-height: 40; }
 .tool-card .collapse-header:hover { -fx-background-color: #111A24; -fx-background-radius: 9; }
+.tool-card .tool-detail {
+    -fx-background-color: #0B1017;
+    -fx-background-radius: 0 0 9 9;
+    -fx-padding: 8 14 12 14;
+    -fx-spacing: 10;
+    -fx-border-color: #17212C transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+.collapse-section { -fx-spacing: 4; }
+.collapse-section-title { -fx-text-fill: #7E8CA1; -fx-font-size: 11.5px; -fx-font-weight: bold; }
 .tool-card .log-summary-text {
     -fx-font-family: "Consolas";
     -fx-font-size: 13px;
@@ -549,9 +559,7 @@
     -fx-font-family: "Consolas";
     -fx-font-size: 12.5px;
     -fx-text-fill: #B9C6D8;
-    -fx-padding: 8 14 10 14;
-    -fx-border-color: #17212C transparent transparent transparent;
-    -fx-border-width: 1 0 0 0;
+    -fx-padding: 0;
 }
 .tool-card .msg-textarea .content { -fx-background-color: #0B1017; }
 .tool-card .log-collapse-toggle { -fx-font-size: 11.5px; }
@@ -571,7 +579,12 @@
 }
 .tool-card-error .log-summary-text { -fx-text-fill: #FFB4B4; }
 .tool-card-error .tool-arg { -fx-text-fill: #B98F8F; }
-.tool-card-error .msg-textarea { -fx-text-fill: #FFB4B4; -fx-border-color: #341C22 transparent transparent transparent; }
+.tool-card-error .tool-detail {
+    -fx-background-color: #150E12;
+    -fx-border-color: #341C22 transparent transparent transparent;
+}
+.tool-card-error .collapse-section-title { -fx-text-fill: #B98F8F; }
+.tool-card-error .msg-textarea { -fx-text-fill: #FFB4B4; }
 .tool-card-error .msg-textarea .content { -fx-background-color: #150E12; }
 /* AskUserQuestion：等待回答的暖色卡片；成功结果仍不重复渲染回答正文 */
 .tool-card.ask-card { -fx-background-color: #14120D; -fx-border-color: #3B3220; }

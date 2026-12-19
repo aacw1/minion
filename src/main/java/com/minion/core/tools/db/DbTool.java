@@ -11,7 +11,8 @@ import java.nio.file.Path;
 
 /**
  * 只读数据库工具（按 DbType 参数化，三处实例化：DbMysql / DbPostgres / DbOracle）。
- * description 每轮由 AgentLoop 重新取，故动态拼接「当前数据源」——设置页切下拉框后无需重建工具即生效。
+ * description 每轮由 AgentLoop 重新取，故动态拼接「当前数据源名称」——设置页切下拉框后无需重建工具即生效。
+ * 只暴露可读名称，不把 JDBC URL（可能含内部主机、参数甚至凭据）发给模型。
  * 只用当前选中数据源，不向模型暴露 datasource 参数；查询不弹高危确认窗。
  */
 public class DbTool implements Tool {
@@ -57,22 +58,10 @@ public class DbTool implements Tool {
         if (ds == null) {
             sb.append("当前未选择数据源，调用会返回提示，请在 设置 → 工具 中选择数据源");
         } else {
-            sb.append("当前数据源: ").append(ds.name).append("，").append(ds.url);
+            sb.append("当前数据源: ").append(ds.name);
         }
-        sb.append("）。action=query 执行只读 SQL 返回 Markdown 表格（最多 ")
-          .append(DbExecutor.MAX_ROWS).append(" 行）");
-        sb.append("。大字段(CLOB/TEXT/LONGTEXT/JSON 等)默认截断 ")
-          .append(MarkdownTable.CELL_MAX).append(" 字符并标注「…[完整 N 字符]」；")
-          .append("当结果里出现该标注、或你已知该字段很长而需要其完整内容时，")
-          .append("必须重发同一查询并设 full=true，并用 WHERE/LIMIT 把 SQL 限定到需要的行：")
-          .append("full=true 时单元格上限 ").append(DbExecutor.FULL_CELL_MAX)
-          .append(" 字符，单值查询可 inline 全文，超出自动落盘并附文件路径；")
-          .append("超过 ").append(DbExport.EXPORT_MIN_CHARS)
-          .append(" 字符的单元格会另存为原样文件（未转义、未截断）并在表尾给出导出清单：")
-          .append("需要解析/解码时优先用 Bash 在文件上做，需要整段读进上下文时用 Read full=true 一次读回；")
-          .append("结果超过 ").append(MarkdownTable.CHAR_BUDGET)
-          .append(" 字符会落盘并提示拆分——请避免一次拉取大量大字段（如整表 JSON 列），")
-          .append("按需 WHERE/LIMIT 拆分查询");
+        sb.append("）。action=query 执行只读 SQL，返回 Markdown 表格（最多 ")
+          .append(DbExecutor.MAX_ROWS).append(" 行）；大字段被截断时见 full 参数说明。");
         if (type.supports("schema")) {
             sb.append("；action=schema 列出表与视图；action=describe 查看表字段");
         } else {
@@ -84,9 +73,8 @@ public class DbTool implements Tool {
     }
 
     /**
-     * 手写精确 schema（不用 SchemaGenerator：它把所有属性生成为无描述的 string，
-     * 曾使 full 在模型眼里是隐形参数、几乎不被调用）。
-     * action 枚举按 DbType 动态生成（PG 无 schema/describe）；full 声明为布尔开关。
+     * 手写精确 schema：action 枚举与 table 按 DbType 能力动态裁剪，full 显式声明为布尔开关。
+     * 曾因全 string 的无描述 schema 使 full 在模型眼里不可见、几乎不被调用。
      */
     @Override
     public JsonObject schema() {
@@ -98,7 +86,9 @@ public class DbTool implements Tool {
 
         JsonObject action = new JsonObject();
         action.addProperty("type", "string");
-        action.addProperty("description", "操作类型：query 执行只读 SQL；schema 列出表与视图；describe 查看表字段");
+        action.addProperty("description", type.supports("schema")
+                ? "操作类型：query 执行只读 SQL；schema 列出表与视图；describe 查看表字段"
+                : "操作类型：仅 query（执行只读 SQL）");
         JsonArray actionEnum = new JsonArray();
         for (String a : type.actions()) actionEnum.add(a);
         action.add("enum", actionEnum);
@@ -109,10 +99,12 @@ public class DbTool implements Tool {
         sql.addProperty("description", "action=query 时必填：单条只读 SQL（SELECT/WITH/SHOW/DESC/DESCRIBE/EXPLAIN）");
         props.add("sql", sql);
 
-        JsonObject table = new JsonObject();
-        table.addProperty("type", "string");
-        table.addProperty("description", "action=describe 时必填：表名（支持 % / _ 模式匹配多表）");
-        props.add("table", table);
+        if (type.supports("describe")) {
+            JsonObject table = new JsonObject();
+            table.addProperty("type", "string");
+            table.addProperty("description", "action=describe 时必填：表名（支持 % / _ 模式匹配多表）");
+            props.add("table", table);
+        }
 
         JsonObject full = new JsonObject();
         full.addProperty("type", "boolean");

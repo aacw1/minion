@@ -52,22 +52,28 @@ public class DbToolTest {
         c.current = "prod";
         String d = new DbTool(DbType.MYSQL, c, (java.nio.file.Path) null).description();
         assertTrue(d, d.contains("当前数据源: prod"));
-        assertTrue(d, d.contains("jdbc:mysql://h:3306/shop"));
+        assertFalse("描述不得暴露 JDBC URL / 内部主机名", d.contains("jdbc:") || d.contains("h:3306"));
         assertFalse("密码不得出现在描述里", d.contains("s3cr3t!"));
         assertTrue(d, d.contains("action=schema 列出表与视图"));
         assertTrue(d, d.contains("action=describe 查看表字段"));
         assertTrue(d, d.contains("仅允许 SELECT/WITH/SHOW/DESC/DESCRIBE/EXPLAIN"));
     }
 
-    /** description 引导拆分查询（大结果闸门配套：避免整表拉大字段） */
+    /** 顶层描述保持简短，大字段/全文规则只在 full 字段与运行结果提示中给一次。 */
     @Test
-    public void descriptionAdvisesSplittingLargeResults() {
+    public void descriptionStaysConciseAndSchemaCarriesFullRule() {
         DbConfig c = new DbConfig();
         c.dataSources.add(new DataSourceConfig("prod", "jdbc:mysql://h:3306/shop", "u", "p"));
         c.current = "prod";
-        String d = new DbTool(DbType.MYSQL, c, (java.nio.file.Path) null).description();
-        assertTrue(d, d.contains("结果超过 30000 字符会落盘并提示拆分"));
-        assertTrue(d, d.contains("按需 WHERE/LIMIT 拆分查询"));
+        DbTool tool = new DbTool(DbType.MYSQL, c, (java.nio.file.Path) null);
+        String d = tool.description();
+        assertTrue("顶层描述应显著短于旧版长清单，实际 " + d.length(), d.length() < 260);
+        assertTrue(d, d.contains("大字段被截断时见 full 参数说明"));
+        String full = tool.schema().getAsJsonObject("properties")
+                .getAsJsonObject("full").get("description").getAsString();
+        assertTrue(full, full.contains("…[完整 N 字符]"));
+        assertTrue(full, full.contains("必须设 full=true 重发同一查询"));
+        assertTrue("完整规则应保留具体上限", full.contains("20000") && full.contains("120"));
     }
 
     @Test
@@ -207,6 +213,14 @@ public class DbToolTest {
         assertEquals("PG 不支持 schema/describe，枚举里不得出现",
                 Arrays.asList("query"),
                 enumOf(pg.getAsJsonObject("properties").getAsJsonObject("action")));
+        String pgActionDesc = pg.getAsJsonObject("properties").getAsJsonObject("action")
+                .get("description").getAsString();
+        assertFalse("PG 的 action 字段说明也不得宣称支持 schema/describe",
+                pgActionDesc.contains("schema") || pgActionDesc.contains("describe"));
+        assertFalse("PG schema 不声明不可用的 table 参数",
+                pg.getAsJsonObject("properties").has("table"));
+        assertTrue("MySQL schema 仍声明 describe 所需的 table 参数",
+                mysql.getAsJsonObject("properties").has("table"));
     }
 
     private static java.util.List<String> enumOf(JsonObject prop) {
@@ -216,11 +230,13 @@ public class DbToolTest {
     }
 
     @Test
-    public void descriptionStatesFullRuleForAllDbTypes() {
+    public void fullParamDescribesRequeryRuleForAllDbTypes() {
         for (DbType type : DbType.values()) {
-            String d = new DbTool(type, emptyConfig(), (java.nio.file.Path) null).description();
+            String d = new DbTool(type, emptyConfig(), (java.nio.file.Path) null).schema()
+                    .getAsJsonObject("properties").getAsJsonObject("full")
+                    .get("description").getAsString();
             assertTrue(type + ": " + d, d.contains("…[完整 N 字符]"));
-            assertTrue(type + ": " + d, d.contains("必须重发同一查询并设 full=true"));
+            assertTrue(type + ": " + d, d.contains("必须设 full=true 重发同一查询"));
         }
     }
 
@@ -254,15 +270,17 @@ public class DbToolTest {
         assertTrue(out.endsWith("…"));
     }
 
-    /** description 必须引导：大字段原样导出（未转义未截断）+ Read full=true 读回 */
+    /** 顶层描述对所有类型均不携带连接地址或凭据，且保持长度上界。 */
     @Test
-    public void descriptionMentionsRawExportAndReadFull() {
+    public void descriptionsOmitConnectionUrlsForAllDbTypes() {
         DbConfig c = new DbConfig();
         c.dataSources.add(new DataSourceConfig("ds1", "jdbc:mysql://127.0.0.1:3306/db", "u", "p"));
         c.current = "ds1";
-        DbTool t = new DbTool(DbType.MYSQL, c, (java.nio.file.Path) null);
-        String d = t.description();
-        assertTrue(d, d.contains("原样文件"));
-        assertTrue(d, d.contains("Read full=true"));
+        for (DbType type : DbType.values()) {
+            String d = new DbTool(type, c, (java.nio.file.Path) null).description();
+            assertTrue(type + ": " + d, d.contains("当前数据源: ds1"));
+            assertFalse(type + " 描述泄漏 URL: " + d, d.contains("jdbc:") || d.contains("127.0.0.1"));
+            assertTrue(type + " 描述过长: " + d.length(), d.length() < 260);
+        }
     }
 }

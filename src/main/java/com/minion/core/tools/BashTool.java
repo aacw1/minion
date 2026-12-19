@@ -51,12 +51,18 @@ public class BashTool implements Tool {
     public String name() { return "Bash"; }
 
     @Override
-    public String description() { return "在工作目录执行 shell 命令（默认超时120秒，危险命令需确认）"; }
+    public String description() {
+        return "执行 shell 命令（默认超时 " + DEFAULT_TIMEOUT + " 秒；大输出截断并落盘）。"
+                + "纯 cd 会改变会话当前目录，cd x && ... 不会持久化。危险命令可能需确认。";
+    }
 
     @Override
     public JsonObject schema() {
-        return SchemaGenerator.objectSchema("执行 shell 命令",
-                new String[]{"command", "timeoutSeconds"}, new String[]{"command"});
+        return SchemaGenerator.builder("执行 shell 命令")
+                .string("command", "要执行的命令（交给当前 shell；纯 cd 会改变会话当前目录）")
+                .integer("timeoutSeconds", "超时秒数（默认 " + DEFAULT_TIMEOUT + "，最小 1）")
+                .required("command")
+                .build();
     }
 
     @Override

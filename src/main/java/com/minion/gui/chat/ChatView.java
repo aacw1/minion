@@ -22,6 +22,7 @@ import javafx.scene.shape.SVGPath;
 import javafx.util.Duration;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.DoubleConsumer;
 
@@ -132,22 +133,43 @@ public class ChatView extends VBox {
         long toolStartedNanos;
 
         Seg(String tagText, String tagColorClass, String text, StreamKind kind, int subAgentId) {
-            this(tagText, tagColorClass, (Node) null, text, false, kind, subAgentId);
+            this(tagText, tagColorClass, null, (CollapsibleText) null, text, kind, subAgentId);
         }
 
         Seg(String tagText, String tagColorClass, Node summary, String text,
             boolean defaultExpanded, StreamKind kind, int subAgentId) {
+            this(tagText, tagColorClass, summary,
+                    summary == null ? null : new CollapsibleText(summary, text, defaultExpanded),
+                    text, kind, subAgentId);
+        }
+
+        /** v3 补丁：工具卡多分区（入参/变更预览/结果），默认折叠；详情容器加 tool-detail 样式 */
+        Seg(String tagText, String tagColorClass, Node summary, List<CollapsibleText.SectionSpec> sections,
+            int subAgentId) {
+            this(tagText, tagColorClass, summary,
+                    new CollapsibleText(summary, sections, false, "tool-detail"),
+                    "", StreamKind.NONE, subAgentId);
+        }
+
+        /** 统一构造：summary=null 为普通正文段；否则用传入的 CollapsibleText（单正文或多分区）。 */
+        private Seg(String tagText, String tagColorClass, Node summary, CollapsibleText collapsible,
+                    String text, StreamKind kind, int subAgentId) {
             tag = new Label(tagText);
             tag.getStyleClass().addAll("log-tag", tagColorClass);
-            if (summary == null) {
-                collapsible = null;
+            this.collapsible = collapsible;
+            if (collapsible == null) {
                 body = new MessageTextArea(text);
             } else {
-                collapsible = new CollapsibleText(summary, text, defaultExpanded);
                 body = collapsible.contentArea();
             }
             // 正文 = 默认白（.log-body）+ 浅色调类别色（log-body-* 定义于 CSS；系统行无定义自动回退白）
-            body.getStyleClass().addAll("log-body", "log-body-" + tagColorClass.substring(4));
+            if (collapsible == null) {
+                body.getStyleClass().addAll("log-body", "log-body-" + tagColorClass.substring(4));
+            } else {
+                for (MessageTextArea area : collapsible.contentAreas()) {
+                    area.getStyleClass().addAll("log-body", "log-body-" + tagColorClass.substring(4));
+                }
+            }
             HBox.setHgrow(node(), Priority.ALWAYS);
             this.kind = kind;
             this.subAgentId = subAgentId;
@@ -181,6 +203,11 @@ public class ChatView extends VBox {
 
         /** 加入段行的节点：折叠段为 CollapsibleText 整体，普通段为正文 */
         Node node() { return collapsible != null ? collapsible : body; }
+
+        /** 本段所有可被选举/复制的正文区（工具卡每个分区各一个只读 TextArea） */
+        List<MessageTextArea> allBodies() {
+            return collapsible != null ? collapsible.contentAreas() : Collections.singletonList(body);
+        }
 
         /** 行分型（所有分支共享 body；视觉容器只包一层，不复制正文节点） */
         private HBox buildRow(String tagText, String colorClass, Node summary, String text) {
@@ -551,8 +578,8 @@ public class ChatView extends VBox {
                 } else {
                     String arg = toolArgSummary(e.text, e.data);
                     Node header = withSubAgentBadge(toolHeader(e.text, arg, -1), id);
-                    Seg call = appendCollapsible(tagOf(id, "【工具】"), "log-tool",
-                            header, toolCallBody(e.text, e.data), id);
+                    Seg call = appendToolSections(tagOf(id, "【工具】"), "log-tool",
+                            header, toolCallSections(e.text, e.data), id);
                     call.toolName = e.text == null ? "" : e.text;
                     call.toolArg = arg;
                     call.toolPending = true;
@@ -571,11 +598,11 @@ public class ChatView extends VBox {
                     completeToolCall(pending, toolResultBody(e.text, data), ok, elapsedMs);
                 } else {
                     // 找不到配对调用（残缺历史/AskUserQuestion 成功态等）：保留原独立结果行行为
-                    appendCollapsible(tagOf(id, ok ? "【工具】" : "【系统】"),
+                    appendToolSections(tagOf(id, ok ? "【工具】" : "【系统】"),
                             ok ? "log-tool" : "log-error",
                             withSubAgentBadge(statusSummary(ok ? IconFactory.success() : IconFactory.error(),
                                     e.text + (ok ? " 成功" : " 失败")), id),
-                            toolResultBody(e.text, data), id);
+                            toolResultSections(toolResultBody(e.text, data)), id);
                 }
                 break;
             }
@@ -711,12 +738,11 @@ public class ChatView extends VBox {
         return null;
     }
 
-    /** v3：工具结果到达后就地完成调用卡：替换正文/头部、加失败态与耗时；不新增第二张卡。 */
+    /** v3：工具结果到达后就地完成调用卡：只更新「结果」分区/头部、加失败态与耗时；
+     *  入参/变更预览的文本、节点和选区保持不变（2026-12-19 修复入参被结果覆盖）。 */
     private static void completeToolCall(Seg seg, String body, boolean ok, long elapsedMs) {
         if (seg == null || seg.collapsible == null) return;
-        String display = body == null || body.trim().isEmpty()
-                ? (ok ? "（无输出）" : "（无错误详情）") : body;
-        seg.collapsible.setStaticText(display);
+        seg.collapsible.setSectionText(TOOL_SECTION_RESULT, toolResultDisplay(body, ok));
         seg.collapsible.setSummary(toolHeader(seg.toolName, seg.toolArg, ok ? 1 : 0));
         if (elapsedMs >= 0L) {
             Label time = new Label(formatDurationMs(elapsedMs));
@@ -763,8 +789,6 @@ public class ChatView extends VBox {
                 keys = new String[]{"pattern", "glob", "path"};
             } else if ("Bash".equals(name)) {
                 keys = new String[]{"command"};
-            } else if ("WebFetch".equals(name)) {
-                keys = new String[]{"url"};
             } else if ("Skill".equals(name)) {
                 keys = new String[]{"skill", "name"};
             } else if ("task".equals(name) || "Task".equals(name)) {
@@ -821,12 +845,16 @@ public class ChatView extends VBox {
     /** 焦点治理：任一段获得焦点即清除其他段选区（选区是 TextInputControl 私有状态，多块同时显示选中
      *  但 Ctrl+C 只复制焦点块——用户反馈"只有最后的块选中才有复制效果"）；排除自身保留本段选区 */
     private void attachFocusGovernance(Seg seg) {
-        seg.body.focusedProperty().addListener((obs, ov, nv) -> {
-            if (!Boolean.TRUE.equals(nv)) return;
-            for (Seg other : segs) {
-                if (other != seg) other.body.deselect();
-            }
-        });
+        for (MessageTextArea area : seg.allBodies()) {
+            area.focusedProperty().addListener((obs, ov, nv) -> {
+                if (!Boolean.TRUE.equals(nv)) return;
+                for (Seg other : segs) {
+                    for (MessageTextArea b : other.allBodies()) {
+                        if (b != area) b.deselect();
+                    }
+                }
+            });
+        }
     }
 
     /** 折叠段默认展开判定：长内容（≥阈值）默认折叠、短内容默认展开；
@@ -877,6 +905,22 @@ public class ChatView extends VBox {
         }
         boolean expanded = initiallyExpanded(tagColorClass, kind, forcedExpanded, text);
         Seg seg = new Seg(tagText, tagColorClass, summary, text, expanded, kind, subAgentId);
+        attachFocusGovernance(seg);
+        segs.add(seg);
+        getChildren().add(seg.row);
+        keepPinnedAskLast(seg);
+        trimHead();
+        return seg;
+    }
+
+    /** 追加多分区工具卡（默认折叠）：入参 +（可选）变更预览 + 结果；折叠懒挂载由 CollapsibleText 统一处理 */
+    private Seg appendToolSections(String tagText, String tagColorClass, Node summary,
+                                   List<CollapsibleText.SectionSpec> sections, int subAgentId) {
+        if (empty) {
+            getChildren().clear();
+            empty = false;
+        }
+        Seg seg = new Seg(tagText, tagColorClass, summary, sections, subAgentId);
         attachFocusGovernance(seg);
         segs.add(seg);
         getChildren().add(seg.row);
@@ -1044,13 +1088,24 @@ public class ChatView extends VBox {
         seg.body.setDisplayText(exact); // 定稿：完整测量 + 布局后精校（每轮一次，非每帧）
     }
 
-    /** 工具调用参数 → 展示正文：Edit/Write 生成行级 diff（仅变更行），其余完整参数 JSON；
-     *  解析失败回退原 JSON（package-private 供单测） */
-    static String toolCallBody(String name, Object data) {
-        String json = data == null ? "{}" : data.toString();
-        if (!"Edit".equals(name) && !"Write".equals(name)) return json;
+    /** 工具卡分区 key（CollapsibleText.setSectionText 按 key 更新，结果到达只动 result） */
+    static final String TOOL_SECTION_INPUT = "input";
+    static final String TOOL_SECTION_DIFF = "diff";
+    static final String TOOL_SECTION_RESULT = "result";
+    static final String TOOL_RESULT_RUNNING = "运行中…";
+
+    /** 工具入参：模型实际传入的完整原始文本（不重排、不截断）；null 沿用 "{}" 兜底。
+     *  package-private 纯函数供单测。 */
+    static String toolArgsRaw(Object data) {
+        return data == null ? "{}" : data.toString();
+    }
+
+    /** Edit/Write 的变更预览（只含变更行，作为入参之外的附加分区）；其它工具、解析失败或
+     *  无变更返回 null（不显示该分区）。绝不替代原始入参。package-private 纯函数供单测。 */
+    static String toolDiffPreview(String name, Object data) {
+        if (!"Edit".equals(name) && !"Write".equals(name)) return null;
         try {
-            JsonObject o = JsonParser.parseString(json).getAsJsonObject();
+            JsonObject o = JsonParser.parseString(toolArgsRaw(data)).getAsJsonObject();
             String oldS = o.has("oldString") && !o.get("oldString").isJsonNull()
                     ? o.get("oldString").getAsString() : "";
             String newS = o.has("newString") && !o.get("newString").isJsonNull()
@@ -1061,10 +1116,36 @@ public class ChatView extends VBox {
                 sb.append(ln.mark).append(' ').append(ln.text).append('\n');
             }
             String body = sb.toString().trim();
-            return body.isEmpty() ? json : body; // 无变更（如 newString==oldString）回退原 JSON
+            return body.isEmpty() ? null : body;
         } catch (Exception e) {
-            return json;
+            return null;
         }
+    }
+
+    /** 工具调用卡初始分区：入参（恒有）→ 变更预览（仅 Edit/Write 有差异）→ 结果（运行中占位）。
+     *  结果到达后由 completeToolCall 只更新 result 分区，入参/预览文本与节点保持不变。 */
+    static List<CollapsibleText.SectionSpec> toolCallSections(String name, Object data) {
+        List<CollapsibleText.SectionSpec> sections = new ArrayList<CollapsibleText.SectionSpec>(3);
+        sections.add(new CollapsibleText.SectionSpec(TOOL_SECTION_INPUT, "入参", toolArgsRaw(data)));
+        String diff = toolDiffPreview(name, data);
+        if (diff != null) {
+            sections.add(new CollapsibleText.SectionSpec(TOOL_SECTION_DIFF, "变更预览", diff));
+        }
+        sections.add(new CollapsibleText.SectionSpec(TOOL_SECTION_RESULT, "结果", TOOL_RESULT_RUNNING));
+        return sections;
+    }
+
+    /** 配对失败的历史残留结果卡：只有结果分区（空结果时分区自动隐藏，仅保留摘要头）。 */
+    static List<CollapsibleText.SectionSpec> toolResultSections(String body) {
+        List<CollapsibleText.SectionSpec> sections = new ArrayList<CollapsibleText.SectionSpec>(1);
+        sections.add(new CollapsibleText.SectionSpec(TOOL_SECTION_RESULT, "结果", body == null ? "" : body));
+        return sections;
+    }
+
+    /** 结果到达后的展示文本：成功空输出 / 失败无详情用既有中文占位，其余原样。 */
+    static String toolResultDisplay(String body, boolean ok) {
+        if (body == null || body.trim().isEmpty()) return ok ? "（无输出）" : "（无错误详情）";
+        return body;
     }
 
     /** 工具调用摘要行：Edit/Write 附带路径，其余仅名称（package-private 供单测）；

@@ -60,13 +60,20 @@ public class GrepTool implements Tool {
     public String name() { return "Grep"; }
 
     @Override
-    public String description() { return "在工作路径内按正则搜索文件内容，输出 文件:行号:内容"; }
+    public String description() {
+        return "按 Java 正则搜索文件内容，输出 文件:行号:匹配行；默认递归搜索会话当前目录，"
+                + "跳过二进制和超过 5MB 的文件。";
+    }
 
     @Override
     public JsonObject schema() {
-        return SchemaGenerator.objectSchema("正则搜索文件内容",
-                new String[]{"pattern", "path", "ignoreCase", "maxResults"},
-                new String[]{"pattern"});
+        return SchemaGenerator.builder("正则搜索文件内容")
+                .string("pattern", "Java 正则表达式（按行匹配）")
+                .string("path", "搜索起点（相对会话当前目录；默认当前目录）")
+                .booleanProp("ignoreCase", "是否忽略大小写，默认 false")
+                .integer("maxResults", "最多显示条数，默认及上限 " + MAX_RESULTS)
+                .required("pattern")
+                .build();
     }
 
     @Override

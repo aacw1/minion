@@ -54,28 +54,23 @@ public class ReadTool implements Tool {
 
     @Override
     public String description() {
-        return "读取文件内容，支持行号、偏移与行数限制；单次输出上限 " + MAX_OUTPUT_CHARS
-                + " 字符（full=true 时 " + FULL_MAX_OUTPUT_CHARS + " 字符，用于读取大字段原文：单行上限由 "
-                + MAX_LINE_CHARS + " 放宽到约 " + FULL_MAX_OUTPUT_CHARS + " 字符，超过约 "
-                + FULL_MAX_OUTPUT_CHARS + " 字符的单行仍会截断并提示改用 Bash；代价是单次上下文占用变大；"
-                + "超限请用 offset 分页续读）";
+        return "读取文本文件（UTF-8/GBK），可按行分页；单次默认最多 " + DEFAULT_LIMIT + " 行、"
+                + MAX_OUTPUT_CHARS + " 字符。大字段用 full=true（最多约 " + FULL_MAX_OUTPUT_CHARS
+                + " 字符）；极端超长单行改用 Bash。";
     }
 
     @Override
     public JsonObject schema() {
-        JsonObject schema = SchemaGenerator.objectSchema("读取文件内容",
-                new String[][]{{"path", "文件路径"}, {"offset", "起始行（0-based，默认 0）"},
-                        {"limit", "最多读取行数（默认 2000）"}, {"lineNumbers", "输出行号（默认 false）"}},
-                new String[]{"path"});
-        JsonObject full = new JsonObject();
-        full.addProperty("type", "boolean");
-        full.addProperty("description", "需要整段大字段原文时设 true：单次上限从 "
-                + MAX_OUTPUT_CHARS + " 放宽到 " + FULL_MAX_OUTPUT_CHARS
-                + " 字符、单行上限从 " + MAX_LINE_CHARS + " 放宽到约 " + FULL_MAX_OUTPUT_CHARS
-                + " 字符（超过约 " + FULL_MAX_OUTPUT_CHARS + " 字符的单行仍会截断并提示改用 Bash，"
-                + "不支持行内续读）；代价是单次上下文占用变大（10 万字符约 2.5 万 token）");
-        schema.getAsJsonObject("properties").add("full", full);
-        return schema;
+        return SchemaGenerator.builder("读取文件内容")
+                .string("path", "文件路径（相对会话当前目录）")
+                .integer("offset", "起始行（0-based，默认 0）")
+                .integer("limit", "最多读取行数（默认 " + DEFAULT_LIMIT + "）")
+                .booleanProp("lineNumbers", "输出行号（默认 false）")
+                .booleanProp("full", "大字段原文开关：单次上限从 " + MAX_OUTPUT_CHARS
+                        + " 放宽到 " + FULL_MAX_OUTPUT_CHARS
+                        + " 字符，单行上限也放宽；代价是占用更多上下文")
+                .required("path")
+                .build();
     }
 
     /** full 参数容错解析：布尔原值 / 字符串 "true"（大小写、首尾空白容忍），缺省或畸形一律 false */

@@ -117,4 +117,23 @@ public class SshToolsTest {
         assertTrue(r.output.length() < 500);
     }
 
+    @Test
+    public void schemaDeclaresTimeoutTypeAndSftpLsPathOptional() throws Exception {
+        Path work = Files.createTempDirectory("ssh-tool-test");
+        ToolContext c = ctx(work, null);
+        SshConfig cfg = configWithUnreachable();
+        JsonObject execProps = new SshExecTool(cfg, c, new SshExecutor())
+                .schema().getAsJsonObject("properties");
+        assertEquals("integer", execProps.getAsJsonObject("timeoutSeconds").get("type").getAsString());
+        assertTrue(execProps.getAsJsonObject("command").has("description"));
+        assertTrue(execProps.getAsJsonObject("timeoutSeconds").has("description"));
+
+        JsonObject lsSchema = new SftpLsTool(cfg, c, new SshExecutor()).schema();
+        JsonObject lsProps = lsSchema.getAsJsonObject("properties");
+        assertEquals("string", lsProps.getAsJsonObject("path").get("type").getAsString());
+        assertTrue("path 须有字段说明", lsProps.getAsJsonObject("path").has("description"));
+        assertFalse("描述声明 path 可省略，schema 不得再把它设为必填",
+                lsSchema.has("required"));
+    }
+
 }

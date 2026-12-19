@@ -38,12 +38,18 @@ public class WriteTool implements Tool {
     public String name() { return "Write"; }
 
     @Override
-    public String description() { return "写入文件内容（覆盖已存在文件前会请求确认）"; }
+    public String description() {
+        return "新建或整文件覆盖文本（UTF-8，自动建父目录；覆盖已有文件可能需确认）。"
+                + "局部修改或保留原编码/换行请用 Edit。";
+    }
 
     @Override
     public JsonObject schema() {
-        return SchemaGenerator.objectSchema("写入文件",
-                new String[]{"path", "content"}, new String[]{"path", "content"});
+        return SchemaGenerator.builder("写入文件（整文件覆盖）")
+                .string("path", "目标文件路径（相对会话当前目录）")
+                .string("content", "完整文件内容（UTF-8）；不是追加内容")
+                .required("path", "content")
+                .build();
     }
 
     @Override

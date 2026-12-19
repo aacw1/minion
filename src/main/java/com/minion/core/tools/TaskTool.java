@@ -14,15 +14,19 @@ public class TaskTool implements Tool {
     public String name() { return "task"; }
 
     @Override
-    public String description() { return "派发一个子 agent 完成独立子任务（完整工具集，可并行）。参数 description 说明任务。"
-            + "子 agent 报告已自动落盘，返回内容含完整报告路径——不要重复落盘，需要细节时用 Read 读取该路径"; }
+    public String description() {
+        return "把独立子任务委派给子 agent（同轮可并行）；子 agent 不能再派发任务、询问用户或加载技能。"
+                + "报告自动落盘并返回正文（超 8000 字符截断）与完整路径——不要重复落盘，细节用 Read 读取。";
+    }
 
     @Override
     public JsonObject schema() {
         // 只声明 description：旧 prompt 参数全仓无消费点（runner 只读 description），
         // 出现在 schema/描述里会误导模型传无用参数（终审 P3 清理）
-        return SchemaGenerator.objectSchema("派发子 agent 任务",
-                new String[]{"description"}, new String[]{"description"});
+        return SchemaGenerator.builder("委派子 agent 任务")
+                .string("description", "完整的任务说明与交付要求（不是短标题）")
+                .required("description")
+                .build();
     }
 
     @Override

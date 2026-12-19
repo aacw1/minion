@@ -36,7 +36,7 @@ public class ExcelEditTool extends ExcelTool {
                 + "（value 必须显式给出，null 表示清空）；append 是二维数组，追加到当前数据末行之后。"
                 + "单元格值与 ExcelWrite 相同（字符串/数字/布尔/公式/日期对象）。"
                 + "未修改的内容原样保留；autoWidth 默认 false（保留原列宽）。"
-                + "修改已有文件会弹确认；不支持 .xlsm（会丢宏）。";
+                + "修改已有文件可能需确认；不支持 .xlsm（会丢宏）。";
     }
 
     @Override

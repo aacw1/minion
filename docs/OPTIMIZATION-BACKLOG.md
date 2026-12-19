@@ -60,7 +60,6 @@
 | P0-7 | 危险命令只比首 token，可绕过确认 | 安全 | 高危操作不弹确认 | M | 2 |
 | P0-8 | `StreamHandler.onError` 死契约 + 子代理不判错误态 | 契约 | 错误被当成功报告 | S | 1 |
 | P0-9 | 确认授权作用域过宽（越界读批准扩散为全空间免确认 + 首 token 白名单永久放行） | 安全 | 一次授权 = 永久全权 | S | 1 |
-| P0-10 | WebFetch 跟随重定向不重校验（SSRF 打内网/云元数据） | 安全 | 内网可被读 | M | 2 |
 | P0-11 | SqlGuard 残余写通道 + "第二层只读"不可靠 | 安全 | 只读承诺不成立 | M | 2 |
 | P1-1 | 会话落盘每轮全量重写 + 图片 base64 进 JSON | 持久化 | 每轮写 20MB 级 | M | 2 |
 | P1-2 | 每轮重建 prompt（读盘）+ tools schema + 整份请求体 | 性能 | 每轮多次 O(n) | M | 2 |
@@ -220,12 +219,7 @@ o.flush();          // 三个独立调用，PrintStream 只保证"单方法"同�
 **工作量 / 风险**：S / 低。
 **验收**：选"越界读永久放行"后 `rm` 仍弹确认；批准 `rm -rf build/` 后 `rm -rf /` 仍弹确认；白名单可在设置页查看并撤销。
 
-### P0-10 WebFetch 跟随重定向但不重新校验（SSRF）
-**位置**：`src/main/java/com/minion/core/tools/WebFetchTool.java:39-43,71-77`
-**现状**：`followRedirects(true)`，而内网/回环校验只在**首个请求**发出前做一次。`https://attacker/x` 302 到 `http://127.0.0.1:8080` 或 `http://169.254.169.254/latest/meta-data/` 即可读到本机服务/云元数据，正文回流给模型。DNS rebinding（校验与请求的两次解析结果不同）同样可绕过。内网段也只覆盖 loopback/link-local/site-local，`100.64/10`（CGNAT）、`fc00::/7`（ULA）、`0.0.0.0/8` 未覆盖。
-**建议**：`followRedirects(false)` + 手写重定向循环，**逐跳**重新校验；把校验时解析出的 IP 固定到连接（自定义 `Dns`）防 rebinding；补全 CGNAT/ULA/保留段；加 `.callTimeout(...)` 防慢速滴流。
-**工作量 / 风险**：M / 低。
-**验收**：新增单测——302 到 `127.0.0.1` 被拒；DNS 解析到两个不同地址时请求使用已校验的那个。
+> P0-10 已关闭（2026-12-19）：`WebFetch` 工具已按用户要求整体删除，该风险项不再适用。
 
 ### P0-11 `SqlGuard` 残余写通道 + "第二层只读"不可靠
 **位置**：`src/main/java/com/minion/core/tools/db/SqlGuard.java:113,190-193,322-331`；`DbExecutor.java:57-64,83-84`
@@ -360,6 +354,8 @@ o.flush();          // 三个独立调用，PrintStream 只保证"单方法"同�
 **验收**：不回答时 60s 内返回超时结果、线程池不被占死；并发两个提问各自拿到自己的答案。
 
 ### P1-15 DB 连接面：URL 进提示词、无属性白名单、只读不可靠、大字段物化
+> **状态（2026-12-19）**：URL 进提示词已修复——`DbTool.description()` 只显示类型与当前数据源名称，不再拼接 JDBC URL；无属性白名单、只读可靠性与大字段流式读取仍待处理。
+
 **位置**：`DbTool.java:60`；`DataSourceValidator.java:41`；`DbType.java:15`；`DbExecutor.java:57-64,83-84,104-106`；`DbExport.java:60`
 **现状**：`description()` 每轮重新生成并把**完整 JDBC URL** 写进去（URL 可以内嵌 `user/password`，Oracle thin 语法 `scott/tiger@host`、MySQL `?user=&password=`）；URL 校验只有 `startsWith("jdbc:")`，允许 `allowLoadLocalInfile=true`、`autoDeserialize=true`、`allowMultiQueries=true` 这类危险属性；MySQL 模板默认 `useSSL=false`；`setReadOnly(true)` 被 `catch (Throwable ignored)` 吞掉；CLOB 用 `getSubString(1, 全文长度)` 一次性物化、`shouldExport` 在完整字符串之后才判断；BLOB 走 `String.valueOf(byte[])` 渲染成 `[B@hash`（内容丢失且不触发导出）。
 **影响**：①URL 内嵌凭据会以明文进入第三方 LLM 请求（比明文落盘更隐蔽）；②危险连接属性可被诱导读本地文件/反序列化（RCE 面）；③默认关 TLS；④大字段 OOM。

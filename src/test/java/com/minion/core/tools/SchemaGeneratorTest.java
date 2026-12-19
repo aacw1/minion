@@ -31,4 +31,24 @@ public class SchemaGeneratorTest {
         assertFalse(props.getAsJsonObject("b").has("description"));
         assertEquals("a", s.getAsJsonArray("required").get(0).getAsString());
     }
+
+    /** 链式构造器必须保留每个属性的真实类型与字段说明，而非退回全 string。 */
+    @Test
+    public void builder_preservesTypedPropertiesAndDescriptions() {
+        JsonObject s = SchemaGenerator.builder("混合类型")
+                .string("path", "路径")
+                .integer("limit", "上限")
+                .booleanProp("all", "全部")
+                .required("path", "limit")
+                .build();
+        assertEquals("object", s.get("type").getAsString());
+        assertEquals("混合类型", s.get("description").getAsString());
+        JsonObject props = s.getAsJsonObject("properties");
+        assertEquals("string", props.getAsJsonObject("path").get("type").getAsString());
+        assertEquals("integer", props.getAsJsonObject("limit").get("type").getAsString());
+        assertEquals("boolean", props.getAsJsonObject("all").get("type").getAsString());
+        assertEquals("上限", props.getAsJsonObject("limit").get("description").getAsString());
+        assertEquals(2, s.getAsJsonArray("required").size());
+        assertEquals("limit", s.getAsJsonArray("required").get(1).getAsString());
+    }
 }

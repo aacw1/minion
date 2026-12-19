@@ -248,6 +248,12 @@ public class FileToolsTest {
         assertTrue(desc, desc.contains("整段") || desc.contains("大字段"));
         assertTrue(desc, desc.contains(String.valueOf(ReadTool.FULL_MAX_OUTPUT_CHARS)));
         assertTrue("工具 description 也须说明 full=true", read.description().contains("full=true"));
+        assertEquals("offset 必须是整数", "integer", props.getAsJsonObject("offset").get("type").getAsString());
+        assertEquals("limit 必须是整数", "integer", props.getAsJsonObject("limit").get("type").getAsString());
+        assertEquals("lineNumbers 必须是布尔", "boolean", props.getAsJsonObject("lineNumbers").get("type").getAsString());
+        assertTrue(props.getAsJsonObject("offset").has("description"));
+        assertTrue(props.getAsJsonObject("limit").has("description"));
+        assertTrue(props.getAsJsonObject("lineNumbers").has("description"));
     }
 
     /** 目录内文件列举（测试辅助） */
@@ -623,6 +629,19 @@ public class FileToolsTest {
         assertTrue(props.getAsJsonObject("pattern").has("description"));
         assertTrue(props.getAsJsonObject("path").has("description"));
         assertTrue(glob.description().contains("绝对路径")); // 描述写清 pattern 基准（提示词层）
+    }
+
+    @Test
+    public void grep_schema_declaresRealTypesAndDescriptions() {
+        JsonObject props = grep.schema().getAsJsonObject("properties");
+        assertEquals("string", props.getAsJsonObject("pattern").get("type").getAsString());
+        assertEquals("string", props.getAsJsonObject("path").get("type").getAsString());
+        assertEquals("boolean", props.getAsJsonObject("ignoreCase").get("type").getAsString());
+        assertEquals("integer", props.getAsJsonObject("maxResults").get("type").getAsString());
+        for (String name : new String[]{"pattern", "path", "ignoreCase", "maxResults"}) {
+            assertTrue(name + " 必须有字段说明", props.getAsJsonObject(name).has("description"));
+        }
+        assertTrue(grep.description().contains("会话当前目录"));
     }
 
     // ---- 「有权限路径」文件不存在：不加越界拒绝提示（放行目录未创建 / 开关开 / 会话放行） ----

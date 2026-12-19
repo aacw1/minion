@@ -30,7 +30,6 @@ import com.minion.core.tools.GrepTool;
 import com.minion.core.tools.ReadTool;
 import com.minion.core.tools.Tool;
 import com.minion.core.tools.ToolRegistry;
-import com.minion.core.tools.WebFetchTool;
 import com.minion.core.tools.Workspace;
 import com.minion.core.tools.WriteTool;
 import com.minion.core.tools.plugin.ToolContext;
@@ -416,7 +415,6 @@ public class SessionManager {
         registry.register(new GlobTool(workspace, skillsDir, tmpDir, gate));
         registry.register(new GrepTool(workspace, skillsDir, tmpDir, gate));
         registry.register(new BashTool(workspace, tmpDirOf(sessionId)));
-        registry.register(new WebFetchTool());
         // 可插拔工具：无条件注册并打插件标签，可见性交给 gate 在 schemas()/get() 时判定
         // （拉模式——改开关无需遍历会话，AgentLoop 下一轮 registry.schemas() 自动生效）
         if (plugins != null) {

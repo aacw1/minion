@@ -22,9 +22,8 @@ public class SkillTool implements Tool {
 
     @Override
     public String description() {
-        return "按名称加载技能到当前会话，技能正文将作为一条用户消息注入（立即生效）。"
-                + "可附 args 参数（自由文本，随正文一起注入，如任务说明）。"
-                + "当任务与可用技能描述匹配时调用；同一技能不要重复加载。";
+        return "按名称加载技能到当前会话，正文作为用户消息立即注入；可附 args 补充任务说明。"
+                + "任务匹配技能描述时调用，不要重复加载同一技能。";
     }
 
     @Override

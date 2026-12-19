@@ -255,6 +255,9 @@ public class AskUserQuestionToolTest {
         assertTrue(props.has("options"));
         assertEquals("array", props.getAsJsonObject("options").get("type").getAsString());
         assertEquals("boolean", props.getAsJsonObject("multiSelect").get("type").getAsString());
+        JsonObject optionItem = props.getAsJsonObject("options").getAsJsonObject("items");
+        assertEquals("选项对象必须声明 label 必填",
+                "label", optionItem.getAsJsonArray("required").get(0).getAsString());
     }
 
     /** 编号口径回归（会话 20261026-103804-859-0001）：界面按 [1][2][3] 渲染，用户回 "1" 时
@@ -268,5 +271,9 @@ public class AskUserQuestionToolTest {
         JsonObject options = tool.schema().getAsJsonObject("properties").getAsJsonObject("options");
         assertTrue("schema 的 options 说明须声明编号口径",
                 options.get("description").getAsString().contains("从 1 开始"));
+        assertTrue("顶层描述须保留参数直接放顶层的提醒",
+                tool.description().contains("顶层"));
+        assertTrue("顶层描述应压缩到 200 字符以内，实际 "
+                + tool.description().length(), tool.description().length() < 200);
     }
 }

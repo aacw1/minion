@@ -7,43 +7,71 @@ import static org.junit.Assert.*;
 /** ChatView 工具调用/结果渲染纯函数测试（无 JavaFX 依赖） */
 public class ChatViewToolBodyTest {
 
-    // ---- toolCallBody ----
+    // ---- 工具卡分区：完整原始入参 + 独立变更预览/结果（2026-12-19）----
 
     @Test
-    public void toolCallBody_edit_producesDiff() {
-        String args = "{\"path\":\"a.java\",\"oldString\":\"旧行1\\n旧行2\\n旧行3\","
+    public void toolArgsRaw_keepsOriginalForEditAndMalformed() {
+        String edit = "{\"path\":\"a.java\",\"oldString\":\"旧行\",\"newString\":\"新行\"}";
+        String bash = "{\"command\":\"git status\",\"timeoutSeconds\":30}";
+        assertEquals("Edit 也保留完整原始入参", edit, ChatView.toolArgsRaw(edit));
+        assertEquals(bash, ChatView.toolArgsRaw(bash));
+        assertEquals("not-json", ChatView.toolArgsRaw("not-json"));
+        assertEquals("{}", ChatView.toolArgsRaw(null));
+    }
+
+    @Test
+    public void toolDiffPreview_onlyEditWriteWithChanges() {
+        String edit = "{\"path\":\"a.java\",\"oldString\":\"旧行1\\n旧行2\\n旧行3\","
                 + "\"newString\":\"旧行1\\n新行2\\n旧行3\"}";
-        String body = ChatView.toolCallBody("Edit", args);
-        assertEquals("- 旧行2\n+ 新行2", body);
+        assertEquals("- 旧行2\n+ 新行2", ChatView.toolDiffPreview("Edit", edit));
+        String write = "{\"path\":\"b.txt\",\"oldString\":\"\",\"newString\":\"第一行\\n第二行\"}";
+        assertEquals("+ 第一行\n+ 第二行", ChatView.toolDiffPreview("Write", write));
+        assertNull("其它工具不生成变更预览", ChatView.toolDiffPreview("Bash", edit));
+        assertNull("解析失败不生成变更预览", ChatView.toolDiffPreview("Edit", "not-json"));
+        assertNull("无变更不生成空预览",
+                ChatView.toolDiffPreview("Edit", "{\"path\":\"a.java\",\"oldString\":\"x\",\"newString\":\"x\"}"));
     }
 
     @Test
-    public void toolCallBody_write_producesDiff() {
-        String args = "{\"path\":\"b.txt\",\"oldString\":\"\",\"newString\":\"第一行\\n第二行\"}";
-        String body = ChatView.toolCallBody("Write", args);
-        assertEquals("+ 第一行\n+ 第二行", body);
+    public void toolCallSections_rawInputComesFirstAndDiffNeverReplacesIt() {
+        String bash = "{\"command\":\"echo hello\",\"timeoutSeconds\":30}";
+        java.util.List<CollapsibleText.SectionSpec> bashSections = ChatView.toolCallSections("Bash", bash);
+        assertEquals("Bash：入参 + 结果", 2, bashSections.size());
+        assertEquals(ChatView.TOOL_SECTION_INPUT, bashSections.get(0).key);
+        assertEquals("入参", bashSections.get(0).title);
+        assertEquals(bash, bashSections.get(0).text);
+        assertEquals(ChatView.TOOL_SECTION_RESULT, bashSections.get(1).key);
+        assertEquals("运行中…", bashSections.get(1).text);
+
+        String edit = "{\"path\":\"a.java\",\"oldString\":\"旧行1\\n旧行2\",\"newString\":\"旧行1\\n新行2\"}";
+        java.util.List<CollapsibleText.SectionSpec> editSections = ChatView.toolCallSections("Edit", edit);
+        assertEquals("Edit：入参 + 变更预览 + 结果", 3, editSections.size());
+        assertEquals("完整原始 JSON 仍是第一分区", edit, editSections.get(0).text);
+        assertEquals(ChatView.TOOL_SECTION_DIFF, editSections.get(1).key);
+        assertEquals("变更预览", editSections.get(1).title);
+        assertEquals("- 旧行2\n+ 新行2", editSections.get(1).text);
+        assertEquals(ChatView.TOOL_SECTION_RESULT, editSections.get(2).key);
+
+        String noChange = "{\"path\":\"a.java\",\"oldString\":\"x\",\"newString\":\"x\"}";
+        java.util.List<CollapsibleText.SectionSpec> noChangeSections = ChatView.toolCallSections("Edit", noChange);
+        assertEquals("无差异时不显示变更预览分区", 2, noChangeSections.size());
+        assertEquals(noChange, noChangeSections.get(0).text);
     }
 
     @Test
-    public void toolCallBody_otherTool_fullJson() {
-        String args = "{\"command\":\"git status\",\"timeoutSeconds\":30}";
-        assertEquals(args, ChatView.toolCallBody("Bash", args));
+    public void toolResultDisplay_keepsBodyAndAddsExistingPlaceholders() {
+        assertEquals("执行成功", ChatView.toolResultDisplay("执行成功", true));
+        assertEquals("（无输出）", ChatView.toolResultDisplay("  ", true));
+        assertEquals("（无错误详情）", ChatView.toolResultDisplay(null, false));
     }
 
     @Test
-    public void toolCallBody_edit_malformedJson_fallbackToRaw() {
-        assertEquals("not-json", ChatView.toolCallBody("Edit", "not-json"));
-    }
-
-    @Test
-    public void toolCallBody_nullData_emptyJson() {
-        assertEquals("{}", ChatView.toolCallBody("Bash", null));
-    }
-
-    @Test
-    public void toolCallBody_edit_noChanges_returnsRawJson() {
-        String args = "{\"path\":\"a.java\",\"oldString\":\"x\",\"newString\":\"x\"}";
-        assertEquals(args, ChatView.toolCallBody("Edit", args));
+    public void toolResultSections_onlyResult() {
+        java.util.List<CollapsibleText.SectionSpec> sections = ChatView.toolResultSections("残留结果");
+        assertEquals(1, sections.size());
+        assertEquals(ChatView.TOOL_SECTION_RESULT, sections.get(0).key);
+        assertEquals("结果", sections.get(0).title);
+        assertEquals("残留结果", sections.get(0).text);
     }
 
     // ---- toolCallSummary ----

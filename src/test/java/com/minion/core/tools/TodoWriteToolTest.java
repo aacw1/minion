@@ -92,4 +92,16 @@ public class TodoWriteToolTest {
         assertEquals("任务B", list.items.get(1).text);
         assertFalse(list.items.get(0).done);
     }
+
+    /** 描述必须讲清容易踩坑的替换/清空/单向完成语义，避免模型误用。 */
+    @Test
+    public void descriptionAndSchema_explainReplaceClearAndMarkSemantics() {
+        assertTrue(tool.description().contains("同义"));
+        assertTrue(tool.description().contains("省略会清空"));
+        assertTrue(tool.description().contains("0-based"));
+        assertTrue(tool.description().contains("不能取消完成"));
+        JsonObject props = tool.schema().getAsJsonObject("properties");
+        assertTrue(props.getAsJsonObject("items").get("description").getAsString().contains("create/update"));
+        assertTrue(props.getAsJsonObject("items").get("description").getAsString().contains("清空"));
+    }
 }

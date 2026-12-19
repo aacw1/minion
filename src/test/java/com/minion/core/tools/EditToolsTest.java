@@ -427,4 +427,26 @@ public class EditToolsTest {
         assertFalse(r.ok);
         assertTrue(r.output.contains("是目录"));
     }
+
+    @Test
+    public void writeAndEdit_schemaAndDescriptionsExposeUsageBoundaries() {
+        JsonObject wprops = write.schema().getAsJsonObject("properties");
+        assertEquals("string", wprops.getAsJsonObject("path").get("type").getAsString());
+        assertEquals("string", wprops.getAsJsonObject("content").get("type").getAsString());
+        assertTrue(wprops.getAsJsonObject("path").has("description"));
+        assertTrue(wprops.getAsJsonObject("content").has("description"));
+        assertTrue(write.description().contains("UTF-8"));
+        assertTrue(write.description().contains("可能需确认"));
+        assertTrue("应引导局部修改使用 Edit", write.description().contains("Edit"));
+
+        JsonObject eprops = edit.schema().getAsJsonObject("properties");
+        assertEquals("boolean", eprops.getAsJsonObject("replaceAll").get("type").getAsString());
+        for (String name : new String[]{"path", "oldString", "newString", "replaceAll"}) {
+            assertTrue(name + " 必须有字段说明", eprops.getAsJsonObject(name).has("description"));
+        }
+        assertTrue(edit.description().contains("非正则"));
+        assertTrue(edit.description().contains("唯一匹配"));
+        assertTrue(edit.description().contains("replaceAll=true"));
+        assertTrue(edit.description().contains("空串"));
+    }
 }

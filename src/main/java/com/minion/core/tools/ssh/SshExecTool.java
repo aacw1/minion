@@ -31,13 +31,16 @@ public class SshExecTool extends SshTool {
         return "在 ssh 当前连接（" + c.label() + "）上执行远程命令并返回输出。"
                 + "command 原样交给远端 shell（需要登录 shell 环境时用 bash -lc '...' 包裹）；"
                 + "timeoutSeconds 可选，默认 120，超时断开连接（远端可能残留进程）。"
-                + "危险命令（rm/dd/reboot/systemctl/apt 等）会弹确认窗。输出超长自动截断并落盘。";
+                + "危险命令（rm/dd/reboot/systemctl/apt 等）可能需确认。输出超长自动截断并落盘。";
     }
 
     @Override
     public JsonObject schema() {
-        return SchemaGenerator.objectSchema("ssh 远程执行命令",
-                new String[]{"command", "timeoutSeconds"}, new String[]{"command"});
+        return SchemaGenerator.builder("ssh 远程执行命令")
+                .string("command", "要执行的远端命令（原样交给远端 shell）")
+                .integer("timeoutSeconds", "超时秒数（默认 " + DEFAULT_TIMEOUT + "，最小 1；超时会断开连接）")
+                .required("command")
+                .build();
     }
 
     @Override

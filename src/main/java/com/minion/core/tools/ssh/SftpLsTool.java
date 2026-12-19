@@ -28,8 +28,9 @@ public class SftpLsTool extends SshTool {
 
     @Override
     public JsonObject schema() {
-        return SchemaGenerator.objectSchema("SFTP 列出远端目录",
-                new String[]{"path"}, new String[]{"path"});
+        return SchemaGenerator.builder("SFTP 列出远端目录")
+                .string("path", "远端目录路径（默认当前目录）")
+                .build();
     }
 
     @Override

@@ -56,16 +56,16 @@ public class GlobTool implements Tool {
 
     @Override
     public String description() {
-        return "按 glob 模式查找文件；pattern 支持工作空间相对路径（如 src/**/*.java）或绝对路径；"
-                + "path 为搜索起点（默认工作空间）";
+        return "按 glob 模式查找文件；pattern 支持会话当前目录相对路径（如 src/**/*.java）或绝对路径；"
+                + "path 为搜索起点（默认当前目录）。";
     }
 
     @Override
     public JsonObject schema() {
         return SchemaGenerator.objectSchema("按 glob 模式查找文件",
                 new String[][]{
-                        {"pattern", "glob 模式；可写工作空间相对路径（如 src/**/*.java）或绝对路径"},
-                        {"path", "搜索起点目录；默认工作空间；工作路径外需确认"}},
+                        {"pattern", "glob 模式；可写会话当前目录相对路径（如 src/**/*.java）或绝对路径"},
+                        {"path", "搜索起点目录；默认当前目录；目录外可能需确认"}},
                 new String[]{"pattern"});
     }
 

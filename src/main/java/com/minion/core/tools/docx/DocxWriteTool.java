@@ -40,7 +40,7 @@ public class DocxWriteTool extends DocxTool {
                 + "无序/有序列表（可嵌套）、GFM 表格、围栏代码块、> 引用、--- 分隔线、"
                 + "单独一行 <!-- pagebreak --> 分页；图片以 [图片：alt] 占位。"
                 + "自动排版 A4、宋体/Times New Roman、两端对齐、1.5 倍行距；表格带边框和表头底色。"
-                + "只支持 .docx（不写 .doc/.docm）；覆盖已有文件会弹确认。"
+                + "只支持 .docx（不写 .doc/.docm）；覆盖已有文件可能需确认。"
                 + "生成后可直接用 DocxRead 回读。上限：" + DocxSupport.MAX_MARKDOWN_CHARS
                 + " 字符、" + DocxSupport.MAX_BLOCKS + " 个块。";
     }

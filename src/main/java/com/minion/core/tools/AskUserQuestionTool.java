@@ -59,15 +59,9 @@ public class AskUserQuestionTool implements Tool {
 
     @Override
     public String description() {
-        return "向用户提问或请求选择。参数必须直接放顶层，形如 "
-                + "{\"question\":\"…\",\"header\":\"…\",\"options\":[{\"label\":\"…\",\"description\":\"…\"}]}；"
-                + "不要包成 {\"arguments\":{…}}，引号与括号必须闭合。"
-                + "当缺少完成任务所需信息、需要用户确认方案或做出选择时调用。"
-                + "参数 question 为必填问题文本；header 为可选简短标题；options 为可选答案列表"
-                + "（2-4 个，每项含 label/description）；multiSelect 表示是否可多选。"
-                + "调用后将挂起等待用户回答，回答会作为工具结果返回。"
-                + "用户回答可能是选项编号：界面按 [1][2][3] 渲染，数字 N 指第 N 个选项（从 1 开始计，"
-                + "1 = options 的第一项），请勿按 0-based 索引理解。";
+        return "向用户提问或请求选择：缺少必要信息、需确认方案或需用户抉择时使用；能自行查证的不要问。"
+                + "question 必填；options 可给 2-4 个（界面从 1 开始编号，数字 N 指第 N 项），"
+                + "multiSelect 控制多选。调用后挂起等待回答；参数直接放顶层，不要包进 arguments。";
     }
 
     @Override
@@ -85,7 +79,7 @@ public class AskUserQuestionTool implements Tool {
         JsonObject options = new JsonObject();
         options.addProperty("type", "array");
         options.addProperty("description",
-                "可选答案列表，2-4 个（顺序即界面 [N] 编号，从 1 开始；用户回数字 N 时 N=1 是第一个选项）");
+                "可选答案列表，2-4 个（顺序即界面 [N] 编号，从 1 开始；数字 N 指第 N 项）");
         JsonObject items = new JsonObject();
         items.addProperty("type", "object");
         JsonObject itemProps = new JsonObject();
@@ -98,6 +92,9 @@ public class AskUserQuestionTool implements Tool {
         itemProps.add("label", label);
         itemProps.add("description", desc);
         items.add("properties", itemProps);
+        JsonArray itemRequired = new JsonArray();
+        itemRequired.add("label");
+        items.add("required", itemRequired);
         options.add("items", items);
         JsonObject multiSelect = new JsonObject();
         multiSelect.addProperty("type", "boolean");

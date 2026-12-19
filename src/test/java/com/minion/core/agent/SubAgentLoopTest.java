@@ -1194,6 +1194,11 @@ public class SubAgentLoopTest {
         assertTrue(props.has("description"));
         assertFalse("prompt 参数无消费点，不得出现在 schema", props.has("prompt"));
         assertFalse("描述不得再宣称 prompt 参数", tool.description().contains("prompt"));
+        assertTrue("参数字段须说明是完整任务而非短标题",
+                props.getAsJsonObject("description").get("description").getAsString().contains("完整"));
+        assertFalse("不得再宣称子 agent 有完整工具集", tool.description().contains("完整工具集"));
+        assertTrue(tool.description().contains("不能再派发任务"));
+        assertTrue(tool.description().contains("8000"));
     }
 
     /** 终审 P3：长报告截断点落在代理对（emoji）中间时丢弃末尾孤立高代理，不返回畸形字符

@@ -15,7 +15,10 @@ public class TodoWriteTool implements Tool {
     public String name() { return "TodoWrite"; }
 
     @Override
-    public String description() { return "维护任务清单：create/update 整体替换任务列表，mark 勾选完成任务"; }
+    public String description() {
+        return "维护任务清单：create/update（同义）用 items 整体替换（省略会清空）；"
+                + "mark 将 0-based index 项设为完成（不能取消完成）。";
+    }
 
     @Override
     public JsonObject schema() {
@@ -23,7 +26,7 @@ public class TodoWriteTool implements Tool {
         // 曾把 items 声明为 string，误导模型传字符串数组导致 execute 抛 Not a JSON Object
         JsonObject schema = new JsonObject();
         schema.addProperty("type", "object");
-        schema.addProperty("description", "维护任务清单：create/update 整体替换任务列表，mark 勾选完成任务");
+        schema.addProperty("description", "维护任务清单");
 
         JsonObject props = new JsonObject();
 
@@ -31,7 +34,7 @@ public class TodoWriteTool implements Tool {
         // 曾设为 required 且枚举缺 create，模型按习惯省略 action 时收到"未知 action: "错误
         JsonObject action = new JsonObject();
         action.addProperty("type", "string");
-        action.addProperty("description", "操作类型（可省略，默认 create）：create/update 替换任务列表，mark 勾选第 index 项");
+        action.addProperty("description", "操作类型（可省略，默认 create）：create/update 同义，整体替换列表；mark 标记第 index 项为完成");
         JsonArray actionEnum = new JsonArray();
         actionEnum.add("create");
         actionEnum.add("update");
@@ -41,7 +44,7 @@ public class TodoWriteTool implements Tool {
 
         JsonObject items = new JsonObject();
         items.addProperty("type", "array");
-        items.addProperty("description", "update 时的新任务列表，每项为 {text, done}（兼容纯字符串项）");
+        items.addProperty("description", "create/update 的新任务列表，整体替换（省略或空数组会清空）；每项为 {text, done}（兼容纯字符串项）");
         JsonObject item = new JsonObject();
         item.addProperty("type", "object");
         JsonObject itemProps = new JsonObject();
@@ -62,7 +65,7 @@ public class TodoWriteTool implements Tool {
 
         JsonObject index = new JsonObject();
         index.addProperty("type", "integer");
-        index.addProperty("description", "mark 时的任务下标（从 0 开始）");
+        index.addProperty("description", "mark 时的任务下标（从 0 开始）；仅能标记完成");
         props.add("index", index);
 
         schema.add("properties", props);
