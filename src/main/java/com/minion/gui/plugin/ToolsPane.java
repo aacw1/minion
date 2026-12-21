@@ -31,7 +31,7 @@ public class ToolsPane {
 
     /** 顶部提示（用户确认口径）：无关工具会增加工具定义、干扰模型选择 → 降低任务成功率 */
     static final String TOP_HINT_TEXT = "提示：尽量只开启当前任务需要的工具。开启与任务无关的工具"
-            + "（如 Excel、Word）会增加工具定义、干扰模型选择，容易降低任务成功率。";
+            + "（如 Excel、Word）会增加工具定义，容易使模型回复出现循环，任务无法继续。";
 
     private final ToolPluginManager plugins;
     private final Window owner;
