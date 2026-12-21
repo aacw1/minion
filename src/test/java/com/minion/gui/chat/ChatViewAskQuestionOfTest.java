@@ -69,7 +69,7 @@ public class ChatViewAskQuestionOfTest {
 
     @Test
     public void askSummaryText_includesHeader() {
-        assertEquals("模型向你提问 · 修复范围",
+        assertEquals("模型向你提问：修复范围",
                 ChatView.askSummaryText("{\"question\":\"选哪个？\",\"header\":\"修复范围\"}"));
     }
 
@@ -80,7 +80,7 @@ public class ChatViewAskQuestionOfTest {
     }
 
     /** header 被当作 question 兜底显示时（只有 header 的畸形提问），摘要行不得再带一遍同一句
-     *  —— 否则「模型向你提问 · 压缩判断」与正文首行「压缩判断」重复两遍 */
+     *  —— 否则「模型向你提问：压缩判断」与正文首行「压缩判断」重复两遍 */
     @Test
     public void askSummaryText_headerUsedAsQuestion_notDuplicated() {
         assertEquals("模型向你提问",
@@ -92,7 +92,7 @@ public class ChatViewAskQuestionOfTest {
         StringBuilder h = new StringBuilder();
         for (int i = 0; i < 40; i++) h.append('标');
         String s = ChatView.askSummaryText("{\"question\":\"选哪个？\",\"header\":\"" + h + "\"}");
-        assertTrue("header 超长须截断: " + s, s.length() <= "模型向你提问 · ".length() + 21);
+        assertTrue("header 超长须截断: " + s, s.length() <= "模型向你提问：".length() + 21);
         assertTrue(s.endsWith("…"));
     }
 

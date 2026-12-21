@@ -1390,7 +1390,7 @@ public class ChatView extends VBox {
         // 只有 header 的畸形提问：normalize 已把 header 当问题正文，摘要再带一遍就重复两行
         if (ask.question != null && h.equals(ask.question.trim())) return "模型向你提问";
         if (h.length() > 20) h = h.substring(0, 20) + "…";
-        return "模型向你提问 · " + h;
+        return "模型向你提问：" + h;
     }
 
     /** 提问段默认展开判定：无视 COLLAPSE_THRESHOLD（3 个长 description 的选项轻易超 500 字被折叠，
