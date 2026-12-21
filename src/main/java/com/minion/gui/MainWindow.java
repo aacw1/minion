@@ -15,10 +15,13 @@ import com.minion.gui.session.SessionManager;
 import com.minion.gui.session.ViewCache;
 import com.minion.gui.sidebar.SessionListView;
 import com.minion.gui.sidebar.WorkspaceListView;
+import com.minion.gui.sidebar.WorkspaceSidebarMetrics;
 import com.minion.gui.theme.Theme;
 import com.minion.gui.theme.UiFonts;
 import javafx.application.Platform;
 import javafx.animation.PauseTransition;
+import javafx.beans.binding.Bindings;
+import javafx.beans.binding.DoubleBinding;
 import javafx.collections.ListChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -160,7 +163,8 @@ public class MainWindow {
         titleBar = new TitleBar(stage, modelLabel, this::openSettings, this::confirmClose);
         root.setTop(titleBar);
 
-        // 左侧固定宽度侧栏：会话列表占满剩余高度，工作空间按内容高度收口
+        // 左侧固定宽度侧栏：会话区 61.8% / 工作空间区 38.2% 的黄金比例（扣除 padding 与区块间距后），
+        // 工作空间按整行取整（默认 1280×760 下 6 行），工作空间少时留白、超出后列表内滚动
         VBox sidebar = new VBox(2);
         sidebar.getStyleClass().add("panel");
         sidebar.setMinWidth(SIDEBAR_WIDTH);
@@ -222,6 +226,17 @@ public class MainWindow {
         StackPane wsStack = new StackPane(wsList, wsEmptyHint);
         StackPane.setAlignment(wsEmptyHint, Pos.TOP_LEFT);
         VBox wsBox = new VBox(6, wsHeader, wsStack);
+        // 工作空间列表高度绑定侧栏实时高度：可用高度 × 0.382 换算成整行数，会话区（vgrow=ALWAYS）吃剩余高度。
+        // 绑定依赖 items：空列表仍按 1 行占位（空态提示叠加其上），非空时固定占黄金份额。
+        DoubleBinding wsListHeight = Bindings.createDoubleBinding(
+                () -> WorkspaceSidebarMetrics.goldenListHeight(
+                        Math.max(0, sidebar.getHeight() - sidebar.getInsets().getTop()
+                                - sidebar.getInsets().getBottom() - sidebar.getSpacing()),
+                        wsList.getItems().size()),
+                sidebar.heightProperty(), sidebar.insetsProperty(), sidebar.spacingProperty(), wsList.getItems());
+        wsList.prefHeightProperty().bind(wsListHeight);
+        wsList.minHeightProperty().bind(wsListHeight);
+        wsList.maxHeightProperty().bind(wsListHeight);
         sidebar.getChildren().setAll(sessionBox, wsBox);
 
         // 右侧：页签栏（会话 Tab）+ 消息区（ChatView）+ 输入区；间距 0，由各自内边距分隔
