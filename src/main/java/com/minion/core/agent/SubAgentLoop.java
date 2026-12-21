@@ -134,8 +134,8 @@ public class SubAgentLoop {
             return msg;
         }
         if (out.status == TurnEngine.Status.ABNORMAL) {
-            String msg = "子代理失败: 模型回复数据异常（连续 "
-                    + ModelTurnRunner.MAX_ABNORMAL_REPLIES + " 次无正文输出）";
+            String msg = ModelTurnRunner.withRawResponse("子代理失败: 模型回复数据异常（连续 "
+                    + ModelTurnRunner.MAX_ABNORMAL_REPLIES + " 次无正文输出）", out.rawResponse);
             ui.onSubAgentNotice(no, msg);
             return msg;
         }

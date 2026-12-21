@@ -210,6 +210,8 @@ public class DeepSeekClient implements LlmClient {
             String line;
             int malformedFrames = 0; // 连续畸形帧计数（有效帧即清零）
             while ((line = source.readUtf8Line()) != null) {
+                // 诊断用：逐行回调原始响应体（含非 data: 行/畸形帧），供「模型回复数据异常」提示附带报文
+                handler.onRawResponseLine(line);
                 // 只处理 data: 行；event: error / id: / 注释行等一律跳过（真实报文为单行 JSON）
                 if (!line.startsWith("data:")) continue;
                 String data = line.substring(5).trim();

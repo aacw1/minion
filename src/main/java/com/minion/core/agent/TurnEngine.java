@@ -38,18 +38,21 @@ final class TurnEngine {
         final String content;
         /** ERROR 时的展示文案（子代理拼「子代理失败: …」；主代理忽略，错误已输出） */
         final String errorMessage;
+        /** ABNORMAL 时最后一次尝试的原始响应报文（子代理失败文案附带；主代理提示已直接输出） */
+        final String rawResponse;
 
-        private Outcome(Status status, String content, String errorMessage) {
+        private Outcome(Status status, String content, String errorMessage, String rawResponse) {
             this.status = status;
             this.content = content;
             this.errorMessage = errorMessage;
+            this.rawResponse = rawResponse;
         }
 
-        static Outcome done(String content) { return new Outcome(Status.DONE, content, null); }
-        static Outcome roundLimit() { return new Outcome(Status.ROUND_LIMIT, null, null); }
-        static Outcome error(String message) { return new Outcome(Status.ERROR, null, message); }
-        static Outcome interrupted() { return new Outcome(Status.INTERRUPTED, null, null); }
-        static Outcome abnormal() { return new Outcome(Status.ABNORMAL, null, null); }
+        static Outcome done(String content) { return new Outcome(Status.DONE, content, null, null); }
+        static Outcome roundLimit() { return new Outcome(Status.ROUND_LIMIT, null, null, null); }
+        static Outcome error(String message) { return new Outcome(Status.ERROR, null, message, null); }
+        static Outcome interrupted() { return new Outcome(Status.INTERRUPTED, null, null, null); }
+        static Outcome abnormal(String rawResponse) { return new Outcome(Status.ABNORMAL, null, null, rawResponse); }
     }
 
     /** 宿主差异：所有会漂移的机制在引擎内，宿主只做一行适配。 */
@@ -125,7 +128,7 @@ final class TurnEngine {
                 if (!m.errorShown) ui.onError(m.error.getMessage());
                 return Outcome.error(m.errorShown ? m.errorDisplay : m.error.getMessage());
             }
-            if (m.abnormalExhausted) return Outcome.abnormal(); // 最终错误已由 ModelTurnRunner 输出
+            if (m.abnormalExhausted) return Outcome.abnormal(m.rawResponse); // 最终错误已由 ModelTurnRunner 输出
 
             // assistant 回复（含思考与工具调用）入历史——reasoningContent 回传硬性要求；
             // 无正文且无工具调用的异常回复已被 ModelTurnRunner 丢弃，不会走到这里。

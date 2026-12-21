@@ -54,6 +54,8 @@ final class ModelTurnRunner {
         boolean abnormalExhausted;
         /** 最近一次尝试收到的灵豆限额标记（null=非限额）；复用数据异常 2 次流程，仅替换文案 */
         String quotaMessage;
+        /** 最近一次请求收到的原始响应报文（逐行原样拼接，无正文异常时换行附在提示后） */
+        String rawResponse = "";
     }
 
     /** 单次请求的累加器（异常继续时整体换新，避免上一轮的正文/思考串入） */
@@ -66,10 +68,16 @@ final class ModelTurnRunner {
         boolean inRetry;
         /** 本次流上报的灵豆限额标记（每次新建 handler 时清空，不把上一次流的标记带进重试） */
         String quotaMessage;
+        /** 本次流的原始响应报文（每次新建 handler 时换新，不把上一次流的报文带进重试） */
+        StringBuilder rawResponse = new StringBuilder();
 
         StreamHandler handler(AgentUi ui, List<Usage> usages) {
             quotaMessage = null;
+            rawResponse = new StringBuilder();
             return new StreamHandler() {
+                @Override public void onRawResponseLine(String line) {
+                    rawResponse.append(line).append('\n');
+                }
                 @Override public void onThinking(String delta) {
                     resetRetryIndicator(ui);
                     thinking.append(delta);
@@ -133,8 +141,9 @@ final class ModelTurnRunner {
                     out.errorDisplay = out.quotaMessage;
                     return out;
                 }
-                ui.onError("模型回复数据异常：连续 " + MAX_ABNORMAL_REPLIES
-                        + " 次自动重试仍无正文输出，本轮已停止（可重试、切换模型或关闭思考模式）");
+                ui.onError(withRawResponse("模型回复数据异常：连续 " + MAX_ABNORMAL_REPLIES
+                        + " 次自动重试仍无正文输出，本轮已停止（可重试、切换模型或关闭思考模式）",
+                        out.rawResponse));
                 out.abnormalExhausted = true;
                 return out;
             }
@@ -142,8 +151,8 @@ final class ModelTurnRunner {
             if (out.quotaMessage != null) {
                 ui.onWarning(out.quotaMessage);
             } else {
-                ui.onWarning("模型回复数据异常（" + blankReason(out) + "），已丢弃该回复并自动继续重试（"
-                        + abnormal + "/" + MAX_ABNORMAL_REPLIES + "）");
+                ui.onWarning(withRawResponse("模型回复数据异常（" + blankReason(out) + "），已丢弃该回复并自动继续重试（"
+                        + abnormal + "/" + MAX_ABNORMAL_REPLIES + "）", out.rawResponse));
             }
             // 每次重建请求副本，只追加一条「继续」，不累加；session 历史/落盘/气泡都不出现
             current = new ArrayList<Message>(baseRequest);
@@ -154,6 +163,13 @@ final class ModelTurnRunner {
     private static String blankReason(Outcome out) {
         String reason = out.thinking.trim().isEmpty() ? "无正文、无思考" : "仅有思考、正文为空";
         return out.finish == null ? reason : reason + "，finish=" + out.finish;
+    }
+
+    /** 提示文案后换行附上原始响应报文；无报文（或仅空白）时保持原文，不留下空行 */
+    static String withRawResponse(String message, String rawResponse) {
+        if (rawResponse == null) return message;
+        String raw = rawResponse.trim();
+        return raw.isEmpty() ? message : message + "\n" + raw;
     }
 
     /** 执行一次请求（含瞬时错误长重试/快速重试）；返回 false 时 out 已设置 interrupted 或 error。 */
@@ -167,6 +183,7 @@ final class ModelTurnRunner {
         out.errorDisplay = null;
         out.errorShown = false;
         out.quotaMessage = null;
+        out.rawResponse = "";
 
         Acc acc = new Acc();
         StreamHandler handler = acc.handler(ui, out.usages);
@@ -297,5 +314,6 @@ final class ModelTurnRunner {
         out.toolCalls = acc.toolCalls == null ? Collections.<ToolCall>emptyList() : acc.toolCalls;
         out.finish = acc.finish;
         out.quotaMessage = acc.quotaMessage;
+        out.rawResponse = acc.rawResponse.toString();
     }
 }
