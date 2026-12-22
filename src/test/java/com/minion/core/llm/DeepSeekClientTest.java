@@ -851,4 +851,111 @@ public class DeepSeekClientTest {
             client.close();
         }
     }
+
+    /** 2026-12-22：HTTP 200 SSE error 帧 message 字面命中三约定关键词 → 抛 SERVER_ERROR 进 30 秒长重试 */
+    @Test
+    public void streamChat_sseServiceErrorKeywords_throwServerErrorWithRawBody() throws Exception {
+        final String[] messages = {
+                "AI服务内部异常###500 INTERNAL_SERVER_ERROR",
+                "连接API网关错误",
+                "当前模型服务拥挤，响应超时，请稍后再试!"
+        };
+        final String[] codes = {"ServiceUnavailableError", "UnavailableError", "ServiceUnavailableError"};
+        for (int i = 0; i < messages.length; i++) {
+            String data = "{\"error\":{\"code\":\"" + codes[i] + "\",\"message\":\""
+                    + messages[i] + "\",\"type\":\"server_error\"}}";
+            String sse = (i == 0 ? "event: error\n" : "") + "data: " + data + "\n\n";
+            server.enqueue(new MockResponse().setHeader("Content-Type", "text/event-stream")
+                    .setChunkedBody(sse, 1));
+            final boolean[] finishCalled = {false};
+            DeepSeekClient client = newClient();
+            try {
+                client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                        new StreamHandler() {
+                            @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                                finishCalled[0] = true;
+                            }
+                        });
+                fail("命中关键词应抛 SERVER_ERROR: " + messages[i]);
+            } catch (LlmException e) {
+                assertEquals(LlmException.Type.SERVER_ERROR, e.type);
+                assertTrue(e.retryable);
+                assertEquals(0, e.httpCode);
+                assertTrue("异常消息应带服务端原文: " + e.getMessage(), e.getMessage().contains(messages[i]));
+                assertEquals("body 应为触发异常的原始 data JSON", data, e.body);
+            } finally {
+                client.close();
+            }
+            assertFalse("命中抛错后不得再正常 onFinish", finishCalled[0]);
+        }
+    }
+
+    /** 不扩词、不匹配 code/type/近似文本（含空格变体）：仍按原逻辑上报后正常收尾 */
+    @Test
+    public void streamChat_sseNearMissMessages_keepLegacyPath() throws Exception {
+        final String[] messages = {"服务内部错误", "连接 API 网关错误", "响应超时"};
+        for (int i = 0; i < messages.length; i++) {
+            // code 故意用关键词之一：证明只看 error.message
+            String data = "{\"error\":{\"code\":\"模型服务拥挤\",\"message\":\"" + messages[i]
+                    + "\",\"type\":\"server_error\"}}";
+            String sse = "event: error\ndata: " + data + "\n\ndata: [DONE]\n\n";
+            server.enqueue(new MockResponse().setHeader("Content-Type", "text/event-stream")
+                    .setChunkedBody(sse, 1));
+            final boolean[] finishCalled = {false};
+            final String[] gotMessage = {null};
+            DeepSeekClient client = newClient();
+            try {
+                client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                        new StreamHandler() {
+                            @Override public void onServerError(String code, String message) {
+                                gotMessage[0] = message;
+                            }
+                            @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                                finishCalled[0] = true;
+                            }
+                        });
+            } finally {
+                client.close();
+            }
+            assertEquals("未命中关键词仍只上报 onServerError", messages[i], gotMessage[0]);
+            assertTrue("未命中关键词仍正常空回复收尾: " + messages[i], finishCalled[0]);
+        }
+    }
+
+    /** 仅 HTTP 200 流内检测：非 2xx 响应体即使含关键词也仍按 HTTP 状态码分类 */
+    @Test
+    public void streamChat_non200BodyWithKeyword_keepsStatusClassification() throws Exception {
+        String body = "{\"error\":{\"code\":\"ServiceUnavailableError\","
+                + "\"message\":\"AI服务内部异常###500 INTERNAL_SERVER_ERROR\"}}";
+        server.enqueue(new MockResponse().setResponseCode(400).setBody(body));
+        DeepSeekClient client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { }
+                    });
+            fail("400 应抛 BAD_REQUEST");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.BAD_REQUEST, e.type);
+            assertFalse(e.retryable);
+            assertEquals(400, e.httpCode);
+        } finally {
+            client.close();
+        }
+        server.enqueue(new MockResponse().setResponseCode(500).setBody(body));
+        client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { }
+                    });
+            fail("500 应抛 OTHER");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.OTHER, e.type);
+            assertTrue(e.retryable);
+            assertEquals(500, e.httpCode);
+        } finally {
+            client.close();
+        }
+    }
 }

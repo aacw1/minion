@@ -25,6 +25,10 @@ import java.util.function.BooleanSupplier;
  * <p>HTTP 200 响应里的服务端 error 载荷（灵豆限额：code=RateLimitError 且 message 含
  * 「灵豆达到限额」）由客户端经 {@link StreamHandler#onServerError} 上报；本类仍复用同一套
  * 2 次继续重试，只把提示/最终错误文案换成 {@link #QUOTA_TEXT}（不进入 5 秒长重试）。</p>
+ *
+ * <p>HTTP 200 error 帧的 message 命中约定三关键词时，客户端抛 {@code SERVER_ERROR}；
+ * 本类按瞬时错误走 LONG 长重试（30 秒/次、墙钟 12 分钟），不占数据异常 2 次额度，
+ * 并在重试指示器与最终失败文案中保留原始 error JSON 报文。</p>
  */
 final class ModelTurnRunner {
 
@@ -172,6 +176,16 @@ final class ModelTurnRunner {
         return raw.isEmpty() ? message : message + "\n" + raw;
     }
 
+    /** 未内部提示的失败展示文本：服务异常换行附原始 error 报文，其余异常原样 */
+    static String displayText(LlmException e) {
+        return withServerPayload(e.getMessage(), e);
+    }
+
+    /** SERVER_ERROR 在文案末尾换行附原始报文 body；其余异常保持原文 */
+    private static String withServerPayload(String text, LlmException e) {
+        return e.type == LlmException.Type.SERVER_ERROR ? withRawResponse(text, e.body) : text;
+    }
+
     /** 执行一次请求（含瞬时错误长重试/快速重试）；返回 false 时 out 已设置 interrupted 或 error。 */
     private static boolean attempt(LlmClient llm, List<Message> request, List<JsonObject> tools,
                                    RetryPolicy policy, AgentUi ui, BooleanSupplier stopped, Outcome out) {
@@ -271,6 +285,7 @@ final class ModelTurnRunner {
                 if (policy.isExhausted(elapsed)) {
                     String summary = RetryProgress.tag(last) + " 重试了 " + attempts + " 次，持续 "
                             + (elapsed / 60000) + " 分钟仍失败，已停止重试";
+                    summary = withServerPayload(summary, last);
                     ui.onError(summary);
                     copy(acc, out);
                     out.error = last;
@@ -289,6 +304,7 @@ final class ModelTurnRunner {
                     }
                     if (!RetryPolicy.isTransient(re) || !acc.noOutput()) {
                         String text = "请求失败: " + re.getMessage();
+                        text = withServerPayload(text, re);
                         ui.onError(text);
                         copy(acc, out);
                         out.error = re;

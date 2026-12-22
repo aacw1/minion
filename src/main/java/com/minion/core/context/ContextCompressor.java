@@ -67,7 +67,7 @@ public class ContextCompressor {
                     return after == messages ? Result.nothing(messages) : Result.ok(after);
                 } catch (LlmException e) {
                     if (!RetryPolicy.isTransient(e)) {
-                        return Result.failed(messages, e.getMessage(), false);
+                        return Result.failed(messages, withServerPayload(e.getMessage(), e), false);
                     }
                     attempts++;
                     long delay = policy.delayMs(RetryPolicy.kindOf(e));
@@ -76,8 +76,9 @@ public class ContextCompressor {
                     if (!sleepWithInterruptCheck(delay, sink)) return Result.interrupted(messages);
                     long elapsed = System.currentTimeMillis() - retryStart;
                     if (policy.isExhausted(elapsed)) {
-                        return Result.failed(messages, RetryProgress.tag(e) + " 重试了 " + attempts
-                                + " 次，持续 " + (elapsed / 60000) + " 分钟仍失败", true);
+                        String reason = RetryProgress.tag(e) + " 重试了 " + attempts
+                                + " 次，持续 " + (elapsed / 60000) + " 分钟仍失败";
+                        return Result.failed(messages, withServerPayload(reason, e), true);
                     }
                 }
             }
@@ -100,5 +101,12 @@ public class ContextCompressor {
             }
         }
         return !sink.interrupted();
+    }
+
+    /** SERVER_ERROR：失败文案另起一行附原始 error 报文；其余异常原样 */
+    private static String withServerPayload(String text, LlmException e) {
+        if (e.type != LlmException.Type.SERVER_ERROR || e.body == null) return text;
+        String raw = e.body.trim();
+        return raw.isEmpty() ? text : text + "\n" + raw;
     }
 }

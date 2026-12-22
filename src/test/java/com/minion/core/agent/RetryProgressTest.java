@@ -76,4 +76,27 @@ public class RetryProgressTest {
         assertEquals("空响应", RetryProgress.tag(e));
         assertEquals(0, RetryProgress.from(2, e).httpCode);
     }
+
+    /** 服务异常（HTTP 200 SSE error.message 命中三关键词）：标签「服务异常」，body 保留原始 error JSON 报文 */
+    @Test
+    public void from_serverError_mapsToLabelWithRawPayload() {
+        String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
+                + "\"message\":\"AI服务内部异常###500 INTERNAL_SERVER_ERROR\",\"type\":\"server_error\"}}";
+        LlmException e = new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: AI服务内部异常###500 INTERNAL_SERVER_ERROR", true, 0, raw);
+        RetryProgress p = RetryProgress.from(2, e, 30000);
+        assertEquals("服务异常", p.label);
+        assertEquals(0, p.httpCode);
+        assertEquals(raw, p.body);
+        assertEquals(30000, p.nextDelayMs);
+        assertEquals("服务异常", RetryProgress.tag(e));
+    }
+
+    /** 服务异常无 body 时退回异常消息，仍保持「服务异常」标签 */
+    @Test
+    public void from_serverErrorWithoutBody_fallsBackToMessage() {
+        LlmException e = new LlmException(LlmException.Type.SERVER_ERROR, "服务异常: 模型服务拥挤", true);
+        assertEquals("服务异常: 模型服务拥挤", RetryProgress.from(1, e).body);
+        assertEquals("服务异常", RetryProgress.from(1, e).label);
+    }
 }

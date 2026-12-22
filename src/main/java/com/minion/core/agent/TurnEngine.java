@@ -125,8 +125,9 @@ final class TurnEngine {
             if (m.error != null) {
                 // 带图请求失败：清图降级纯文本重试（错误已由长重试内部提示的不再重复）
                 if (!m.errorShown && noOutput(m) && host.degradeImagesOnFailure()) continue;
-                if (!m.errorShown) ui.onError(m.error.getMessage());
-                return Outcome.error(m.errorShown ? m.errorDisplay : m.error.getMessage());
+                String errorText = m.errorShown ? m.errorDisplay : ModelTurnRunner.displayText(m.error);
+                if (!m.errorShown) ui.onError(errorText);
+                return Outcome.error(errorText);
             }
             if (m.abnormalExhausted) return Outcome.abnormal(m.rawResponse); // 最终错误已由 ModelTurnRunner 输出
 

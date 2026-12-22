@@ -131,6 +131,18 @@ public class RunningIndicatorTest {
                 RunningIndicator.retryText(p, RunningIndicator.COMPRESSING_TEXT));
     }
 
+    /** 服务异常：标签「服务异常」+ 原始 error JSON 报文 + 约 30 秒后重试；可复制完整原文 */
+    @Test
+    public void retryText_serverError_showsRawPayloadAndWait() {
+        String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
+                + "\"message\":\"AI服务内部异常###500 INTERNAL_SERVER_ERROR\",\"type\":\"server_error\"}}";
+        RetryProgress p = RetryProgress.from(1, new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: AI服务内部异常###500 INTERNAL_SERVER_ERROR", true, 0, raw), 30000);
+        assertEquals("正在加载中...(服务异常，重试第1次：" + raw + "，约 30 秒后重试)",
+                RunningIndicator.retryText(p, "正在加载中..."));
+        assertEquals("点击复制保留完整原始报文（不截断）", raw, RunningIndicator.copyText(p));
+    }
+
     /** 状态优先级：等待用户（隐藏）> 正在停止 > 压缩 > 轮换 */
     @Test
     public void statusText_stoppingOverridesCompressing() {

@@ -12,6 +12,7 @@ public class RetryPolicyTest {
         RetryPolicy p = RetryPolicy.transientErrors();
         assertEquals(5000, p.delayMs(RetryPolicy.Kind.SHORT));
         assertEquals(30000, p.delayMs(RetryPolicy.Kind.LONG));
+        assertEquals(12 * 60 * 1000L, p.maxTotalMs); // 本次不改既有 12 分钟墙钟约定
     }
 
     @Test
@@ -34,6 +35,8 @@ public class RetryPolicyTest {
         assertTrue(RetryPolicy.isTransient(LlmException.of(504, "x")));
         assertTrue(RetryPolicy.isTransient(new LlmException(LlmException.Type.EMPTY_RESPONSE, "空响应", true)));
         assertTrue(RetryPolicy.isTransient(new LlmException(LlmException.Type.MALFORMED_RESPONSE, "数据异常", true)));
+        assertTrue(RetryPolicy.isTransient(new LlmException(LlmException.Type.SERVER_ERROR, "服务异常", true)));
+        assertFalse(RetryPolicy.isTransient(new LlmException(LlmException.Type.SERVER_ERROR, "服务异常", false)));
         assertFalse(RetryPolicy.isTransient(new LlmException(LlmException.Type.NETWORK, "dns", false)));
         assertFalse(RetryPolicy.isTransient(LlmException.of(400, "bad")));
         assertFalse(RetryPolicy.isTransient(LlmException.of(401, "auth")));
@@ -54,5 +57,7 @@ public class RetryPolicyTest {
                 RetryPolicy.kindOf(new LlmException(LlmException.Type.EMPTY_RESPONSE, "空响应", true)));
         assertEquals(RetryPolicy.Kind.LONG,
                 RetryPolicy.kindOf(new LlmException(LlmException.Type.MALFORMED_RESPONSE, "数据异常", true)));
+        assertEquals(RetryPolicy.Kind.LONG,
+                RetryPolicy.kindOf(new LlmException(LlmException.Type.SERVER_ERROR, "服务异常", true)));
     }
 }

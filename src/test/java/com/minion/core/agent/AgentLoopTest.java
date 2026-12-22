@@ -1643,6 +1643,107 @@ public class AgentLoopTest {
         assertEquals(Arrays.asList(1, 0), ui.retryAttempts());
     }
 
+    /** 2026-12-22：HTTP 200 SSE 服务异常（message 命中三关键词）→ 进 LONG 长重试；原请求重发、不追加「继续」 */
+    @Test
+    public void serverResponse200_retryThenSuccess_longDelayAndSameRequest() {
+        String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
+                + "\"message\":\"AI服务内部异常###500 INTERNAL_SERVER_ERROR\",\"type\":\"server_error\"}}";
+        llm.addTurnThrow(new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: AI服务内部异常###500 INTERNAL_SERVER_ERROR", true, 0, raw));
+        llm.addTurn("最终回复");
+        AgentLoop loop = newLoop();
+        loop.retryPolicy = new RetryPolicy(10, 1234, 60000); // LONG 用可辨认值：证明是 30 秒类而非 5 秒类
+        loop.runUserTurn("任务");
+        assertEquals(2, llm.requests.size());
+        assertEquals("最终回复", loop.messages().get(1).content);
+        assertTrue(ui.warnings.isEmpty());
+        assertTrue(ui.errors.isEmpty());
+        assertEquals(Arrays.asList(1, 0), ui.retryAttempts());
+        RetryProgress first = ui.retryProgress.get(0);
+        assertEquals(1234L, first.nextDelayMs);
+        assertEquals("服务异常", first.label);
+        assertEquals(0, first.httpCode);
+        assertEquals(raw, first.body);
+        // 原请求原样重发：不加「继续」，请求消息与首次完全一致（system + 用户「任务」）
+        List<Message> retryRequest = llm.requests.get(1).messages;
+        assertEquals(llm.requests.get(0).messages.size(), retryRequest.size());
+        assertEquals("任务", retryRequest.get(retryRequest.size() - 1).content);
+        for (Message m : retryRequest) assertNotEquals("继续", m.content);
+    }
+
+    /** 服务异常持续失败：墙钟耗尽后停止，最终错误使用「服务异常」标签并附最近一次原始报文 */
+    @Test
+    public void serverResponse200_exhausted_summaryIncludesRawPayload() {
+        String raw = "{\"error\":{\"code\":\"UnavailableError\",\"message\":\"连接API网关错误\",\"type\":\"server_error\"}}";
+        llm.addTurnThrow(new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: 连接API网关错误", true, 0, raw));
+        AgentLoop loop = newLoop();
+        loop.retryPolicy = new RetryPolicy(10, 20, 50); // 测试小参数快速耗尽
+        loop.runUserTurn("任务");
+        assertEquals(1, ui.errors.size());
+        String err = ui.errors.get(0);
+        assertTrue("耗尽总结以「服务异常」开头: " + err, err.startsWith("服务异常 重试了"));
+        assertTrue("耗尽总结含仍失败: " + err, err.contains("仍失败"));
+        assertTrue("最终错误应附原始报文: " + err, err.contains(raw));
+        assertTrue(llm.requests.size() >= 2 && llm.requests.size() <= 5);
+        assertEquals(Integer.valueOf(0), ui.retryAttempts().get(ui.retryAttempts().size() - 1));
+        RetryProgress first = ui.retryProgress.get(0);
+        assertEquals("服务异常", first.label);
+        assertEquals(raw, first.body);
+        assertTrue("服务异常消耗的是长重试而非数据异常额度（无 1/2 警告）: " + ui.warnings, ui.warnings.isEmpty());
+    }
+
+    /** 零增量闸门：已吐字后收到服务异常帧不重试，失败提示仍附原始报文 */
+    @Test
+    public void serverResponse200_afterPartialOutput_gateBlocksRetryAndShowsRawPayload() {
+        String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
+                + "\"message\":\"当前模型服务拥挤，响应超时，请稍后再试!\",\"type\":\"server_error\"}}";
+        llm.addTurnPartialThenThrow("已经吐出的半截正文", new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: 当前模型服务拥挤，响应超时，请稍后再试!", true, 0, raw));
+        AgentLoop loop = newLoop();
+        loop.retryPolicy = new RetryPolicy(10, 10, 60000);
+        loop.runUserTurn("任务");
+        assertEquals(1, llm.requests.size());
+        assertTrue(ui.retryAttempts().isEmpty());
+        assertTrue(ui.warnings.isEmpty());
+        assertEquals(1, ui.errors.size());
+        assertTrue(ui.errors.get(0).contains("服务异常"));
+        assertTrue("失败提示应附原始报文: " + ui.errors.get(0), ui.errors.get(0).contains(raw));
+    }
+
+    /** 服务异常长重试不消耗也不重置数据异常 2 次额度 */
+    @Test
+    public void serverResponse200_betweenAbnormalReplies_doesNotConsumeOrResetQuota() {
+        String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
+                + "\"message\":\"AI服务内部异常###500 INTERNAL_SERVER_ERROR\",\"type\":\"server_error\"}}";
+        llm.addTurn("");                                             // 数据异常 1/2
+        llm.addTurnThrow(new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: AI服务内部异常###500 INTERNAL_SERVER_ERROR", true, 0, raw));
+        llm.addTurn("");                                             // 长重试成功，仍是数据异常 2/2
+        llm.addTurn("完成");
+        AgentLoop loop = newLoop();
+        loop.retryPolicy = new RetryPolicy(10, 10, 60000);
+        loop.runUserTurn("你好");
+        assertEquals(4, llm.requests.size());
+        assertTrue(ui.errors.isEmpty());
+        assertTrue(ui.warnings.stream().anyMatch(w -> w.contains("2/2")));
+        assertEquals("完成", loop.messages().get(1).content);
+    }
+
+    /** 严格关键词：近义但不含三词的 error 帧仍走原「空回复 → 数据异常 2 次继续」，不进长重试 */
+    @Test
+    public void nearMissServerMessage_notLongRetried() {
+        llm.addTurnQuota("ServiceUnavailableError", "服务内部错误"); // 不含约定三关键词
+        llm.addTurn("好的");
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("你好");
+        assertEquals(2, llm.requests.size());
+        assertTrue(ui.retryProgress.isEmpty());
+        assertEquals(1, ui.warnings.size());
+        assertTrue(ui.warnings.get(0).contains("模型回复数据异常"));
+        assertEquals("好的", loop.messages().get(1).content);
+    }
+
     /** 等待时长按最近一次错误类别：429 → 短等待，500 → 长等待 */
     @Test
     public void retry_delayFollowsLatestErrorKind() {

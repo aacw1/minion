@@ -25,7 +25,8 @@ import java.util.concurrent.TimeUnit;
 /** OpenAI 兼容 Chat Completions 流式客户端（SSE），内置 deepseek/qwen 思考参数适配。
  *  <p>HTTP 200 响应里的 SSE error 事件（{@code event: error} 行 + 单行 {@code data:} JSON）
  *  会经 {@link StreamHandler#onServerError(String, String)} 上报（如灵豆限额）；
- *  {@code event:} 行本身跳过，不影响正常流式解析，也不改变异常分类/重试策略。</p> */
+ *  {@code event:} 行本身跳过。若 error.message 字面包含三约定关键词之一，则抛
+ *  {@link LlmException.Type#SERVER_ERROR} 交上层长重试；其余 error 帧保持原有“跳过”语义。</p> */
 public class DeepSeekClient implements LlmClient {
 
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
@@ -222,8 +223,16 @@ public class DeepSeekClient implements LlmClient {
                     // 结构畸形的合法 JSON 同样不得穿透成未受检异常
                     JsonObject chunk = JsonParser.parseString(data).getAsJsonObject();
                     if (chunk.has("error")) {
-                        // HTTP 200 内部错误帧（如灵豆限额）：上报给调用方识别；合法帧不计数、不打断流
-                        reportServerError(chunk, handler);
+                        // HTTP 200 内部错误帧：先按原逻辑上报（灵豆限额等识别不变）；
+                        // error.message 命中三约定关键词时才升级为可重试服务异常（原始 data JSON 入 body）
+                        ServerErrorPayload serverError = parseServerError(chunk);
+                        if (serverError != null) {
+                            handler.onServerError(serverError.code, serverError.message);
+                            if (LlmException.isRetryableServerMessage(serverError.message)) {
+                                throw new LlmException(LlmException.Type.SERVER_ERROR,
+                                        "服务异常: " + serverError.message, true, 0, data);
+                            }
+                        }
                         malformedFrames = 0;
                         continue;
                     }
@@ -388,11 +397,11 @@ public class DeepSeekClient implements LlmClient {
         return false;
     }
 
-    /** 从 200 响应的 error 载荷中提取 code/message 并上报；结构不符静默忽略（保持原流程） */
-    private static void reportServerError(JsonObject chunk, StreamHandler handler) {
+    /** 从 200 响应的 error 载荷提取 code/message；结构不符返回 null（保持原流程，静默忽略） */
+    private static ServerErrorPayload parseServerError(JsonObject chunk) {
         try {
             JsonElement errEl = chunk.get("error");
-            if (errEl == null || errEl.isJsonNull()) return;
+            if (errEl == null || errEl.isJsonNull()) return null;
             String code = "";
             String message = "";
             if (errEl.isJsonObject()) {
@@ -402,9 +411,21 @@ public class DeepSeekClient implements LlmClient {
             } else if (errEl.isJsonPrimitive()) {
                 message = errEl.getAsString();
             }
-            handler.onServerError(code, message);
+            return new ServerErrorPayload(code, message);
         } catch (RuntimeException ignored) {
             // 错误载荷结构畸形：等同未识别，不改变原有空回复/长重试路径
+            return null;
+        }
+    }
+
+    /** 200 响应 error 帧提取出的 code/message */
+    private static final class ServerErrorPayload {
+        final String code;
+        final String message;
+
+        ServerErrorPayload(String code, String message) {
+            this.code = code;
+            this.message = message;
         }
     }
 

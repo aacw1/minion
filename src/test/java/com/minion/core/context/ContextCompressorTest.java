@@ -3,6 +3,7 @@ package com.minion.core.context;
 import com.minion.core.agent.RetryPolicy;
 import com.minion.core.agent.RetryProgress;
 import com.minion.core.llm.FakeLlmClient;
+import com.minion.core.llm.LlmException;
 import com.minion.core.llm.Message;
 import org.junit.Test;
 
@@ -132,5 +133,61 @@ public class ContextCompressorTest {
         assertEquals(ContextCompressor.Outcome.INTERRUPTED, r.outcome);
         assertTrue(llm.completeChatRequests.isEmpty()); // 中断即不发请求
         assertTrue(sink.progress.isEmpty());
+    }
+
+    /** 2026-12-22：压缩通道收到 HTTP 200 SSE 服务异常同样按 LONG（30 秒）重试，进度带「服务异常」标签与原始报文 */
+    @Test
+    public void run_serverError_retriesWithLongDelayAndKeepsRawPayload() throws Exception {
+        final String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
+                + "\"message\":\"AI服务内部异常###500 INTERNAL_SERVER_ERROR\",\"type\":\"server_error\"}}";
+        final LlmException err = new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: AI服务内部异常###500 INTERNAL_SERVER_ERROR", true, 0, raw);
+        FakeLlmClient llm = new FakeLlmClient() {
+            private int calls = 0;
+            @Override public String completeChat(List<Message> messages, String systemPrompt) throws LlmException {
+                if (++calls == 1) throw err;
+                return super.completeChat(messages, systemPrompt);
+            }
+        };
+        llm.compressResult = "【摘要】重试成功";
+        ContextManager cm = new ContextManager(50, llm, 0);
+        RecordingSink sink = new RecordingSink();
+
+        ContextCompressor.Result r = new ContextCompressor(new RetryPolicy(10, 1234, 60000))
+                .run(cm, history(), sink);
+
+        assertEquals(ContextCompressor.Outcome.OK, r.outcome);
+        RetryProgress first = sink.progress.get(0);
+        assertEquals(1, first.attempt);
+        assertEquals("服务异常", first.label);
+        assertEquals(raw, first.body);
+        assertEquals(1234L, first.nextDelayMs); // LONG 类（不是 SHORT）
+        assertEquals(Integer.valueOf(0), sink.attempts().get(sink.attempts().size() - 1));
+    }
+
+    /** 压缩通道服务异常耗尽：FAILED 原因保留「服务异常」标签并附最近一次原始报文 */
+    @Test
+    public void run_serverErrorExhausted_keepsRawPayloadInFailReason() throws Exception {
+        final String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
+                + "\"message\":\"当前模型服务拥挤，响应超时，请稍后再试!\",\"type\":\"server_error\"}}";
+        final LlmException err = new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: 当前模型服务拥挤，响应超时，请稍后再试!", true, 0, raw);
+        FakeLlmClient llm = new FakeLlmClient() {
+            @Override public String completeChat(List<Message> messages, String systemPrompt) throws LlmException {
+                throw err;
+            }
+        };
+        ContextManager cm = new ContextManager(50, llm, 0);
+        RecordingSink sink = new RecordingSink();
+
+        ContextCompressor.Result r = new ContextCompressor(new RetryPolicy(10, 20, 50))
+                .run(cm, history(), sink);
+
+        assertEquals(ContextCompressor.Outcome.FAILED, r.outcome);
+        assertTrue(r.exhausted);
+        assertTrue("耗尽原因以「服务异常」开头: " + r.failReason,
+                r.failReason.startsWith("服务异常 重试了"));
+        assertTrue("耗尽原因应附原始报文: " + r.failReason, r.failReason.contains(raw));
+        assertEquals(Integer.valueOf(0), sink.attempts().get(sink.attempts().size() - 1));
     }
 }

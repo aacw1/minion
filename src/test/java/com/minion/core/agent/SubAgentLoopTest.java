@@ -732,6 +732,63 @@ public class SubAgentLoopTest {
                 && ui.thinking.isEmpty() && ui.contentParts.isEmpty());
     }
 
+    /** 2026-12-22：HTTP 200 SSE 服务异常（命中三关键词）子代理同样走 LONG 长重试，成功后静默恢复 */
+    @Test
+    public void subAgent_serverResponse200_retryThenSuccess() throws Exception {
+        com.minion.core.config.Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient llm = new FakeLlmClient();
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new com.minion.core.tools.example.ExampleTool());
+        ConfirmGate confirm = new ConfirmGate(config,
+                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
+        RecordingUi ui = new RecordingUi();
+        String raw = "{\"error\":{\"code\":\"UnavailableError\",\"message\":\"连接API网关错误\",\"type\":\"server_error\"}}";
+        llm.addTurnThrow(new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: 连接API网关错误", true, 0, raw));
+        llm.addTurn("子任务结果：完成");
+
+        SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
+                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+        sub.retryPolicy = new RetryPolicy(10, 1234, 60000); // LONG 用可辨认值
+        String result = sub.run();
+        assertEquals("子任务结果：完成", result);
+        assertEquals(2, llm.requests.size()); // 原始请求 + 1 次长重试
+        assertEquals(1, ui.subNotices.size());
+        assertTrue("子代理进入重试提示应使用「服务异常」标签: " + ui.subNotices,
+                ui.subNotices.get(0).contains("服务异常"));
+        assertTrue("主通道零调用", ui.errors.isEmpty() && ui.retryProgress.isEmpty() && ui.warnings.isEmpty()
+                && ui.thinking.isEmpty() && ui.contentParts.isEmpty());
+    }
+
+    /** 服务异常耗尽：子代理最终提示与返回文本均应附原始报文 */
+    @Test
+    public void subAgent_serverResponse200_exhausted_includesRawPayload() throws Exception {
+        com.minion.core.config.Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient llm = new FakeLlmClient();
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new com.minion.core.tools.example.ExampleTool());
+        ConfirmGate confirm = new ConfirmGate(config,
+                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
+        RecordingUi ui = new RecordingUi();
+        String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
+                + "\"message\":\"当前模型服务拥挤，响应超时，请稍后再试!\",\"type\":\"server_error\"}}";
+        llm.addTurnThrow(new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: 当前模型服务拥挤，响应超时，请稍后再试!", true, 0, raw));
+
+        SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
+                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+        sub.retryPolicy = new RetryPolicy(10, 20, 50);
+        String result = sub.run();
+        assertEquals(2, ui.subNotices.size()); // 进入重试提示 + 耗尽提示
+        assertTrue(ui.subNotices.get(1).startsWith("服务异常 重试了"));
+        assertTrue("子代理耗尽提示应附原始报文: " + ui.subNotices.get(1),
+                ui.subNotices.get(1).contains(raw));
+        assertTrue(result.startsWith("子代理失败"));
+        assertTrue("子代理返回文本应附原始报文: " + result, result.contains(raw));
+        assertTrue("主通道零调用", ui.errors.isEmpty() && ui.retryProgress.isEmpty()
+                && ui.thinking.isEmpty() && ui.contentParts.isEmpty());
+    }
+
     /** 子 agent 重试循环内错误码切换（429 → 502）：只发首条进入提示，重试最终成功 */
     @Test
     public void subAgent_retry_codeSwitches_suffixFollowsLatestError() throws Exception {
