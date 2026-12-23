@@ -4,12 +4,15 @@ import com.minion.gui.chat.MarkdownRenderer.Block;
 import com.minion.gui.chat.MarkdownRenderer.Span;
 import com.minion.gui.chat.MarkdownRenderer.TableRowData;
 import javafx.scene.control.Label;
+import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextFlow;
 
@@ -25,6 +28,12 @@ public class BlockNodeFactory {
     private static final String TEXT_FILL = "#C9D4E3";
     /** 行内代码颜色 */
     private static final String CODE_FILL = "#79C0FF";
+    /** 表格列的最小自然宽度上限：长内容表在总宽不足时，短列至少保留约 5 个中文字的宽度，
+     *  不允许 GridPane 把「试验」「渲染路径」这类短列压成单字竖排（线上实证）。 */
+    private static final double TABLE_MIN_COL_WIDTH = 72.0;
+    /** 与 theme.css .md-table-cell 一致的表格字体（列自然宽度测量用） */
+    private static final String TABLE_FONT_FAMILY = "微软雅黑";
+    private static final double TABLE_FONT_SIZE = 14.0;
 
     public static javafx.scene.Node create(Block b) {
         switch (b.type) {
@@ -75,16 +84,33 @@ public class BlockNodeFactory {
             case TABLE: {
                 GridPane grid = new GridPane();
                 grid.getStyleClass().addAll("md-block", "md-table");
+                grid.setMaxWidth(Double.MAX_VALUE);
+                int cols = 0;
+                for (TableRowData r : b.rows) cols = Math.max(cols, r.cells.size());
+                double[] naturalWidths = new double[cols];
                 int rowIdx = 0;
                 for (TableRowData r : b.rows) {
                     for (int c = 0; c < r.cells.size(); c++) {
-                        Label cell = new Label(r.cells.get(c));
+                        String text = r.cells.get(c);
+                        Label cell = new Label(text);
                         cell.getStyleClass().add("md-table-cell");
                         if (r.header) cell.getStyleClass().add("md-table-head");
                         cell.setWrapText(true);
                         grid.add(cell, c, rowIdx);
+                        naturalWidths[c] = Math.max(naturalWidths[c], measureTableText(text, r.header));
                     }
                     rowIdx++;
+                }
+                // 自然宽度给 pref；总宽不足时允许收缩，但短列的下限取 min(自然宽度, 72px)。
+                // GridPane 默认会尊重 minWidth、按 pref 参与收缩；长文本列因此换行变高，
+                // 而不是把短列压成一个字宽。剩余宽度由 hgrow 分配给各列。
+                for (int c = 0; c < cols; c++) {
+                    ColumnConstraints cc = new ColumnConstraints();
+                    double natural = Math.max(naturalWidths[c], 1.0);
+                    cc.setMinWidth(Math.min(natural, TABLE_MIN_COL_WIDTH));
+                    cc.setPrefWidth(natural);
+                    cc.setHgrow(Priority.ALWAYS);
+                    grid.getColumnConstraints().add(cc);
                 }
                 return grid;
             }
@@ -141,5 +167,13 @@ public class BlockNodeFactory {
     private static int headingLevel(int level) {
         if (level < 1) return 1;
         return Math.min(level, 6);
+    }
+
+    /** 表格单元格单行自然宽度（近似实际渲染，用于列宽分配；仅权重/下限使用，不要求像素级精确） */
+    private static double measureTableText(String text, boolean header) {
+        Text t = new Text(text == null ? "" : text);
+        t.setFont(Font.font(TABLE_FONT_FAMILY,
+                header ? FontWeight.BOLD : FontWeight.NORMAL, TABLE_FONT_SIZE));
+        return Math.ceil(t.getLayoutBounds().getWidth()) + 4.0;
     }
 }

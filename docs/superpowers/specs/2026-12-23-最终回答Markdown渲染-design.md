@@ -10,6 +10,7 @@
 - `ChatView`：轮末 `STATS` 时对仍活跃的主代理 `REPLY` 段调用 `renderFinalAnswer(0)`（先写精确纯文本、构建 `MarkdownAnswerView`、从 `activeStreams` 移除引用）；历史重放由 `SessionController.replayHistory` 对有正文且无 `toolCalls` 的 assistant 消息追加 `EventList.Kind.ANSWER_FINAL` 后触发同一渲染。工具调用前的中间回答仍走原 `finalizeReplies` 纯文本路径，子代理不渲染最终回答。
 - 保留：原始 Markdown 存在视图内，下一轮清空流式缓冲后仍可「复制回答」；切换纯文本使用同一只读 `MessageTextArea`；下一轮 `USER_MESSAGE` 不会把已渲染的最终回答覆盖回纯文本。
 - 验证：新增/更新单元测试（历史最终回答标记、带 toolCalls 不标、多轮标记、有序列表序号、最终回答标记非轮次边界）；JDK 8 下 `mvn test` 全量 1413 用例通过；临时 JavaFX 探针 18 项断言全部 PASS（富文本节点、标题/加粗/行内代码字体生效、列表标记、剪贴板为原始 Markdown、纯文本切换与精确展平、中间回答保持纯文本、再次输入不回退、历史重放渲染）。未新增依赖。
+- 表格列宽补充修复（2026-12-23，用户现场截图）：「试验 / 命令 / 判读」这类含长说明文字的三列表格，在 740px 正文列内总自然宽超出后，GridPane 曾把短列压到约 13px（「渲染路径」竖排成单字）。`BlockNodeFactory` 现按单元格单行文本测自然宽（14px），为每列设置 `ColumnConstraints`：`prefWidth=自然宽`、`minWidth=min(自然宽, 72px)`、`hgrow=ALWAYS`，并让表格 `maxWidth=MAX_VALUE`。短列保底、长文本列换行变高；短表仍铺满正文列。临时 JavaFX 表格探针验证：修复前首列 cell 宽 12px，修复后「渲染路径」56px/「IME 路径」58px 正常单行，长列 502px 正常换行（整表 740px），「模块 / 职责 / 状态」短表排版正常。表格内行内代码样式、嵌套列表和任务列表仍是现有解析器的已知边界（另项处理，不在本次列宽修复范围）。
 
 ## 结论
 
