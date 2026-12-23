@@ -124,6 +124,10 @@ public class ChatView extends VBox {
         final StreamKind kind;
         final int subAgentId;
         final HBox row;                  // 挂到 ChatView 的整行
+        /** 主代理最终回答的富文本视图（定稿后非 null）；出现后 activeStreams 已移除，不再走纯文本定稿 */
+        MarkdownAnswerView finalAnswerView;
+        /** 主代理回复行里承载正文的容器：流式时装 body，最终回答定稿后换成 MarkdownAnswerView */
+        VBox answerHost;
         boolean thinkFinalized; // THINK 段已按最终长度定稿（防 CONTENT 增量重复折叠覆盖手动展开）
         // v3 工具卡：调用到达先建卡，结果按 (subAgentId, 工具名) 配对后就地更新，不新增第二张卡
         VBox card;              // tool-card 外层 VBox（失败态加 tool-card-error）
@@ -248,6 +252,7 @@ public class ChatView extends VBox {
         private HBox replyRow(String tagText) {
             if (subAgentId == 0) {
                 VBox content = new VBox(body);
+                this.answerHost = content;
                 content.getStyleClass().add("ai-body");
                 HBox.setHgrow(content, Priority.ALWAYS);
                 HBox row = new HBox(content);
@@ -612,15 +617,24 @@ public class ChatView extends VBox {
             case WARNING:
                 append(tagOf(id, "【系统】"), "log-warn", e.text, StreamKind.NONE, id);
                 break;
+            case ANSWER_FINAL:
+                // 仅历史重放（见 SessionController.replayHistory）：运行中由轮末 STATS 触发
+                if (id == 0) renderFinalAnswer(0);
+                break;
             case STATS: {
                 // 统计行 "⏱ " 前缀由 GUI 剥离展示（core StatsLine 保持原样；不匹配则原样展示）
                 String stats = e.text != null && e.text.startsWith("⏱ ") ? e.text.substring(2) : e.text;
                 appendCollapsible(tagOf(id, "【系统】"), "log-sys",
                         statusSummary(IconFactory.timer(), stats), null, StreamKind.NONE, id);
-                // 轮次结束（AgentLoop 末尾发统计行）：强制回到底部，让回复末尾与统计行可见
-                if (scrollBottomRequest != null) scrollBottomRequest.run();
-                // 轮末正文定稿（P1-4）：主代理与仍在活跃的子代理正文各用一次精确展平覆盖
+                // 轮末最终回答：STATS 时仍活跃的主代理 REPLY 段（最后一段回答）→ Markdown 富文本；
+                // 只渲染一次，随后 renderFinalAnswer 移除主代理流引用，下一轮 USER_MESSAGE 的
+                // finalizeReplies 不会再把这个段覆盖回纯文本。工具调用前的中间回答已在
+                // TOOL_CALL 边界按原有纯文本定稿，不进入这里。
+                if (activeStreams.get(StreamKind.REPLY, 0) != null) renderFinalAnswer(0);
+                // 轮末正文定稿（P1-4）：仍在活跃的子代理正文各用一次精确展平覆盖（主代理已转富文本）
                 for (Integer owner : activeStreams.owners(StreamKind.REPLY)) finalizeReplies(owner);
+                // 轮次结束（AgentLoop 末尾发统计行）：渲染完成后再强制回到底部，让回复末尾与统计行可见
+                if (scrollBottomRequest != null) scrollBottomRequest.run();
                 // 轮末兜底回收子代理流式资源（终审 P3）：失败/中断的子代理不发 SUB_AGENT_DONE
                 // （只有成功路径发），若仅靠 DONE 回收，其缓冲/段引用会随失败派发数无界增长；
                 // 轮末所有工具（含子代理）必已结束，统一清非主代理条目——成功态已被 DONE 提前回收，此处幂等
@@ -1086,6 +1100,31 @@ public class ChatView extends VBox {
         String exact = MarkdownRenderer.toPlainText(md);
         if (exact.isEmpty() || exact.equals(seg.body.getText())) return;
         seg.body.setDisplayText(exact); // 定稿：完整测量 + 布局后精校（每轮一次，非每帧）
+    }
+
+    /** 轮末最终回答渲染（仅主代理、仅一次）：把仍活跃的 REPLY 段从纯文本 TextArea 换成
+     *  MarkdownAnswerView（富文本块 + 复制回答 + 纯文本切换）。
+     *
+     *  只由轮末 STATS（运行中）或 ANSWER_FINAL（历史重放）调用；工具调用前的中间回答已由
+     *  TOOL_CALL 边界按原有纯文本路径收尾，不进入这里。渲染后移除主代理 REPLY 流引用，
+     *  下一轮 USER_MESSAGE 的 finalizeReplies 不会再把富文本覆盖回纯文本；原始 Markdown
+     *  保存在 MarkdownAnswerView 内，流式缓冲随后清空也不影响「复制回答」。 */
+    private void renderFinalAnswer(int subAgentId) {
+        if (subAgentId != 0) return;
+        Seg seg = activeStreams.get(StreamKind.REPLY, 0);
+        if (seg == null || seg.finalAnswerView != null || seg.answerHost == null) return;
+        String md = streams.of(0).content();
+        if (md == null || md.trim().isEmpty()) return;
+        // 「纯文本」切换视图用精确展平文本（流式期间是增量近似，这里只覆盖一次）
+        String exact = MarkdownRenderer.toPlainText(md);
+        if (!exact.equals(seg.body.getText())) seg.body.setDisplayText(exact);
+        // 先把原 body 从容器摘下，再交给 MarkdownAnswerView 作为隐藏的纯文本视图
+        seg.answerHost.getChildren().clear();
+        MarkdownAnswerView view = new MarkdownAnswerView(md, seg.body);
+        seg.finalAnswerView = view;
+        seg.answerHost.getChildren().add(view);
+        // 最终回答已渲染：断开流引用（防止后续 USER_MESSAGE 的纯文本定稿覆盖）
+        activeStreams.remove(StreamKind.REPLY, 0);
     }
 
     /** 工具卡分区 key（CollapsibleText.setSectionText 按 key 更新，结果到达只动 result） */

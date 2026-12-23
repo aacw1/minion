@@ -67,6 +67,7 @@ public class ChatViewStreamBufferTest {
         assertFalse(ChatView.StreamBuffer.isRoundBoundary(EventList.Kind.SYSTEM));
         assertFalse(ChatView.StreamBuffer.isRoundBoundary(EventList.Kind.ERROR));
         assertFalse(ChatView.StreamBuffer.isRoundBoundary(EventList.Kind.WARNING));
+        assertFalse("历史最终回答标记不重置当前流缓冲", ChatView.StreamBuffer.isRoundBoundary(EventList.Kind.ANSWER_FINAL));
     }
 
     // ===== 子代理流式隔离（设计 2026-09-13：并发子代理的思考/正文必须按编号分道互不串台）=====

@@ -47,6 +47,20 @@ public class MarkdownRendererTest {
         assertEquals(Block.Type.LIST, blocks.get(0).type);
         assertEquals(2, blocks.get(0).items.size());
         assertEquals("甲", blocks.get(0).items.get(0).text);
+        assertEquals("•", blocks.get(0).items.get(0).listMarker);
+        assertEquals("•", blocks.get(0).items.get(1).listMarker);
+    }
+
+    /** Markdown 富文本视图：有序列表保留起始编号与逐项序号（toPlainText 仍沿用既有 "• " 口径） */
+    @Test
+    public void parse_orderedList_keepsStartNumberAndOrdinals() {
+        List<Block> blocks = MarkdownRenderer.parse("3. 丙\n4. 丁");
+        assertEquals(1, blocks.size());
+        assertEquals(Block.Type.LIST, blocks.get(0).type);
+        assertEquals(2, blocks.get(0).items.size());
+        assertEquals("丙", blocks.get(0).items.get(0).text);
+        assertEquals("3.", blocks.get(0).items.get(0).listMarker);
+        assertEquals("4.", blocks.get(0).items.get(1).listMarker);
     }
 
     @Test

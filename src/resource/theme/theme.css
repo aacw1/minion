@@ -707,6 +707,57 @@
     -fx-font-size: 14px;
     -fx-text-fill: #C7D2E1;
 }
+
+/* ===== 最终回答 Markdown 富文本（轮末定稿后替换；流式/中间输出仍用 .msg-textarea） ===== */
+.md-answer { -fx-font-family: "微软雅黑"; -fx-font-size: 16px; }
+.md-answer-rich { -fx-spacing: 9; }
+.md-heading { -fx-text-fill: #E9EEF6; -fx-font-weight: bold; -fx-padding: 5 0 1 0; }
+.md-h1 { -fx-font-size: 24px; }
+.md-h2 { -fx-font-size: 21px; }
+.md-h3 { -fx-font-size: 19px; }
+.md-h4 { -fx-font-size: 17px; }
+.md-h5 { -fx-font-size: 16px; }
+.md-h6 { -fx-font-size: 15px; -fx-text-fill: #B9C6D8; }
+.md-inline-bold { -fx-font-weight: bold; }
+.md-inline-italic { -fx-font-style: italic; }
+.md-inline-code { -fx-font-family: "Consolas"; -fx-font-size: 14.5px; }
+.md-code-block {
+    -fx-background-color: #0B1119;
+    -fx-border-color: #1E2A37;
+    -fx-padding: 11 14 11 14;
+    -fx-line-spacing: 3px;
+}
+.md-quote {
+    -fx-text-fill: #93A1B5;
+    -fx-font-size: 15px;
+    -fx-border-color: #2A3C52;
+    -fx-border-width: 0 0 0 3;
+    -fx-padding: 3 0 3 12;
+}
+.md-list { -fx-spacing: 4; }
+.md-list-row { -fx-spacing: 8; -fx-alignment: top-left; }
+.md-list-marker { -fx-text-fill: #7E8CA1; -fx-font-size: 15px; }
+.md-table {
+    -fx-hgap: 18;
+    -fx-vgap: 4;
+    -fx-padding: 8 12 8 12;
+    -fx-background-color: #0B1119;
+    -fx-background-radius: 6;
+    -fx-border-color: #1E2A37;
+    -fx-border-radius: 6;
+}
+.md-table-cell { -fx-text-fill: #B9C6D8; -fx-font-size: 14px; }
+.md-table-head { -fx-font-weight: bold; -fx-text-fill: #E0E8F3; }
+.md-rule {
+    -fx-background-color: #1F2C3A;
+    -fx-min-height: 1;
+    -fx-pref-height: 1;
+    -fx-max-height: 1;
+}
+.md-answer-actions { -fx-spacing: 14; -fx-padding: 1 0 0 0; -fx-alignment: center-right; }
+.md-answer-action { -fx-text-fill: #7E8CA1; -fx-font-size: 12px; -fx-cursor: hand; -fx-padding: 2 1 2 1; }
+.md-answer-action:hover { -fx-text-fill: #EAF0F8; }
+.md-answer-action:focused { -fx-text-fill: #EAF0F8; -fx-underline: true; }
 .msg-error { -fx-background-color: #211416; -fx-background-radius: 6; -fx-text-fill: #FFB4B4; }
 .msg-warning { -fx-background-color: #201B10; -fx-background-radius: 6; -fx-text-fill: #F4D79B; }
 .supplement-tag { -fx-text-fill: #FFA184; -fx-font-size: 12px; -fx-font-weight: bold; }

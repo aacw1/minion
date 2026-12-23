@@ -23,7 +23,10 @@ public class EventList {
 
     public enum Kind {
         USER_MESSAGE, USER_SUPPLEMENT, THINKING, CONTENT, TOOL_CALL, TOOL_RESULT,
-        SUB_AGENT_START, SUB_AGENT_DONE, STATS, SYSTEM, ERROR, WARNING
+        SUB_AGENT_START, SUB_AGENT_DONE, STATS, SYSTEM, ERROR, WARNING,
+        /** 界面用标记：历史重放时紧跟在「最终回答」的 CONTENT 之后（有正文且无 toolCalls 的
+         *  assistant 消息）；运行中由轮末 STATS 触发，不需要该事件。subAgentId 恒为 0。 */
+        ANSWER_FINAL
     }   // SUB_AGENT_DELTA 删除：正文改走 CONTENT + subAgentId（渲染层按 id 区分）
 
     public static class Ev {

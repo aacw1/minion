@@ -66,6 +66,12 @@ public class SessionController implements AgentUi {
                         events.add(new EventList.Ev(EventList.Kind.THINKING, m.reasoningContent, null));
                     }
                     events.add(new EventList.Ev(EventList.Kind.CONTENT, m.content, null));
+                    // 历史没有 STATS 事件：有正文且无工具调用的 assistant 消息即最终回答，
+                    // 追加界面标记让 ChatView 在重放时同样渲染 Markdown（中断残文同此口径，
+                    // 与运行中轮末 STATS 的「仍活跃主代理 REPLY」一致，不持久化完成状态）。
+                    if (m.toolCalls == null || m.toolCalls.isEmpty()) {
+                        events.add(new EventList.Ev(EventList.Kind.ANSWER_FINAL, null, null));
+                    }
                 }
                 // 工具调用逐个重演（含纯工具调用无正文消息），参数同运行时 onToolCall 格式
                 if (m.toolCalls != null) {

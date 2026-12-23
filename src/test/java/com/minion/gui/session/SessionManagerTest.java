@@ -249,11 +249,13 @@ public class SessionManagerTest {
         assertEquals(1, m.sessions().size());
         SessionHandle h = m.sessions().get(0);
         List<EventList.Ev> evs = h.controller.eventList().snapshot();
-        assertEquals(3, evs.size());
+        assertEquals(4, evs.size());
         assertEquals(EventList.Kind.USER_MESSAGE, evs.get(0).kind);
         assertEquals(EventList.Kind.CONTENT, evs.get(1).kind);
-        assertEquals(EventList.Kind.TOOL_RESULT, evs.get(2).kind);
-        assertEquals("ReadTool", evs.get(2).text);
+        assertEquals("有正文且无工具调用的 assistant = 最终回答，追加界面标记",
+                EventList.Kind.ANSWER_FINAL, evs.get(2).kind);
+        assertEquals(EventList.Kind.TOOL_RESULT, evs.get(3).kind);
+        assertEquals("ReadTool", evs.get(3).text);
     }
 
     /** 删除会话：会话文件同步删除（防重启后 restore 复活） */

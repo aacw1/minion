@@ -38,11 +38,14 @@ public class SessionControllerTest {
         msgs.add(Message.assistant("你好，我是助手"));
         c.replayHistory(msgs);
         List<Ev> evs = c.eventList().snapshot();
-        assertEquals(2, evs.size());
+        assertEquals(3, evs.size());
         assertEquals(EventList.Kind.USER_MESSAGE, evs.get(0).kind);
         assertEquals("你好", evs.get(0).text);
         assertEquals(EventList.Kind.CONTENT, evs.get(1).kind);
         assertEquals("你好，我是助手", evs.get(1).text);
+        assertEquals("无工具调用的历史回复 = 最终回答，追加 Markdown 渲染标记",
+                EventList.Kind.ANSWER_FINAL, evs.get(2).kind);
+        assertEquals(0, evs.get(2).subAgentId);
     }
 
     /** 历史回放：assistant 带 reasoningContent → 先 THINKING 事件（完整文本）再 CONTENT。
@@ -56,11 +59,49 @@ public class SessionControllerTest {
         msgs.add(m);
         c.replayHistory(msgs);
         List<Ev> evs = c.eventList().snapshot();
-        assertEquals(2, evs.size());
+        assertEquals(3, evs.size());
         assertEquals(EventList.Kind.THINKING, evs.get(0).kind);
         assertEquals("思考过程", evs.get(0).text);
         assertEquals(EventList.Kind.CONTENT, evs.get(1).kind);
         assertEquals("正文回复", evs.get(1).text);
+        assertEquals(EventList.Kind.ANSWER_FINAL, evs.get(2).kind);
+    }
+
+    /** 历史回放：带工具调用的 assistant 正文是中间输出，不得标成最终回答 */
+    @Test
+    public void replayHistory_assistantWithToolCallsAndContent_noAnswerFinalMarker() {
+        SessionController c = new SessionController();
+        List<Message> msgs = new ArrayList<Message>();
+        Message withCall = Message.assistant("我先查一下文件");
+        withCall.toolCalls = new ArrayList<ToolCall>();
+        ToolCall tc = new ToolCall();
+        tc.name = "Read";
+        tc.arguments = "{}";
+        withCall.toolCalls.add(tc);
+        msgs.add(withCall);
+        c.replayHistory(msgs);
+        List<Ev> evs = c.eventList().snapshot();
+        assertEquals(2, evs.size());
+        assertEquals(EventList.Kind.CONTENT, evs.get(0).kind);
+        assertEquals(EventList.Kind.TOOL_CALL, evs.get(1).kind);
+        for (Ev e : evs) assertNotEquals("中间回答不得带最终回答标记",
+                EventList.Kind.ANSWER_FINAL, e.kind);
+    }
+
+    /** 历史回放：多个最终回答都各自标记一次（标记不写入磁盘、不依赖 STATS） */
+    @Test
+    public void replayHistory_multipleTurns_eachFinalAnswerMarked() {
+        SessionController c = new SessionController();
+        List<Message> msgs = new ArrayList<Message>();
+        msgs.add(Message.user("第一问"));
+        msgs.add(Message.assistant("第一答"));
+        msgs.add(Message.user("第二问"));
+        msgs.add(Message.assistant("第二答"));
+        c.replayHistory(msgs);
+        List<Ev> evs = c.eventList().snapshot();
+        assertEquals(6, evs.size());
+        assertEquals(EventList.Kind.ANSWER_FINAL, evs.get(2).kind);
+        assertEquals(EventList.Kind.ANSWER_FINAL, evs.get(5).kind);
     }
 
     /** 历史回放：TOOL 结果消息 → TOOL_RESULT 事件；系统消息/空 content 跳过 */

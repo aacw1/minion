@@ -57,6 +57,8 @@ public class MarkdownRenderer {
         public String text;
         public String lang;
         public int level;
+        /** 列表项标记（仅 LIST 的子项使用）：无序为 "•"，有序为 "1." / "2." … */
+        public String listMarker;
         public List<Span> spans = new ArrayList<Span>();
         public List<Block> items = new ArrayList<Block>();
         public List<TableRowData> rows = new ArrayList<TableRowData>();
@@ -152,11 +154,14 @@ public class MarkdownRenderer {
             out.add(b);
         } else if (n instanceof BulletList || n instanceof OrderedList) {
             Block b = new Block(Block.Type.LIST);
+            boolean ordered = n instanceof OrderedList;
+            int ordinal = ordered ? ((OrderedList) n).getStartNumber() : 0;
             for (Node child : n.getChildren()) {
                 if (child instanceof ListItem) {
                     Block item = new Block(Block.Type.PARAGRAPH);
                     item.text = collectText(child);
                     item.spans = collectSpans(child);
+                    item.listMarker = ordered ? (ordinal++) + "." : "•";
                     b.items.add(item);
                 }
             }
