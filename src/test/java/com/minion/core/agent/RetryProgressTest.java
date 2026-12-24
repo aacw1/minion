@@ -77,7 +77,7 @@ public class RetryProgressTest {
         assertEquals(0, RetryProgress.from(2, e).httpCode);
     }
 
-    /** 服务异常（HTTP 200 SSE error.message 命中三关键词）：标签「服务异常」，body 保留原始 error JSON 报文 */
+    /** 服务异常（HTTP 200 SSE error.message 命中约定关键词）：标签「服务异常」，body 保留原始 error JSON 报文 */
     @Test
     public void from_serverError_mapsToLabelWithRawPayload() {
         String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","

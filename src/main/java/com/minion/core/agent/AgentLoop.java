@@ -7,6 +7,7 @@ import com.minion.core.context.TokenCounter;
 import com.minion.core.llm.ImagePart;
 import com.minion.core.llm.LlmClient;
 import com.minion.core.llm.Message;
+import com.minion.core.llm.SessionScopedLlmClient;
 import com.minion.core.llm.ToolCall;
 import com.minion.core.llm.Usage;
 import com.minion.core.llm.UsageTracker;
@@ -53,9 +54,6 @@ public class AgentLoop {
      *  队列级去重：同名已在队列 → 跳过（同轮防重复插入）；历史级幂等由 Skill 工具报告、模型判断 */
     private final List<SkillLoad> pendingSkillLoads = new ArrayList<SkillLoad>();
     private java.util.function.Function<JsonObject, String> subAgentRunner; // Task 15 注入
-    /** 会话内子代理编号：递增不复用（并发子代理编号必然不同；新会话/重载=新 AgentLoop，从 1 起） */
-    private final java.util.concurrent.atomic.AtomicInteger subAgentSeq =
-            new java.util.concurrent.atomic.AtomicInteger();
     /** 会话临时目录（jarDir/.session/tmp/<会话id>；子代理报告落盘位置；null=测试/未接线不落盘） */
     private volatile String sessionTmpDir;
 
@@ -111,12 +109,17 @@ public class AgentLoop {
         // 必须显式 this.llm 读 volatile 字段，才与主循环请求路径（456/485 行）同源。
         setSubAgentRunner(args -> {
             String desc = args.has("description") ? args.get("description").getAsString() : "无描述";
-            int no = subAgentSeq.incrementAndGet();
+            int no = nextSubAgentNo(); // 会话内持久递增（重启续编不复用）；与网关子代理 session-id 后缀同源
             ui.onSubAgentStart(no, desc);
+            // 子代理的网关 session-id = 主会话 UUID + "-sub-" + N；经独立 scoped 视图，
+            // 与主代理/其它并行子代理共用同一底层客户端而互不串值。旧会话无 UUID → null（不发头）。
+            String subSessionId = session.sessionUuid == null ? null
+                    : session.sessionUuid + "-sub-" + no;
+            LlmClient subLlm = new SessionScopedLlmClient(this.llm, subSessionId);
             SubAgentLoop sub = new SubAgentLoop(buildSystemPrompt(), desc, workspace.workDir(),
-                    this.llm, registry, confirmGate, ui, sessionTmpDir, no, session.usage);
+                    subLlm, registry, confirmGate, ui, sessionTmpDir, no, session.usage);
             sub.emptyOutputPlaceholder = emptyOutputPlaceholder; // 与主循环同开关（子 agent 同请求体风险）
-            sub.contextManager = buildSubContextManager(); // 子代理压缩接线（null=主未启用，不压缩）
+            sub.contextManager = buildSubContextManager(subLlm); // 子代理压缩接线（同用子代理 session-id）
             sub.roundLimit = roundLimit; // 与主代理同一预算（P2-3：子代理不再无上限）
             sub.stuckThreshold = ToolBatch.STUCK_THRESHOLD; // 与其他止损同阈值
             return sub.run();
@@ -223,13 +226,19 @@ public class AgentLoop {
         return promptBuilder.build(allSkills);
     }
 
+    /** 子代理上下文压缩器（无参重载=用主客户端，既有白盒测试/旧调用）：委托带 scoped 客户端版本。 */
+    ContextManager buildSubContextManager() {
+        return buildSubContextManager(this.llm);
+    }
+
     /** 子代理上下文压缩器：与主代理同参数（主未启用压缩则返回 null=子代理不压缩）；
      *  指令用子代理定制版；systemTokens=0——子代理 system 提示词在 messages 内，由 TokenCounter 统一估算。
-     *  每次派发时构建（模型参数热更新后新子代理即生效）；包内可见供测试断言。 */
-    ContextManager buildSubContextManager() {
+     *  每次派发时构建（模型参数热更新后新子代理即生效）；包内可见供测试断言。
+     *  @param subLlm 子代理的 scoped 客户端（压缩请求也带子代理的 session-id） */
+    ContextManager buildSubContextManager(LlmClient subLlm) {
         ContextManager mainCm = this.contextManager;
         if (mainCm == null) return null;
-        return new ContextManager(mainCm.maxTokens(), this.llm, 0,
+        return new ContextManager(mainCm.maxTokens(), subLlm, 0,
                 ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
     }
 
@@ -252,6 +261,17 @@ public class AgentLoop {
     /** 回答 AskUserQuestion（SessionManager.sendAnswer 转发）；无挂起时忽略 */
     public boolean answerAskUser(String answer) {
         return askUserTool.complete(answer);
+    }
+
+    /** 会话内下一个子代理编号：持久递增、重启续编不复用（与网关子代理 session-id 后缀 -sub-N 同源）。
+     *  用会话对象加锁（并发派发子代理也唯一）；派发前先落盘，防中途退出后重启复用旧编号。 */
+    private int nextSubAgentNo() {
+        int no;
+        synchronized (session) {
+            no = ++session.subAgentSeq;
+        }
+        saveSession();
+        return no;
     }
 
     /** 重启后仍待回答的提问：末尾 assistant 的 AskUserQuestion 工具调用没有对应 TOOL 结果。
@@ -467,12 +487,17 @@ public class AgentLoop {
         session.todos.clear();
         session.usage.reset();
         session.regenerateId();
+        // 复用实例的 /new 路径：Session 已换新 UUID；若主客户端是本会话的 scoped 视图，同步换 id
+        //（SessionManager 共用同一视图给 ContextManager，压缩请求也一并跟随）。
+        if (llm instanceof SessionScopedLlmClient) {
+            ((SessionScopedLlmClient) llm).setSessionId(session.sessionUuid);
+        }
         workspace.resetCwd();
         // 子代理状态随新会话重置（终审 P3 潜伏项）：
-        // ①编号从 1 起（spec：递增不复用、新会话从 1 起；防【子代理N】与报告文件名续用旧会话序号）；
+        // ①编号从 1 起（session.regenerateId() 已把 UUID 重新生成、子代理编号归 0；
+        //   防【子代理N】与报告文件名、网关会话头续用旧会话序号）；
         // ②落盘目录换到新 id（否则子代理报告落进旧会话 tmp 目录——旧目录随会话删除后，
         //   新报告会落在无主目录里，可能被启动孤儿清理误删）
-        subAgentSeq.set(0);
         if (sessionTmpDir != null) {
             java.nio.file.Path parent = java.nio.file.Paths.get(sessionTmpDir).getParent();
             if (parent != null) {

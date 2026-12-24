@@ -364,4 +364,51 @@ public class AskUserQuestionNormalizeTest {
         assertEquals(1, a.options.size());
         assertEquals("验收通过", a.options.get(0).label);
     }
+
+    /** 2026-12-24：规范化后的 Ask → 回写历史的规范入参（扁平顶层、幂等；空 description 不输出） */
+    @Test
+    public void canonicalJson_flattensAndIsIdempotent() {
+        JsonArray opts = new JsonArray();
+        opts.add(opt("A", "甲"));
+        opts.add(opt("B", null));
+        JsonObject inner = new JsonObject();
+        inner.addProperty("question", "选哪个？");
+        inner.addProperty("header", "确认");
+        inner.add("options", opts);
+        inner.addProperty("multiSelect", true);
+        JsonObject args = new JsonObject();
+        args.addProperty("arguments", inner.toString()); // 嵌套字符串形态
+
+        AskUserQuestionTool.Ask a = AskUserQuestionTool.normalize(args);
+        JsonObject canonical = AskUserQuestionTool.canonicalJson(a);
+        assertEquals("选哪个？", canonical.get("question").getAsString());
+        assertEquals("确认", canonical.get("header").getAsString());
+        assertTrue(canonical.get("multiSelect").getAsBoolean());
+        assertEquals(2, canonical.getAsJsonArray("options").size());
+        assertEquals("A", canonical.getAsJsonArray("options").get(0).getAsJsonObject().get("label").getAsString());
+        assertEquals("甲", canonical.getAsJsonArray("options").get(0).getAsJsonObject().get("description").getAsString());
+        assertFalse("空 description 不输出",
+                canonical.getAsJsonArray("options").get(1).getAsJsonObject().has("description"));
+        assertFalse("不再保留嵌套 arguments 键", canonical.has("arguments"));
+
+        // 幂等：对规范入参再 normalize，语义与原 Ask 一致
+        AskUserQuestionTool.Ask b = AskUserQuestionTool.normalize(canonical);
+        assertEquals(a.question, b.question);
+        assertEquals(a.header, b.header);
+        assertEquals(a.options.size(), b.options.size());
+        assertEquals(a.options.get(0).label, b.options.get(0).label);
+        assertEquals(a.options.get(0).description, b.options.get(0).description);
+        assertEquals(a.multiSelect, b.multiSelect);
+        assertEquals(canonical, AskUserQuestionTool.canonicalJson(b));
+    }
+
+    /** 只含 question 时规范入参不输出空的可选字段 */
+    @Test
+    public void canonicalJson_omitsEmptyOptionalFields() {
+        JsonObject args = new JsonObject();
+        args.addProperty("question", "继续吗？");
+        JsonObject canonical =
+                AskUserQuestionTool.canonicalJson(AskUserQuestionTool.normalize(args));
+        assertEquals("{\"question\":\"继续吗？\"}", canonical.toString());
+    }
 }

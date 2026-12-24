@@ -7,6 +7,7 @@ import com.minion.core.context.ContextManager;
 import com.minion.core.llm.FakeLlmClient;
 import com.minion.core.llm.LlmException;
 import com.minion.core.llm.Message;
+import com.minion.core.llm.SessionScopedLlmClient;
 import com.minion.core.llm.ToolCall;
 import com.minion.core.llm.UsageTracker;
 import com.minion.core.tools.confirm.ConfirmGate;
@@ -732,7 +733,7 @@ public class SubAgentLoopTest {
                 && ui.thinking.isEmpty() && ui.contentParts.isEmpty());
     }
 
-    /** 2026-12-22：HTTP 200 SSE 服务异常（命中三关键词）子代理同样走 LONG 长重试，成功后静默恢复 */
+    /** 2026-12-22：HTTP 200 SSE 服务异常（命中约定关键词）子代理同样走 LONG 长重试，成功后静默恢复 */
     @Test
     public void subAgent_serverResponse200_retryThenSuccess() throws Exception {
         com.minion.core.config.Config config = Config.load(tmp.getRoot().toPath());
@@ -1075,6 +1076,41 @@ public class SubAgentLoopTest {
         assertEquals("「暂缓」提示全程一次: " + ui.subNotices,
                 1, ui.subNotices.stream().filter(n -> n.contains("自动压缩暂缓")).count());
         assertTrue("主通道零调用", ui.warnings.isEmpty() && ui.errors.isEmpty());
+    }
+
+    /** 2026-12-24：子代理压缩请求与对话请求都带同一个子代理 session-id（scoped 包装逐请求传值） */
+    @Test
+    public void subAgent_compressionAndStream_useSameScopedSessionId() throws Exception {
+        Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient raw = new FakeLlmClient();
+        SessionScopedLlmClient scoped =
+                new SessionScopedLlmClient(raw, "uuid-main-sub-1");
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new com.minion.core.tools.example.ExampleTool());
+        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
+        RecordingUi ui = new RecordingUi();
+
+        SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
+                scoped, registry, confirm, ui, null, 1);
+        sub.retryPolicy = new RetryPolicy(5, 5, 1000); // 重试用小参数
+        sub.contextManager = new ContextManager(50, scoped, 0, ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
+        for (int i = 0; i < 4; i++) {
+            sub.messages().add(Message.user("步骤" + i));
+            sub.messages().add(Message.assistant("结论" + i));
+        }
+        raw.addTurnThrow(new LlmException(LlmException.Type.RATE_LIMIT, "限流", true)); // 首请求 429 → 短重试
+        raw.addTurn("子任务完成");
+
+        assertEquals("子任务完成", sub.run());
+
+        assertFalse("应触发压缩请求", raw.completeChatSessions.isEmpty());
+        for (String id : raw.completeChatSessions) {
+            assertEquals("子代理压缩请求带子代理 session-id", "uuid-main-sub-1", id);
+        }
+        assertTrue("压缩后模型请求经历一次 429 重试: " + raw.requests.size(), raw.requests.size() >= 2);
+        for (FakeLlmClient.RequestRecord r : raw.requests) {
+            assertEquals("同一子代理的请求/重试 session-id 相同", "uuid-main-sub-1", r.sessionId);
+        }
     }
 
     /** 压缩失败（不可重试）：中止子代理并返回失败文本；未发送请求；主通道零调用 */

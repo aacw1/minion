@@ -8,6 +8,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** 会话状态：消息、任务清单、统计。可整体序列化落盘（字段即 JSON 结构）。 */
@@ -19,6 +20,12 @@ public class Session {
     public String title;
     public String workDir;
     public String modelName;
+    /** 网关 session-id 用会话 UUID：新会话生成并随会话落盘，重启/恢复后不变；
+     *  旧会话无此字段（null）→ 不发 session-id 头（不做兼容补生成） */
+    public String sessionUuid;
+    /** 会话内子代理已分配到的最大编号（0=还没派发过）：持久递增、重启续编不复用；
+     *  与网关子代理 session-id 后缀（-sub-N）、界面【子代理N】同源 */
+    public int subAgentSeq;
     /** 会话级工作目录(相对路径基准);null/空 = 跟随工作区根 */
     public String cwd;
     public List<Message> messages = new ArrayList<Message>();
@@ -50,6 +57,7 @@ public class Session {
         s.createdAt = s.id;
         s.workDir = workDir;
         s.modelName = modelName;
+        s.sessionUuid = UUID.randomUUID().toString();
         return s;
     }
 
@@ -58,6 +66,9 @@ public class Session {
     public void regenerateId() {
         id = generateId();
         createdAt = id;
+        // 新会话身份一并更新：网关 session-id 不复用旧会话；子代理编号从 1 重新开始
+        sessionUuid = UUID.randomUUID().toString();
+        subAgentSeq = 0;
     }
 
     /** 恢复时用（Task 18） */

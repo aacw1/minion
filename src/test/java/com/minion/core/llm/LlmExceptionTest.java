@@ -64,18 +64,24 @@ public class LlmExceptionTest {
         assertFalse(LlmException.isQuotaError("RateLimitError", null));
     }
 
-    /** 2026-12-22：服务异常只认可约定三关键词的字面包含，不扩词、不忽略空格 */
+    /** 2026-12-22 约定三词 + 2026-12-24 新增「模型预测发生异常」：只认四词字面包含，不扩词、不忽略空格 */
     @Test
-    public void isRetryableServerMessage_onlyExactThreeKeywords() {
+    public void isRetryableServerMessage_onlyExactFourKeywords() {
         assertTrue(LlmException.isRetryableServerMessage("AI服务内部异常###500 INTERNAL_SERVER_ERROR"));
         assertTrue(LlmException.isRetryableServerMessage("Failed: 连接API网关错误 (10.208.108.33:8021)"));
         assertTrue(LlmException.isRetryableServerMessage("当前模型服务拥挤，响应超时，请稍后再试!"));
+        assertTrue("2026-12-24 新增关键词：message 是带转义引号的嵌套文本也可字面命中",
+                LlmException.isRetryableServerMessage(
+                        "(\"codeid\":\"3004080001\",\"Data_Enqr_Rslt\":\"模型预测发生异常!\")"));
+        assertTrue(LlmException.isRetryableServerMessage("模型预测发生异常"));
         assertFalse("不扩词为『服务内部错误』", LlmException.isRetryableServerMessage("服务内部错误"));
         assertFalse("不做空格归一化", LlmException.isRetryableServerMessage("连接 API 网关错误"));
         assertFalse("单独的『响应超时』不算", LlmException.isRetryableServerMessage("响应超时，请稍后再试"));
         assertFalse("灵豆限额不算", LlmException.isRetryableServerMessage("流量控制###灵豆达到限额"));
         assertFalse("近义文案不算", LlmException.isRetryableServerMessage("模型服务超时"));
         assertFalse("缺字不算", LlmException.isRetryableServerMessage("当前服务拥挤，请稍后再试"));
+        assertFalse("近义新词不算", LlmException.isRetryableServerMessage("模型预测异常"));
+        assertFalse("只出现 codeid 不算", LlmException.isRetryableServerMessage("(\"codeid\":\"3004080001\")"));
         assertFalse(LlmException.isRetryableServerMessage(""));
         assertFalse(LlmException.isRetryableServerMessage(null));
     }

@@ -26,7 +26,7 @@ import java.util.function.BooleanSupplier;
  * 「灵豆达到限额」）由客户端经 {@link StreamHandler#onServerError} 上报；本类仍复用同一套
  * 2 次继续重试，只把提示/最终错误文案换成 {@link #QUOTA_TEXT}（不进入 5 秒长重试）。</p>
  *
- * <p>HTTP 200 error 帧的 message 命中约定三关键词时，客户端抛 {@code SERVER_ERROR}；
+ * <p>HTTP 200 error 帧的 message 命中约定四关键词时，客户端抛 {@code SERVER_ERROR}；
  * 本类按瞬时错误走 LONG 长重试（30 秒/次、墙钟 12 分钟），不占数据异常 2 次额度，
  * 并在重试指示器与最终失败文案中保留原始 error JSON 报文。</p>
  */

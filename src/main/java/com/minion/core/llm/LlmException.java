@@ -50,13 +50,14 @@ public class LlmException extends Exception {
                 && message != null && message.contains("灵豆达到限额");
     }
 
-    /** HTTP 200 SSE error 帧的可重试服务异常：仅看 error.message 是否字面包含约定三关键词之一。
-     *  严格只匹配这三个词，不匹配 code/type/其它字段，不做空白归一化或扩词。 */
+    /** HTTP 200 SSE error 帧的可重试服务异常：仅看 error.message 是否字面包含约定四关键词之一。
+     *  严格只匹配这四个词，不匹配 code/type/其它字段，不做空白归一化或扩词。 */
     public static boolean isRetryableServerMessage(String message) {
         if (message == null) return false;
         return message.contains("服务内部异常")
                 || message.contains("连接API网关错误")
-                || message.contains("模型服务拥挤");
+                || message.contains("模型服务拥挤")
+                || message.contains("模型预测发生异常");
     }
 
     private static String truncate(String s) {

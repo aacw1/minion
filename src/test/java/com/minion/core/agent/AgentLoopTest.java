@@ -870,10 +870,27 @@ public class AgentLoopTest {
         AgentLoop loop = newLoop();
         String oldId = loop.session().id;
         String oldCreatedAt = loop.session().createdAt;
+        String oldUuid = loop.session().sessionUuid;
         loop.startNewSession();
         assertNotEquals(oldId, loop.session().id);
         assertNotEquals(oldCreatedAt, loop.session().createdAt);
         assertEquals(loop.session().id, loop.session().createdAt); // 与 Session.create 同机制
+        assertNotEquals("新会话必须换新的 sessionUuid", oldUuid, loop.session().sessionUuid);
+    }
+
+    /** 2026-12-24：复用实例的 /new（startNewSession）后，scoped 主客户端的 session-id 也换新 UUID */
+    @Test
+    public void startNewSession_updatesScopedClientSessionId() {
+        AgentLoop loop = newLoop();
+        loop.setLlm(new com.minion.core.llm.SessionScopedLlmClient(llm, loop.session().sessionUuid));
+        String oldUuid = loop.session().sessionUuid;
+        loop.startNewSession();
+        String newUuid = loop.session().sessionUuid;
+        assertNotEquals(oldUuid, newUuid);
+        llm.addTurn("新会话回复");
+        loop.runUserTurn("你好");
+        assertEquals(1, llm.requests.size());
+        assertEquals("新会话请求必须用新 UUID 作为 session-id", newUuid, llm.requests.get(0).sessionId);
     }
 
     /** 终审 P3 潜伏项：startNewSession 同步子代理状态——落盘目录换新会话 id、编号归 0（新会话从 1 起） */
@@ -891,6 +908,8 @@ public class AgentLoopTest {
         loop.startNewSession();
 
         assertNotEquals(oldId, loop.session().id);
+        assertEquals("新会话子代理编号归 0（下一个从 1 起，header 用新 UUID）",
+                0, loop.session().subAgentSeq);
         assertEquals("落盘目录必须指向新会话 id（防落进旧目录被孤儿清理误删）",
                 tmp.getRoot().toPath().resolve("tmp").resolve(loop.session().id).toString(),
                 loop.sessionTmpDir());
@@ -898,6 +917,50 @@ public class AgentLoopTest {
         loop.runSubAgent(args);
         assertEquals("编号必须从 1 重新开始（不做则续用旧会话序号）",
                 Arrays.asList("1:任务A", "1:任务A"), ui.subStarts);
+    }
+
+    /** 2026-12-24：子代理网关 session-id = 会话 UUID + "-sub-" + 持久递增编号；
+     *  同一子代理的全部请求（多轮工具往返）使用同一个值，不同子代理不同 */
+    @Test
+    public void subAgent_sessionIds_followSessionUuidAndPersistedSequence() {
+        ToolCall tool = new ToolCall();
+        tool.id = "e1";
+        tool.name = "example";
+        tool.arguments = "{\"text\":\"x\"}";
+        llm.addTurnWithTools(Collections.singletonList(tool), null);
+        llm.addTurn("子任务一完成");
+        AgentLoop loop = newLoop();
+        String uuid = loop.session().sessionUuid;
+        assertNotNull(uuid);
+        JsonObject args = new JsonObject();
+        args.addProperty("description", "任务一");
+        loop.runSubAgent(args);
+        assertEquals(1, loop.session().subAgentSeq);
+        assertEquals(2, llm.requests.size());
+        assertEquals("子代理首轮请求用 -sub-1", uuid + "-sub-1", llm.requests.get(0).sessionId);
+        assertEquals("同一子代理第二轮请求仍是同一个 -sub-1",
+                uuid + "-sub-1", llm.requests.get(1).sessionId);
+
+        llm.addTurn("子任务二完成");
+        args.addProperty("description", "任务二");
+        loop.runSubAgent(args);
+        assertEquals(3, llm.requests.size());
+        assertEquals("第二个子代理必须不同：-sub-2", uuid + "-sub-2", llm.requests.get(2).sessionId);
+        assertEquals(2, loop.session().subAgentSeq);
+    }
+
+    /** 2026-12-24：旧会话没有 sessionUuid → 子代理同样不发 session-id（不补生成） */
+    @Test
+    public void oldSessionWithoutUuid_subAgentHasNoSessionId() {
+        AgentLoop loop = newLoop();
+        loop.session().sessionUuid = null; // 模拟旧会话 JSON 加载后的状态
+        llm.addTurn("子完成");
+        JsonObject args = new JsonObject();
+        args.addProperty("description", "任务");
+        loop.runSubAgent(args);
+        assertEquals(1, llm.requests.size());
+        assertNull("旧会话无 UUID → 子代理请求也不带 session-id", llm.requests.get(0).sessionId);
+        assertEquals(1, loop.session().subAgentSeq);
     }
 
     /** T4 回归：startNewSession 原地清空 todo/usage，Main 注册的 TodoWriteTool
@@ -1335,6 +1398,106 @@ public class AgentLoopTest {
         assertEquals(Message.Role.TOOL, req2.get(req2.size() - 1).role);
     }
 
+    /** 2026-12-24：容错救回的提问入参必须回写历史/下一次请求（嵌套 arguments 字符串 → 顶层规范 JSON） */
+    @Test
+    public void askUser_nestedArguments_areWrittenBackToHistoryAndNextRequest() throws Exception {
+        ToolCall q = new ToolCall();
+        q.id = "q1";
+        q.name = "AskUserQuestion";
+        q.arguments = "{\"arguments\": \"{\\\"header\\\": \\\"选方案\\\", \\\"question\\\": \\\"选哪个方案？\\\", "
+                + "\\\"options\\\": [{\\\"label\\\": \\\"A\\\"}, {\\\"label\\\": \\\"B\\\", \\\"description\\\": \\\"乙\\\"}]}\"}";
+        llm.addTurnWithTools(Collections.singletonList(q), null);
+        llm.addTurn("按方案B执行");
+        final AgentLoop loop = newLoop();
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() { loop.runUserTurn("帮我选一下"); }
+        });
+        t.start();
+        waitFor(new java.util.concurrent.Callable<Boolean>() {
+            @Override public Boolean call() { return !ui.asksStarted.isEmpty(); }
+        });
+        assertEquals("选哪个方案？", ui.asksStarted.get(0));
+        assertTrue(loop.answerAskUser("方案B"));
+        t.join(5000);
+        assertFalse(t.isAlive());
+
+        // 页面事件拿到规范化后的扁平入参
+        JsonObject eventArgs = ui.toolCallArgs.get(0);
+        assertEquals("选哪个方案？", eventArgs.get("question").getAsString());
+        assertFalse("页面事件入参不应再是嵌套 arguments", eventArgs.has("arguments"));
+
+        // 历史 assistant.toolCalls[].arguments 已回写为严格合法 JSON（顶层 question/options）
+        Message assistant = loop.messages().get(1);
+        JsonObject canonical = JsonParser.parseString(assistant.toolCalls.get(0).arguments).getAsJsonObject();
+        assertEquals("选哪个方案？", canonical.get("question").getAsString());
+        assertEquals("选方案", canonical.get("header").getAsString());
+        assertEquals("A", canonical.getAsJsonArray("options").get(0).getAsJsonObject().get("label").getAsString());
+        assertEquals("乙", canonical.getAsJsonArray("options").get(1).getAsJsonObject()
+                .get("description").getAsString());
+        assertFalse(canonical.has("arguments"));
+        assertFalse(canonical.has("multiSelect"));
+
+        // 回答后的下一次请求：assistant 消息的 function.arguments 是规范 JSON，含问题原文
+        List<Message> req2 = llm.requests.get(1).messages;
+        Message reqAssistant = req2.get(req2.size() - 2);
+        assertEquals(Message.Role.ASSISTANT, reqAssistant.role);
+        JsonObject api = reqAssistant.toApiJson();
+        String apiArgs = api.getAsJsonArray("tool_calls").get(0).getAsJsonObject()
+                .getAsJsonObject("function").get("arguments").getAsString();
+        assertEquals("选哪个方案？",
+                JsonParser.parseString(apiArgs).getAsJsonObject().get("question").getAsString());
+    }
+
+    /** 2026-12-24：arguments 包装缺尾闭合（ToolArguments 补全救回）后，同样回写为规范提问入参 */
+    @Test
+    public void askUser_repairedArguments_areWrittenBackToHistory() throws Exception {
+        ToolCall q = new ToolCall();
+        q.id = "q2";
+        q.name = "AskUserQuestion";
+        q.arguments = "{\"arguments\": {\"header\": \"GUI 验收\", \"options\": "
+                + "[{\"label\": \"验收通过\", \"description\": \"可以收尾\"}], "
+                + "\"question\": \"验收结果如何？\"}";
+        llm.addTurnWithTools(Collections.singletonList(q), null);
+        llm.addTurn("已验收");
+        final AgentLoop loop = newLoop();
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() { loop.runUserTurn("请验收"); }
+        });
+        t.start();
+        waitFor(new java.util.concurrent.Callable<Boolean>() {
+            @Override public Boolean call() { return !ui.asksStarted.isEmpty(); }
+        });
+        assertEquals("验收结果如何？", ui.asksStarted.get(0));
+        assertTrue(loop.answerAskUser("验收通过"));
+        t.join(5000);
+        assertFalse(t.isAlive());
+
+        String stored = loop.messages().get(1).toolCalls.get(0).arguments;
+        JsonObject canonical = JsonParser.parseString(stored).getAsJsonObject();
+        assertEquals("验收结果如何？", canonical.get("question").getAsString());
+        assertEquals("GUI 验收", canonical.get("header").getAsString());
+        assertEquals("验收通过", canonical.getAsJsonArray("options").get(0).getAsJsonObject()
+                .get("label").getAsString());
+        assertEquals("已验收", loop.messages().get(3).content);
+    }
+
+    /** 2026-12-24：其它工具经宽松解析后同样回写严格合法 JSON（尾随杂讯被规范化掉），执行语义不变 */
+    @Test
+    public void toolArguments_lenientParse_isWrittenBackAsStrictJson() {
+        ToolCall tc = new ToolCall();
+        tc.id = "c1";
+        tc.name = "example";
+        tc.arguments = "{\"text\":\"hi\"}}。 {\"second\":1}";
+        llm.addTurnWithTools(Collections.singletonList(tc), null);
+        llm.addTurn("完成");
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("调用");
+        assertEquals("{\"text\":\"hi\"}", tc.arguments);
+        assertEquals("{\"text\":\"hi\"}", loop.messages().get(1).toolCalls.get(0).arguments);
+        assertEquals("echo: hi", loop.messages().get(2).content);
+        assertEquals("hi", ui.toolCallArgs.get(0).get("text").getAsString());
+    }
+
     /** 需求6：AskUserQuestion 挂起时用户主动停止 → 退出 + 半轮 tool_call 被清洗（不留未配对残留） */
     @Test
     public void askUser_interruptWhileWaiting_scrubsHalfTurn() throws Exception {
@@ -1643,7 +1806,7 @@ public class AgentLoopTest {
         assertEquals(Arrays.asList(1, 0), ui.retryAttempts());
     }
 
-    /** 2026-12-22：HTTP 200 SSE 服务异常（message 命中三关键词）→ 进 LONG 长重试；原请求重发、不追加「继续」 */
+    /** 2026-12-22：HTTP 200 SSE 服务异常（message 命中约定关键词）→ 进 LONG 长重试；原请求重发、不追加「继续」 */
     @Test
     public void serverResponse200_retryThenSuccess_longDelayAndSameRequest() {
         String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
@@ -1669,6 +1832,28 @@ public class AgentLoopTest {
         assertEquals(llm.requests.get(0).messages.size(), retryRequest.size());
         assertEquals("任务", retryRequest.get(retryRequest.size() - 1).content);
         for (Message m : retryRequest) assertNotEquals("继续", m.content);
+    }
+
+    /** 2026-12-24：新增关键词「模型预测发生异常」同样走 LONG 长重试（30 秒类），成功后静默恢复 */
+    @Test
+    public void modelPredictAbnormalKeyword_longRetriedAndRecovers() {
+        String msg = "(\"codeid\":\"3004080001\",\"Data_Enqr_Rslt\":\"模型预测发生异常!\")";
+        String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\",\"message\":\""
+                + msg.replace("\"", "\\\"") + "\",\"type\":\"server_error\"}}";
+        llm.addTurnThrow(new LlmException(LlmException.Type.SERVER_ERROR,
+                "服务异常: " + msg, true, 0, raw));
+        llm.addTurn("恢复后的回复");
+        AgentLoop loop = newLoop();
+        loop.retryPolicy = new RetryPolicy(10, 1234, 60000); // LONG 用可辨认值：30 秒类
+        loop.runUserTurn("任务");
+        assertEquals(2, llm.requests.size());
+        assertEquals("恢复后的回复", loop.messages().get(1).content);
+        assertTrue(ui.warnings.isEmpty());
+        assertTrue(ui.errors.isEmpty());
+        assertEquals(Arrays.asList(1, 0), ui.retryAttempts());
+        assertEquals(1234L, ui.retryProgress.get(0).nextDelayMs);
+        assertEquals("服务异常", ui.retryProgress.get(0).label);
+        assertEquals(raw, ui.retryProgress.get(0).body);
     }
 
     /** 服务异常持续失败：墙钟耗尽后停止，最终错误使用「服务异常」标签并附最近一次原始报文 */
@@ -1733,7 +1918,7 @@ public class AgentLoopTest {
     /** 严格关键词：近义但不含三词的 error 帧仍走原「空回复 → 数据异常 2 次继续」，不进长重试 */
     @Test
     public void nearMissServerMessage_notLongRetried() {
-        llm.addTurnQuota("ServiceUnavailableError", "服务内部错误"); // 不含约定三关键词
+        llm.addTurnQuota("ServiceUnavailableError", "服务内部错误"); // 不含约定关键词
         llm.addTurn("好的");
         AgentLoop loop = newLoop();
         loop.runUserTurn("你好");

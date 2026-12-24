@@ -11,6 +11,8 @@ public class RecordingUi implements AgentUi {
     public final List<String> contentParts = new ArrayList<String>();
     public final List<String> thinking = new ArrayList<String>();
     public final List<String> toolCalls = new ArrayList<String>();
+    /** 与 toolCalls 一一对应的工具入参快照（规范化回写后的对象） */
+    public final List<JsonObject> toolCallArgs = new ArrayList<JsonObject>();
     public final List<String> toolResults = new ArrayList<String>();
     /** 与 toolResults 一一对应的结果对象（成功/错误行可区分，供契约断言用） */
     public final List<ToolResult> toolResultObjects = new ArrayList<ToolResult>();
@@ -27,7 +29,10 @@ public class RecordingUi implements AgentUi {
     @Override public synchronized void onUserMessage(String text) { userMessages.add(text); }
     @Override public synchronized void onThinking(String delta) { thinking.add(delta); }
     @Override public synchronized void onContent(String delta) { contentParts.add(delta); }
-    @Override public synchronized void onToolCall(String name, JsonObject args) { toolCalls.add(name); }
+    @Override public synchronized void onToolCall(String name, JsonObject args) {
+        toolCalls.add(name);
+        toolCallArgs.add(args == null ? null : args.deepCopy());
+    }
     @Override public synchronized void onToolResult(String name, ToolResult result) {
         toolResults.add(name);
         toolResultObjects.add(result); // 保留对象，便于断言成功/「已取消」错误行

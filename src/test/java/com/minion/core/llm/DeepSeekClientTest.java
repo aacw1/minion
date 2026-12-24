@@ -37,6 +37,66 @@ public class DeepSeekClientTest {
                 "sk-test", "deepseek-v4-flash", thinking, reasoningEffort, provider);
     }
 
+    /** 2026-12-24：带 sessionId 的流式请求发送 session-id 头；旧重载 / null / 空白不发该头 */
+    @Test
+    public void sessionIdHeader_sentOnStreamWhenProvided() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
+        for (int i = 0; i < 3; i++) {
+            server.enqueue(new MockResponse().setHeader("Content-Type", "text/event-stream")
+                    .setChunkedBody(sse, 1));
+        }
+        DeepSeekClient client = newClient();
+        try {
+            StreamHandler handler = new StreamHandler() {
+                @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { }
+            };
+            String id = "11111111-1111-4111-8111-111111111111";
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null, handler, id);
+            RecordedRequest req = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(req);
+            assertEquals("带 sessionId 的请求必须发送 session-id 头", id, req.getHeader("session-id"));
+
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null, handler);
+            RecordedRequest legacy = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(legacy);
+            assertNull("旧 3 参重载不得发送 session-id 头", legacy.getHeader("session-id"));
+
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null, handler, "   ");
+            RecordedRequest blank = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(blank);
+            assertNull("空白 sessionId 不得发送 session-id 头", blank.getHeader("session-id"));
+        } finally {
+            client.close();
+        }
+    }
+
+    /** 2026-12-24：压缩用 completeChat 带 sessionId 时同样发送 session-id 头；不带则无该头 */
+    @Test
+    public void sessionIdHeader_sentOnCompleteChatWhenProvided() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"summary\"}}]}\n\ndata: [DONE]\n\n";
+        for (int i = 0; i < 2; i++) {
+            server.enqueue(new MockResponse().setHeader("Content-Type", "text/event-stream")
+                    .setChunkedBody(sse, 1));
+        }
+        DeepSeekClient client = newClient();
+        try {
+            String id = "22222222-2222-4222-8222-222222222222";
+            assertEquals("summary", client.completeChat(
+                    Collections.<Message>singletonList(Message.user("hi")), "sys", id));
+            RecordedRequest req = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(req);
+            assertEquals("压缩请求同样必须发送 session-id 头", id, req.getHeader("session-id"));
+
+            assertEquals("summary", client.completeChat(
+                    Collections.<Message>singletonList(Message.user("hi")), "sys"));
+            RecordedRequest legacy = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(legacy);
+            assertNull("旧 2 参 completeChat 不得发送 session-id 头", legacy.getHeader("session-id"));
+        } finally {
+            client.close();
+        }
+    }
+
     @Test
     public void streamChat_parsesDeltasAndFinish() throws Exception {
         String sse = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"思考片段\"}}]}\n\n"
@@ -852,7 +912,7 @@ public class DeepSeekClientTest {
         }
     }
 
-    /** 2026-12-22：HTTP 200 SSE error 帧 message 字面命中三约定关键词 → 抛 SERVER_ERROR 进 30 秒长重试 */
+    /** 2026-12-22：HTTP 200 SSE error 帧 message 字面命中约定关键词 → 抛 SERVER_ERROR 进 30 秒长重试 */
     @Test
     public void streamChat_sseServiceErrorKeywords_throwServerErrorWithRawBody() throws Exception {
         final String[] messages = {
@@ -888,6 +948,41 @@ public class DeepSeekClientTest {
             }
             assertFalse("命中抛错后不得再正常 onFinish", finishCalled[0]);
         }
+    }
+
+    /** 2026-12-24：error.message 字面含「模型预测发生异常」（message 为带转义引号的嵌套文本）同样抛 SERVER_ERROR */
+    @Test
+    public void streamChat_sseModelPredictAbnormal_throwsServerErrorWithRawBody() throws Exception {
+        String message = "(\"codeid\":\"3004080001\",\"Data_Enqr_Rslt\":\"模型预测发生异常!\")";
+        String data = "{\"error\":{\"code\":\"ServiceUnavailableError\",\"message\":\""
+                + message.replace("\"", "\\\"") + "\",\"type\":\"server_error\"}}";
+        String sse = "event: error\ndata: " + data + "\n\n";
+        server.enqueue(new MockResponse().setHeader("Content-Type", "text/event-stream")
+                .setChunkedBody(sse, 1));
+        final boolean[] finishCalled = {false};
+        DeepSeekClient client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                            finishCalled[0] = true;
+                        }
+                    });
+            fail("message 含『模型预测发生异常』应抛 SERVER_ERROR");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.SERVER_ERROR, e.type);
+            assertTrue(e.retryable);
+            assertEquals(0, e.httpCode);
+            assertTrue("异常消息应带服务端原文: " + e.getMessage(),
+                    e.getMessage().contains("模型预测发生异常"));
+            assertEquals("body 应为触发异常的原始 data JSON", data, e.body);
+            // 结构化解析后的 error.message 字符串里含关键词（不是扫原始 data 文本）
+            assertEquals(message, JsonParser.parseString(e.body).getAsJsonObject()
+                    .getAsJsonObject("error").get("message").getAsString());
+        } finally {
+            client.close();
+        }
+        assertFalse("命中抛错后不得再正常 onFinish", finishCalled[0]);
     }
 
     /** 不扩词、不匹配 code/type/近似文本（含空格变体）：仍按原逻辑上报后正常收尾 */

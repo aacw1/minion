@@ -266,6 +266,38 @@ public class AskUserQuestionTool implements Tool {
         return normalize(args, 0);
     }
 
+    /** 规范化后的提问 → 回写历史的规范入参（扁平顶层对象）。
+     *
+     *  <p>ToolCallExecutor 在入参被 ToolArguments.parse / AskUserQuestionTool.normalize 容错救回后调用本方法，
+     *  把「实际展示、实际执行」的问题写回 tool_calls.arguments，使后续请求的消息上下文、
+     *  会话落盘与页面显示一致（不再保留模型原始输出的嵌套 arguments/尾部杂讯/泄漏标签等）。
+     *  只含语义字段：question（非空）、header（非空）、options（[{label,description}]，
+     *  description 非空才带）、multiSelect（true 才带）。</p>
+     */
+    public static JsonObject canonicalJson(Ask ask) {
+        JsonObject o = new JsonObject();
+        if (ask == null) return o;
+        if (ask.question != null && !ask.question.trim().isEmpty()) {
+            o.addProperty("question", ask.question);
+        }
+        if (ask.header != null && !ask.header.trim().isEmpty()) {
+            o.addProperty("header", ask.header);
+        }
+        JsonArray opts = new JsonArray();
+        for (Option op : ask.options) {
+            if (op == null) continue;
+            JsonObject e = new JsonObject();
+            e.addProperty("label", op.label);
+            if (op.description != null && !op.description.isEmpty()) {
+                e.addProperty("description", op.description);
+            }
+            opts.add(e);
+        }
+        if (opts.size() > 0) o.add("options", opts);
+        if (ask.multiSelect) o.addProperty("multiSelect", true);
+        return o;
+    }
+
     private static Ask normalize(JsonObject args, int depth) {
         if (args == null) {
             return new Ask(null, null, Collections.<Option>emptyList(), false, "{}");

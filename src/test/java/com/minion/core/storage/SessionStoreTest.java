@@ -161,4 +161,42 @@ public class SessionStoreTest {
         assertTrue("supplement 标识随消息落盘", last.supplement);
         assertEquals("已注入的补充", last.content);
     }
+
+    /** 2026-12-24：会话 UUID / 子代理持久序号随会话落盘；新会话生成合法 UUID 且互不相同；
+     *  regenerateId（/new 复用实例）重新生成 UUID 并把子代理编号归 0 */
+    @Test
+    public void sessionUuidAndSubAgentSeq_arePersistedAndRegenerated() throws Exception {
+        SessionStore store = new SessionStore(tmp.getRoot().toPath().resolve("sessions-uuid"));
+        Session s = Session.create(tmp.getRoot().getPath(), "test-model");
+        assertTrue("新会话 sessionUuid 应为标准 UUID",
+                s.sessionUuid != null && s.sessionUuid.matches(
+                        "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
+        assertEquals(0, s.subAgentSeq);
+        s.subAgentSeq = 3;
+        store.save(s);
+
+        Session loaded = store.load(s.id);
+        assertEquals("sessionUuid 必须随会话 JSON 持久化（重启不变）", s.sessionUuid, loaded.sessionUuid);
+        assertEquals("子代理持久序号必须随会话 JSON 持久化（重启续编）", 3, loaded.subAgentSeq);
+
+        String oldUuid = s.sessionUuid;
+        s.regenerateId();
+        assertNotEquals("regenerateId 必须生成新会话 UUID", oldUuid, s.sessionUuid);
+        assertEquals("新会话子代理编号从 1 起", 0, s.subAgentSeq);
+        assertNotEquals("不同新会话 UUID 不同",
+                Session.create(tmp.getRoot().getPath(), "m").sessionUuid,
+                Session.create(tmp.getRoot().getPath(), "m").sessionUuid);
+    }
+
+    /** 2026-12-24：旧会话 JSON 无新字段 → 加载为 null/0（不补生成、不迁移；旧会话不带 session-id 头） */
+    @Test
+    public void oldSessionWithoutUuid_loadsNullAndZero() throws Exception {
+        Path dir = tmp.getRoot().toPath().resolve("sessions-old");
+        Files.createDirectories(dir);
+        Files.write(dir.resolve("old.json"),
+                "{\"id\":\"old\",\"createdAt\":\"old\",\"messages\":[]}".getBytes(StandardCharsets.UTF_8));
+        Session loaded = new SessionStore(dir).load("old");
+        assertNull("旧会话没有 sessionUuid 就保持 null", loaded.sessionUuid);
+        assertEquals(0, loaded.subAgentSeq);
+    }
 }

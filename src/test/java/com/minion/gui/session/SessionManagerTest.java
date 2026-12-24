@@ -1,5 +1,6 @@
 package com.minion.gui.session;
 
+import com.google.gson.JsonObject;
 import com.minion.core.agent.RetryProgress;
 import com.minion.core.agent.Session;
 import com.minion.core.agent.TitleGenerator;
@@ -551,9 +552,11 @@ public class SessionManagerTest {
         assertEquals(0, old1.closeCount); // 旧客户端不立即 close（可能 in-flight）
         assertEquals(0, old2.closeCount);
 
-        m.deleteSession(h1); // 删除：当前 + 待回收全部关闭
+        FakeLlmClient fresh1 = m.created.get(2); // 换模型后 h1 的新裸客户端（h1.llm 是它的 scoped 包装）
+        assertEquals(0, fresh1.closeCount);
+        m.deleteSession(h1); // 删除：当前（经 scoped 包装委托）+ 待回收全部关闭
         assertEquals(1, old1.closeCount);
-        assertEquals(1, ((FakeLlmClient) h1.llm).closeCount);
+        assertEquals(1, fresh1.closeCount);
     }
 
     /** 行为锁：换模型后跑完一轮（running→false），空闲回收路径关闭旧客户端（防回归——删除 closeRetired 调用会漏关 okhttp） */
@@ -568,7 +571,7 @@ public class SessionManagerTest {
         FakeLlmClient old1 = m.created.get(0);
 
         m.applyModelChanged(); // 换模型：旧客户端登记待回收，新客户端接管
-        FakeLlmClient fresh = (FakeLlmClient) h.llm;
+        FakeLlmClient fresh = m.created.get(1); // 新裸客户端（h.llm 是其 scoped 包装）
         fresh.addTurn("完成"); // 无脚本时 FakeLlmClient 取 turns.get(-1) 越界，须先出牌
         assertEquals(0, old1.closeCount); // 换模型不立即关闭（可能 in-flight）
 
@@ -1279,6 +1282,135 @@ public class SessionManagerTest {
             assertEquals("恢复会话的技能快照必须来自该空间的项目技能目录",
                     java.util.Arrays.asList("restore-skill"), namesOf(h.loop.allSkills()));
         }
+    }
+
+    /** 等待 llm 记录到 count 个请求且会话回合收尾（send 是异步提交，需轮询） */
+    private static void awaitRequests(SessionHandle h, FakeLlmClient llm, int count) throws Exception {
+        long deadline = System.currentTimeMillis() + 5000;
+        while ((llm.requests.size() < count || h.running) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        assertTrue("等待请求数 " + count + " 超时（实际 " + llm.requests.size() + "）",
+                llm.requests.size() >= count);
+        assertFalse("等待回合结束超时", h.running);
+    }
+
+    /** 2026-12-24：主会话请求带 session-id=会话 UUID；多轮一致；换模型 UUID 不变 */
+    @Test
+    public void sessionIdHeader_mainUsesSessionUuidAndSurvivesModelSwitch() throws Exception {
+        Path jar = tmp.newFolder("jar-sid-main").toPath();
+        Config config = Config.load(jar);
+        WorkspaceManager ws = wsWithDefault(jar);
+        ModelManager models = ModelManager.load(jar);
+        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SessionHandle h = m.createSession(null);
+        String uuid = h.session.sessionUuid;
+        assertNotNull("新会话必须有 sessionUuid", uuid);
+        assertEquals(36, uuid.length());
+
+        FakeLlmClient first = m.created.get(0);
+        first.addTurn("你好");
+        m.send(h, "第一轮");
+        awaitRequests(h, first, 1);
+        assertEquals("主会话请求带 session-id=会话 UUID", uuid, first.requests.get(0).sessionId);
+
+        first.addTurn("第二轮回复");
+        m.send(h, "第二轮");
+        awaitRequests(h, first, 2);
+        assertEquals("同一会话多轮请求 session-id 不变", uuid, first.requests.get(1).sessionId);
+
+        m.applyModelChanged();
+        FakeLlmClient next = m.created.get(1);
+        next.addTurn("换模型后的回复");
+        m.send(h, "第三轮");
+        awaitRequests(h, next, 1);
+        assertEquals("换模型后仍用同一会话 UUID", uuid, next.requests.get(0).sessionId);
+        assertEquals(uuid, h.session.sessionUuid);
+    }
+
+    /** 2026-12-24：旧会话没有 sessionUuid → 请求不带 session-id（不补生成、不迁移） */
+    @Test
+    public void sessionIdHeader_oldSessionWithoutUuid_sendsNoHeader() throws Exception {
+        Path jar = tmp.newFolder("jar-sid-old").toPath();
+        Config config = Config.load(jar);
+        WorkspaceManager ws = wsWithDefault(jar);
+        ModelManager models = ModelManager.load(jar);
+        Path dir = WorkspaceManager.sessionDirFor(jar, ws.currentName());
+        Files.createDirectories(dir);
+        Session s = Session.create(tmp.newFolder("w-old").getPath(), "deepseek-v4-flash");
+        s.title = "旧会话";
+        s.sessionUuid = null; // 模拟旧会话 JSON：没有新字段
+        s.messages.add(Message.user("旧消息"));
+        new SessionStore(dir).save(s);
+
+        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models, true);
+        final CountDownLatch restored = new CountDownLatch(1);
+        m.addListener(new SessionManager.Listener() {
+            @Override public void onSessionTitleChanged(SessionHandle h) { }
+            @Override public void onSessionRunningChanged(SessionHandle h, boolean running) { }
+            @Override public void onSessionActivated(SessionHandle h) { }
+            @Override public void onWorkspaceChanged() { }
+            @Override public void onError(String message) { fail("恢复出错: " + message); }
+            @Override public void onSessionsRestored() { restored.countDown(); }
+        });
+        m.restoreAllSessionsAsync();
+        assertTrue("后台恢复未完成", restored.await(10, TimeUnit.SECONDS));
+
+        SessionHandle h = m.sessions().get(0);
+        assertNull("旧会话没有 UUID 就保持 null", h.session.sessionUuid);
+        FakeLlmClient llm = m.created.get(0);
+        llm.addTurn("回复");
+        m.send(h, "新消息");
+        awaitRequests(h, llm, 1);
+        assertNull("旧会话请求不得发送 session-id 头", llm.requests.get(0).sessionId);
+    }
+
+    /** 2026-12-24：恢复会话后 sessionUuid 不变；子代理编号从持久化的 subAgentSeq 续编（不复用），
+     *  续编后的子代理请求带 <uuid>-sub-<N>，且新序号在派发前已落盘 */
+    @Test
+    public void sessionIdHeader_restoredSessionSubAgentContinuesNumbering() throws Exception {
+        Path jar = tmp.newFolder("jar-sid-restore").toPath();
+        Config config = Config.load(jar);
+        WorkspaceManager ws = wsWithDefault(jar);
+        ModelManager models = ModelManager.load(jar);
+        Path dir = WorkspaceManager.sessionDirFor(jar, ws.currentName());
+        Files.createDirectories(dir);
+        Session s = Session.create(tmp.newFolder("w-restore").getPath(), "deepseek-v4-flash");
+        s.title = "恢复会话";
+        s.sessionUuid = "fixed-uuid-restore";
+        s.subAgentSeq = 2;
+        s.messages.add(Message.user("历史消息"));
+        new SessionStore(dir).save(s);
+
+        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models, true);
+        final CountDownLatch restored = new CountDownLatch(1);
+        m.addListener(new SessionManager.Listener() {
+            @Override public void onSessionTitleChanged(SessionHandle h) { }
+            @Override public void onSessionRunningChanged(SessionHandle h, boolean running) { }
+            @Override public void onSessionActivated(SessionHandle h) { }
+            @Override public void onWorkspaceChanged() { }
+            @Override public void onError(String message) { fail("恢复出错: " + message); }
+            @Override public void onSessionsRestored() { restored.countDown(); }
+        });
+        m.restoreAllSessionsAsync();
+        assertTrue("后台恢复未完成", restored.await(10, TimeUnit.SECONDS));
+
+        SessionHandle h = m.sessions().get(0);
+        assertEquals("fixed-uuid-restore", h.session.sessionUuid);
+        assertEquals(2, h.session.subAgentSeq);
+        FakeLlmClient llm = m.created.get(0);
+        llm.addTurn("子代理3完成");
+        JsonObject args = new JsonObject();
+        args.addProperty("description", "任务三");
+        h.loop.runSubAgent(args);
+
+        assertEquals(1, llm.requests.size());
+        assertEquals("重启续编：下一个子代理是 -sub-3", "fixed-uuid-restore-sub-3",
+                llm.requests.get(0).sessionId);
+        assertEquals(3, h.session.subAgentSeq);
+        Session persisted = new SessionStore(dir).load(s.id);
+        assertEquals("派发前新序号已落盘（重启不再复用 3）", 3, persisted.subAgentSeq);
+        assertEquals("fixed-uuid-restore", persisted.sessionUuid);
     }
 
     /** 间谍子类：拦截 newLlm 注入 FakeLlmClient（真实 DeepSeekClient 构造不连网但无法断言关闭） */

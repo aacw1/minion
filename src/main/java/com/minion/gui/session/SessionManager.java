@@ -16,6 +16,7 @@ import com.minion.core.context.TokenCounter;
 import com.minion.core.llm.DeepSeekClient;
 import com.minion.core.llm.ImagePart;
 import com.minion.core.llm.LlmClient;
+import com.minion.core.llm.SessionScopedLlmClient;
 import com.minion.core.mcp.McpManager;
 import com.minion.core.mcp.McpServer;
 import com.minion.core.mcp.McpToolInfo;
@@ -299,7 +300,7 @@ public class SessionManager {
             try {
                 Session s = ctx.store.load(meta.id);
                 ModelConfig mc = models.current();
-                LlmClient llm = newLlm(mc);
+                LlmClient llm = scoped(newLlm(mc), s.sessionUuid);
                 ContextManager cm = new ContextManager(mc.maxContextTokens, llm,
                         TokenCounter.estimate(new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
                                 tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills)
@@ -488,7 +489,7 @@ public class SessionManager {
         ModelConfig mc = models.current();
         Session s = Session.create(ctx.workspace.workDir(), mc.modelName);
         s.title = title;
-        LlmClient llm = newLlm(mc);
+        LlmClient llm = scoped(newLlm(mc), s.sessionUuid);
         SkillSet.Result sk = skillsOf(currentWorkspaceName);
         if (sk.warning != null) notifyError(sk.warning);
         String mdAbs = projectMdOf(currentWorkspaceName);
@@ -588,6 +589,13 @@ public class SessionManager {
                 mc.thinking, mc.reasoningEffort, mc.provider);
     }
 
+    /** 给裸客户端套上该会话的固定 session-id 视图：主代理/压缩用会话 UUID；
+     *  旧会话无 sessionUuid（null）→ 不带该请求头。
+     *  每会话视图固定一个值；子代理在 AgentLoop 内另包 UUID-sub-N。 */
+    private LlmClient scoped(LlmClient raw, String sessionUuid) {
+        return new SessionScopedLlmClient(raw, sessionUuid);
+    }
+
     /**
      * 模型/参数变更 propagate：全部工作空间全部会话换新 LLM 客户端 + 压缩参数热更新。
      * 旧客户端登记待回收（close 会 cancel 运行中请求，不可立即关）；会话空闲时回收。
@@ -596,7 +604,7 @@ public class SessionManager {
         ModelConfig mc = models.current();
         for (WorkspaceCtx ctx : ctxByName.values()) {
             for (SessionHandle h : ctx.sessions) {
-                LlmClient fresh = newLlm(mc);
+                LlmClient fresh = scoped(newLlm(mc), h.session.sessionUuid);
                 LlmClient old = h.llm;
                 h.llm = fresh;
                 h.retireLlm(old); // 换引用后登记旧客户端（guard old != llm 防误登记当前客户端）

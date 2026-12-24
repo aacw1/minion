@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 /** OpenAI 兼容 Chat Completions 流式客户端（SSE），内置 deepseek/qwen 思考参数适配。
  *  <p>HTTP 200 响应里的 SSE error 事件（{@code event: error} 行 + 单行 {@code data:} JSON）
  *  会经 {@link StreamHandler#onServerError(String, String)} 上报（如灵豆限额）；
- *  {@code event:} 行本身跳过。若 error.message 字面包含三约定关键词之一，则抛
+ *  {@code event:} 行本身跳过。若 error.message 字面包含四约定关键词之一，则抛
  *  {@link LlmException.Type#SERVER_ERROR} 交上层长重试；其余 error 帧保持原有“跳过”语义。</p> */
 public class DeepSeekClient implements LlmClient {
 
@@ -105,7 +105,7 @@ public class DeepSeekClient implements LlmClient {
         return http != null;
     }
 
-    private Request buildRequest(List<Message> messages, List<JsonObject> tools) {
+    private Request buildRequest(List<Message> messages, List<JsonObject> tools, String sessionId) {
         JsonObject body = new JsonObject();
         body.addProperty("model", model);
         body.addProperty("stream", true);
@@ -132,6 +132,10 @@ public class DeepSeekClient implements LlmClient {
                 .url(url)
                 .header("Authorization", "Bearer " + apiKey)
                 .post(RequestBody.create(JSON, body.toString()));
+        // 网关缓存用会话标识：主代理=会话 UUID、子代理=UUID-sub-N、压缩同各自来源；空值不发送
+        if (sessionId != null && !sessionId.trim().isEmpty()) {
+            rb.header("session-id", sessionId);
+        }
         return rb.build();
     }
 
@@ -185,12 +189,18 @@ public class DeepSeekClient implements LlmClient {
     @Override
     public void streamChat(List<Message> messages, List<JsonObject> tools, StreamHandler handler)
             throws LlmException {
+        streamChat(messages, tools, handler, null);
+    }
+
+    @Override
+    public void streamChat(List<Message> messages, List<JsonObject> tools, StreamHandler handler,
+                           String sessionId) throws LlmException {
         List<ToolCall> acc = new ArrayList<ToolCall>();
         StringBuilder content = new StringBuilder();
         StringBuilder thinkingSb = new StringBuilder();
         Usage usage = null;
         String finish = "stop";
-        final okhttp3.Call call = http().newCall(buildRequest(messages, tools));
+        final okhttp3.Call call = http().newCall(buildRequest(messages, tools, sessionId));
         inFlightCalls.add(call);
         // 首增量看门狗：READ_TIMEOUT 管的是"两个 SSE chunk 之间的间隔"（300s），
         // 治不了"连上了但模型迟迟不产出"。此处独立计时，到点 cancel 解除阻塞并归为 TIMEOUT。
@@ -224,7 +234,7 @@ public class DeepSeekClient implements LlmClient {
                     JsonObject chunk = JsonParser.parseString(data).getAsJsonObject();
                     if (chunk.has("error")) {
                         // HTTP 200 内部错误帧：先按原逻辑上报（灵豆限额等识别不变）；
-                        // error.message 命中三约定关键词时才升级为可重试服务异常（原始 data JSON 入 body）
+                        // error.message 命中四约定关键词时才升级为可重试服务异常（原始 data JSON 入 body）
                         ServerErrorPayload serverError = parseServerError(chunk);
                         if (serverError != null) {
                             handler.onServerError(serverError.code, serverError.message);
@@ -357,6 +367,12 @@ public class DeepSeekClient implements LlmClient {
 
     @Override
     public String completeChat(List<Message> messages, String systemPrompt) throws LlmException {
+        return completeChat(messages, systemPrompt, null);
+    }
+
+    @Override
+    public String completeChat(List<Message> messages, String systemPrompt, String sessionId)
+            throws LlmException {
         final StringBuilder out = new StringBuilder();
         final LlmException[] err = new LlmException[1];
         List<Message> all = new ArrayList<Message>();
@@ -369,7 +385,7 @@ public class DeepSeekClient implements LlmClient {
             public void onFinish(String finishReason, Usage usage, List<ToolCall> toolCalls) { }
             @Override
             public void onError(LlmException e) { err[0] = e; }
-        });
+        }, sessionId);
         if (err[0] != null) throw err[0];
         return out.toString();
     }

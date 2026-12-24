@@ -3,6 +3,7 @@ package com.minion.core.agent;
 import com.google.gson.JsonObject;
 import com.minion.core.llm.ToolArguments;
 import com.minion.core.llm.ToolCall;
+import com.minion.core.tools.AskUserQuestionTool;
 import com.minion.core.tools.Tool;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.ToolResult;
@@ -45,6 +46,17 @@ final class ToolCallExecutor {
                 return ToolResult.error("工具参数 JSON 解析失败: " + e.getMessage()
                         + "，请检查 arguments 格式");
             }
+            // 入参规范化回写（2026-12-24）：解析/容错救回后的结果必须同步回 ToolCall.arguments，
+            // 否则 assistant 消息的历史/下一次请求仍带模型原始输出（嵌套 arguments、尾部杂讯、
+            // 缺尾闭合等非严格 JSON），网关/模型按规范 JSON 取不到字段，表现为「上下文里的提问丢了」。
+            // 所有工具先回写严格合法 JSON；AskUserQuestion 再按 normalize 后的实际提问扁平化
+            // （question/header/options/multiSelect），与页面渲染、工具执行三处一致。
+            // 本 ToolCall 与 assistantMsg.toolCalls 是同一批对象：此处回写即作用于历史/落盘/重放。
+            if ("AskUserQuestion".equals(call.name)) {
+                AskUserQuestionTool.Ask ask = AskUserQuestionTool.normalize(args);
+                if (!ask.isEmpty()) args = AskUserQuestionTool.canonicalJson(ask);
+            }
+            call.arguments = args.toString();
             if (!confirmGate.check(tool, args)) {
                 String detail = args.has("command") ? args.get("command").getAsString()
                         : (args.has("path") ? args.get("path").getAsString() : args.toString());

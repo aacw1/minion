@@ -15,6 +15,8 @@ public class FakeLlmClient implements LlmClient {
     public final List<Integer> failAtCompleteChat = new ArrayList<Integer>();
     /** 每次 completeChat 的 user 消息文本（最后一条），供断言批次内容 */
     public final List<String> completeChatRequests = new ArrayList<String>();
+    /** 每次 completeChat 携带的 sessionId（与调用次数一一对应；未包装路径为 null） */
+    public final List<String> completeChatSessions = new ArrayList<String>();
     /** 流式回复上报的 usage.inputTokens（默认 10 = 小请求，P1-3 校准会忽略；
      *  需要验证校准回灌时设为真实量级的数值） */
     public int inputTokens = 10;
@@ -68,9 +70,12 @@ public class FakeLlmClient implements LlmClient {
     public static class RequestRecord {
         public final List<Message> messages;
         public final List<JsonObject> tools;
-        public RequestRecord(List<Message> messages, List<JsonObject> tools) {
+        /** 本次请求携带的网关 sessionId（经 SessionScopedLlmClient 包装时有值；直接调用为 null） */
+        public final String sessionId;
+        public RequestRecord(List<Message> messages, List<JsonObject> tools, String sessionId) {
             this.messages = new ArrayList<Message>(messages);
             this.tools = tools == null ? new ArrayList<JsonObject>() : new ArrayList<JsonObject>(tools);
+            this.sessionId = sessionId;
         }
     }
 
@@ -118,9 +123,15 @@ public class FakeLlmClient implements LlmClient {
     @Override
     public void streamChat(List<Message> messages, List<JsonObject> tools, StreamHandler handler)
             throws LlmException {
+        streamChat(messages, tools, handler, null);
+    }
+
+    @Override
+    public void streamChat(List<Message> messages, List<JsonObject> tools, StreamHandler handler,
+                           String sessionId) throws LlmException {
         lastRequestMessages = new ArrayList<Message>(messages);
         lastRequestTools = tools == null ? new ArrayList<JsonObject>() : new ArrayList<JsonObject>(tools);
-        requests.add(new RequestRecord(messages, tools));
+        requests.add(new RequestRecord(messages, tools, sessionId));
         ScriptedTurn turn = turns.get(Math.min(cursor, turns.size() - 1));
         cursor++;
         if (turn.error != null) {
@@ -150,6 +161,13 @@ public class FakeLlmClient implements LlmClient {
 
     @Override
     public String completeChat(List<Message> messages, String systemPrompt) throws LlmException {
+        return completeChat(messages, systemPrompt, null);
+    }
+
+    @Override
+    public String completeChat(List<Message> messages, String systemPrompt, String sessionId)
+            throws LlmException {
+        completeChatSessions.add(sessionId);
         if (throwOnCompleteChat) {
             throw new LlmException(LlmException.Type.OTHER, "模拟压缩请求失败", false);
         }
