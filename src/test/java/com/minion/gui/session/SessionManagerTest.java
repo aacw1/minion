@@ -11,7 +11,9 @@ import com.minion.core.config.WorkspaceManager;
 import com.minion.core.llm.FakeLlmClient;
 import com.minion.core.llm.ImagePart;
 import com.minion.core.llm.LlmClient;
+import com.minion.core.llm.LlmException;
 import com.minion.core.llm.Message;
+import com.minion.core.llm.StreamHandler;
 import com.minion.core.mcp.FakeMcpServer;
 import com.minion.core.mcp.McpManager;
 import com.minion.core.mcp.McpServer;
@@ -661,6 +663,82 @@ public class SessionManagerTest {
                 staleAtTurnStart.get(0));
         assertFalse(h.running);
         assertFalse("回合结束同样复位", h.stopRequested);
+    }
+
+    /** 已用时起点会话级（2026-12-25）：回合开始先写 runStartedAt 再置 running；激活切换不改写；
+     *  另一会话保持 0；回合结束保留上一轮起点，下一回合开始更新为新时刻（切回按起点续计不归零）。 */
+    @Test
+    public void runStartedAt_isSessionScoped_andUpdatedPerRun() throws Exception {
+        Path jar = tmp.newFolder("jar-run-start").toPath();
+        Config config = Config.load(jar);
+        WorkspaceManager ws = wsWithDefault(jar);
+        ModelManager models = ModelManager.load(jar);
+        final CountDownLatch entered = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models) {
+            @Override public LlmClient newLlm(ModelConfig mc) {
+                FakeLlmClient f = new FakeLlmClient() {
+                    @Override public void streamChat(List<Message> messages, List<JsonObject> tools,
+                                                     StreamHandler handler, String sessionId)
+                            throws LlmException {
+                        entered.countDown();
+                        try {
+                            release.await(10, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        super.streamChat(messages, tools, handler, sessionId);
+                    }
+                };
+                created.add(f);
+                return f;
+            }
+        };
+        SessionHandle a = m.createSession(null);
+        SessionHandle b = m.createSession(null);
+        FakeLlmClient llm = m.created.get(0);
+        llm.addTurn("完成");
+        llm.addTurn("完成第二轮");
+        final List<Long> startsAtNotify = new ArrayList<Long>();
+        m.addListener(new SessionManager.Listener() {
+            @Override public void onSessionTitleChanged(SessionHandle h) { }
+            @Override public void onSessionRunningChanged(SessionHandle h, boolean running) {
+                if (h == a && running) startsAtNotify.add(h.runStartedAt);
+            }
+            @Override public void onSessionActivated(SessionHandle h) { }
+            @Override public void onWorkspaceChanged() { }
+            @Override public void onError(String message) { fail("不应有错误: " + message); }
+        });
+
+        long before = System.currentTimeMillis();
+        m.send(a, "开始");
+        assertTrue("等待进入模型调用超时", entered.await(5, TimeUnit.SECONDS));
+        assertTrue(a.running);
+        long firstStart = a.runStartedAt;
+        assertTrue("回合开始应写入本轮起点", firstStart >= before && firstStart <= System.currentTimeMillis());
+        assertEquals("running=true 通知时起点已就绪（先写起点再置 running）",
+                Long.valueOf(firstStart), startsAtNotify.get(0));
+        assertEquals("另一会话不带 A 的起点", 0L, b.runStartedAt);
+
+        m.activateSession(b);
+        m.activateSession(a);
+        assertEquals("激活切换不改写运行起点", firstStart, a.runStartedAt);
+        assertEquals("切换后另一会话仍无起点", 0L, b.runStartedAt);
+
+        release.countDown();
+        awaitRequests(a, llm, 1);
+        assertFalse(a.running);
+        assertEquals("回合结束保留上一轮起点（下一次开始覆盖）", firstStart, a.runStartedAt);
+
+        Thread.sleep(5); // 保证第二轮起点严格晚于第一轮
+        long beforeSecond = System.currentTimeMillis();
+        m.send(a, "第二轮");
+        awaitRequests(a, llm, 2);
+        assertEquals("running=true 通知两次", 2, startsAtNotify.size());
+        long secondStart = startsAtNotify.get(1);
+        assertTrue("新一轮起点必须更新（新回合重新计时）", secondStart >= beforeSecond && secondStart > firstStart);
+        assertEquals("句柄上的起点与通知时一致", secondStart, a.runStartedAt);
+        assertEquals("B 仍保持 0", 0L, b.runStartedAt);
     }
 
     /** 工作空间排序转发：顺序变化可查；不发通知（拖拽排序不清空右侧） */

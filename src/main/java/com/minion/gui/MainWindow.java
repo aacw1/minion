@@ -606,7 +606,7 @@ public class MainWindow {
     private void syncIndicator(SessionHandle h) {
         if (!indicatorOwns(indicatorSession, h)) return;
         boolean allowed = indicatorAllowed(h.running, h.askPending, ConfirmSheet.isShowing());
-        runningIndicator.setRunning(h.running);                       // 先刷运行态
+        runningIndicator.setRunning(h.running, h.runStartedAt);       // 先刷运行态（带上会话本轮起点：切回续计已用时，不归零）
         runningIndicator.setPausedByModal(ConfirmSheet.isShowing());  // 遮挡态由单一真相驱动（不依赖成对 suspend/resume）
         runningIndicator.setStopping(h.running && h.stopRequested);
         runningIndicator.setWaitingUser(h.running && !allowed);       // 再刷等待态（可覆盖可见性）

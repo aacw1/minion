@@ -192,9 +192,17 @@ public class RunningIndicator extends HBox {
         text.setText(renderTextFor(stopping, retryBase, retryProgress, compressing, pickText(rnd)));
     }
 
-    /** 运行状态：false → 整体隐藏 + 停止全部动画（防泄漏）+ 复位压缩/重试/停止/等待/遮挡态；
-     *  true → 显示 + 启动动画（收敛到可见性监听；等待用户/弹窗遮挡下保持隐藏） */
+    /** 运行状态（未提供会话起点）：false → 同 {@link #setRunning(boolean, long)}；
+     *  true → 沿用当前起点，原本未运行时从此刻起算。切会话恢复计时应改用带起点的重载 */
     public void setRunning(boolean running) {
+        setRunning(running, 0L);
+    }
+
+    /** 运行状态（带会话本轮开始时刻，epoch 毫秒）：false → 整体隐藏 + 停止全部动画（防泄漏）+ 复位压缩/重试/
+     *  停止/等待/遮挡态，已用时清 0:00；true → 以 startedAtMillis 为起点（<=0 = 未提供：沿用当前起点，
+     *  原本未运行则取当前时刻）重算已用时并显示 + 启动动画（收敛到可见性监听；等待用户/弹窗遮挡下保持隐藏）。
+     *  起点来自 SessionHandle，切换会话（先 setRunning(false) 整体复位）后再按新句柄起点恢复，计时不归零。 */
+    public void setRunning(boolean running, long startedAtMillis) {
         boolean wasRunning = this.running;
         this.running = running;
         if (!running) {
@@ -208,13 +216,16 @@ public class RunningIndicator extends HBox {
             pausedByModal = false;
             setCursor(null);
             stopAnimations();
+            runStartedAt = 0L;
             elapsed.setText("0:00");
             setVisible(false);
             return;
         }
-        if (!wasRunning) {
-            runStartedAt = System.currentTimeMillis();
-            elapsed.setText(formatElapsed(0));
+        long start = startedAtMillis > 0L ? startedAtMillis
+                : (wasRunning && runStartedAt > 0L ? runStartedAt : System.currentTimeMillis());
+        if (start != runStartedAt) {
+            runStartedAt = start;
+            elapsed.setText(formatElapsed(System.currentTimeMillis() - runStartedAt));
         }
         setVisible(visibleFor(true, waitingUser, pausedByModal)); // 触发 visibleProperty 监听：显示文案 + 启动动画
     }

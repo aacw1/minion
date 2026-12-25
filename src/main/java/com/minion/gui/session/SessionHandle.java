@@ -53,6 +53,9 @@ public class SessionHandle {
     public volatile boolean running;
     /** 已请求停止（等待工具/请求收尾）：指示器显示「正在停止...」，running=false 时复位 */
     public volatile boolean stopRequested;
+    /** 本轮运行开始时刻（epoch 毫秒；0=无起点）。指示器已用时的会话级真相：
+     *  切换会话后据此续计不归零；仅 running=true 时有意义，回合结束不回写 0，下一次运行开始前覆盖 */
+    public volatile long runStartedAt;
     /** 会话已删除（send 中据此中止，防已删除会话的文件/事件复活） */
     public volatile boolean deleted;
     /** AskUserQuestion 挂起中（输入框进入回答模式；回答/中断/回合结束复位；
