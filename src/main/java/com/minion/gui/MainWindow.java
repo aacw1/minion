@@ -205,7 +205,13 @@ public class MainWindow {
         StackPane sessionStack = new StackPane(sessionList, sessionEmptyHint);
         StackPane.setAlignment(sessionEmptyHint, Pos.TOP_LEFT);
         VBox.setVgrow(sessionStack, Priority.ALWAYS); // 原 sessionList 的 vgrow 移交 StackPane：会话区仍铺满侧栏上部
-        VBox sessionBox = new VBox(6, sessionHeader, sessionStack);
+        javafx.scene.control.TextField sessionSearch = new javafx.scene.control.TextField();
+        sessionSearch.setPromptText("搜索会话…");
+        sessionSearch.getStyleClass().add("session-search");
+        sessionSearch.textProperty().addListener((obs, ov, nv) -> {
+            if (sessionList != null) sessionList.setFilter(nv);
+        });
+        VBox sessionBox = new VBox(6, sessionHeader, sessionSearch, sessionStack);
         VBox.setVgrow(sessionBox, Priority.ALWAYS);
         wsList = new WorkspaceListView(manager);
         Label wsTitle = new Label("工作空间");

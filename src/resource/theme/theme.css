@@ -1014,6 +1014,17 @@
 .ws-empty-btn .icon-plus { -fx-fill: #23100A; }
 .ws-empty-note { -fx-text-fill: #6C7B8F; -fx-font-size: 12px; }
 .sb-empty { -fx-text-fill: #6C7B8F; -fx-font-size: 13px; -fx-padding: 10 10 10 10; }
+.session-search {
+    -fx-background-color: #0F151E;
+    -fx-background-radius: 6;
+    -fx-border-color: #1C2835;
+    -fx-border-radius: 6;
+    -fx-text-fill: #D4DEEA;
+    -fx-prompt-text-fill: #75849A;
+    -fx-padding: 6 8 6 8;
+    -fx-font-size: 13px;
+}
+.session-search:focused { -fx-border-color: #FF8A65; }
 
 /* 键盘焦点可见性：图标/普通按钮与列表获得焦点时用 2px 描边，不用高成本阴影。 */
 .icon-btn:focused, .btn:focused, .btn-upload:focused, .chip-close:focused {

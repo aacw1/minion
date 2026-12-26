@@ -34,6 +34,7 @@ public class SessionListView extends ListView<SessionHandle> {
     private final Consumer<SessionHandle> onDeleted;
     /** 选中联动回调（MainWindow 用于把运行指示器立即绑定到被点击会话，不等视图异步加载完成） */
     private final Consumer<SessionHandle> onSelected;
+    private String filterQuery = "";
 
     public SessionListView(final SessionManager manager, final Consumer<SessionHandle> onDeleted,
                            final Consumer<SessionHandle> onSelected) {
@@ -99,10 +100,28 @@ public class SessionListView extends ListView<SessionHandle> {
 
     public void refresh() {
         Platform.runLater(() -> {
-            getItems().setAll(manager.sessions());
+            java.util.List<SessionHandle> items = new ArrayList<SessionHandle>();
+            String q = filterQuery == null ? "" : filterQuery.trim().toLowerCase();
+            for (SessionHandle h : manager.sessions()) {
+                if (q.isEmpty() || matches(h, q)) items.add(h);
+            }
+            getItems().setAll(items);
             SessionHandle cur = manager.currentSession();
-            if (cur != null) getSelectionModel().select(cur); // 选中=激活：微亮框即激活指示（删除会话等路径后重新同步）
+            if (cur != null && items.contains(cur)) getSelectionModel().select(cur);
         });
+    }
+
+    /** 标题/会话id/最近摘要的本地即时过滤，空查询恢复全部。 */
+    public void setFilter(String query) {
+        this.filterQuery = query == null ? "" : query;
+        refresh();
+    }
+
+    private boolean matches(SessionHandle h, String q) {
+        if (h.id != null && h.id.toLowerCase().contains(q)) return true;
+        if (h.title != null && h.title.toLowerCase().contains(q)) return true;
+        String summary = lastSummary(h);
+        return summary != null && summary.toLowerCase().contains(q);
     }
 
     /**
