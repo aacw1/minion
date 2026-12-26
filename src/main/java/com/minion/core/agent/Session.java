@@ -22,6 +22,8 @@ public class Session {
     public boolean pinned;
     /** 归档标记（默认隐藏，可从侧栏“显示归档”切换后恢复）。 */
     public boolean archived;
+    /** 最近一次用户发起/恢复运行的时间（毫秒）；旧会话为 0，排序时保持原顺序。 */
+    public long lastActivityAt;
     public String workDir;
     public String modelName;
     /** 网关 session-id 用会话 UUID：新会话生成并随会话落盘，重启/恢复后不变；

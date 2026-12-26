@@ -109,7 +109,9 @@ public class SessionListView extends ListView<SessionHandle> {
             }
             java.util.Collections.sort(items, new java.util.Comparator<SessionHandle>() {
                 @Override public int compare(SessionHandle a, SessionHandle b) {
-                    return Boolean.compare(b.session.pinned, a.session.pinned);
+                    int p = Boolean.compare(b.session.pinned, a.session.pinned);
+                    if (p != 0) return p;
+                    return Long.compare(b.session.lastActivityAt, a.session.lastActivityAt);
                 }
             });
             getItems().setAll(items);

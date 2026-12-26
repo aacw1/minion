@@ -893,6 +893,7 @@ public class SessionManager {
                     h.stopRequested = false; // 回合开始清脏：stop() 读 running 与置位之间若撞上收尾，残留会污染本回合指示器
                     // 先写本轮开始时刻再置 running（volatile 写）：指示器切回本会话时按它续计已用时，不归零
                     h.runStartedAt = System.currentTimeMillis();
+                    h.session.lastActivityAt = h.runStartedAt;
                     h.running = true;
                     notifyRunningChanged(h, true);
                     try {
