@@ -35,6 +35,7 @@ public class SessionListView extends ListView<SessionHandle> {
     /** 选中联动回调（MainWindow 用于把运行指示器立即绑定到被点击会话，不等视图异步加载完成） */
     private final Consumer<SessionHandle> onSelected;
     private String filterQuery = "";
+    private boolean showArchived = false;
 
     public SessionListView(final SessionManager manager, final Consumer<SessionHandle> onDeleted,
                            final Consumer<SessionHandle> onSelected) {
@@ -103,6 +104,7 @@ public class SessionListView extends ListView<SessionHandle> {
             java.util.List<SessionHandle> items = new ArrayList<SessionHandle>();
             String q = filterQuery == null ? "" : filterQuery.trim().toLowerCase();
             for (SessionHandle h : manager.sessions()) {
+                if (h.session.archived && !showArchived) continue;
                 if (q.isEmpty() || matches(h, q)) items.add(h);
             }
             java.util.Collections.sort(items, new java.util.Comparator<SessionHandle>() {
@@ -119,6 +121,11 @@ public class SessionListView extends ListView<SessionHandle> {
     /** 标题/会话id/最近摘要的本地即时过滤，空查询恢复全部。 */
     public void setFilter(String query) {
         this.filterQuery = query == null ? "" : query;
+        refresh();
+    }
+
+    public void setShowArchived(boolean show) {
+        this.showArchived = show;
         refresh();
     }
 
@@ -161,6 +168,7 @@ public class SessionListView extends ListView<SessionHandle> {
             if (empty || h == null) {
                 setGraphic(null);
                 setText(null);
+                setContextMenu(null);
                 return;
             }
             String label = h.title == null ? "(新会话)" : h.title;
@@ -232,6 +240,20 @@ public class SessionListView extends ListView<SessionHandle> {
 
             HBox box = new HBox(6);
             box.getChildren().addAll(dot, name, spacer, timeLabel, pinBtn, renameBtn, delBtn);
+
+            javafx.scene.control.ContextMenu menu = new javafx.scene.control.ContextMenu();
+            javafx.scene.control.MenuItem pinItem = new javafx.scene.control.MenuItem(
+                    h.session.pinned ? "取消置顶" : "置顶");
+            pinItem.setOnAction(e -> { manager.toggleSessionPinned(h); refresh(); });
+            javafx.scene.control.MenuItem archiveItem = new javafx.scene.control.MenuItem(
+                    h.session.archived ? "取消归档" : "归档");
+            archiveItem.setOnAction(e -> { manager.toggleSessionArchived(h); refresh(); });
+            javafx.scene.control.MenuItem renameItem = new javafx.scene.control.MenuItem("重命名");
+            renameItem.setOnAction(e -> doRename(h));
+            javafx.scene.control.MenuItem deleteItem = new javafx.scene.control.MenuItem("删除");
+            deleteItem.setOnAction(e -> doDelete(h));
+            menu.getItems().addAll(pinItem, archiveItem, renameItem, deleteItem);
+            setContextMenu(menu);
 
             VBox cellBox = new VBox(2);
             cellBox.maxWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(

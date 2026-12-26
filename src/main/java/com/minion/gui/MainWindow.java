@@ -222,7 +222,12 @@ public class MainWindow {
                 }
             });
         });
-        VBox sessionBox = new VBox(6, sessionHeader, sessionSearch, sessionStack);
+        javafx.scene.control.CheckBox showArchived = new javafx.scene.control.CheckBox("显示归档");
+        showArchived.getStyleClass().add("archive-toggle");
+        showArchived.selectedProperty().addListener((obs, ov, nv) -> {
+            if (sessionList != null) sessionList.setShowArchived(nv);
+        });
+        VBox sessionBox = new VBox(6, sessionHeader, sessionSearch, showArchived, sessionStack);
         VBox.setVgrow(sessionBox, Priority.ALWAYS);
         wsList = new WorkspaceListView(manager);
         Label wsTitle = new Label("工作空间");

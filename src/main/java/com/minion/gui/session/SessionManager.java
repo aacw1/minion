@@ -658,6 +658,12 @@ public class SessionManager {
         persist(h);
     }
 
+    public void toggleSessionArchived(SessionHandle h) {
+        if (h == null || h.deleted) return;
+        h.session.archived = !h.session.archived;
+        persist(h);
+    }
+
     public void deleteSession(SessionHandle h) {
         h.deleted = true; // 先置位：send 中据此中止，防已删除会话的文件/事件复活
         notifySessionDeleted(h);

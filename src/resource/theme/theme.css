@@ -1037,6 +1037,7 @@
 }
 .jump-bottom:focused { -fx-border-color: #FF8A65; -fx-border-width: 2; }
 .settings-hint { -fx-text-fill: #7E8CA1; -fx-font-size: 12px; -fx-padding: 0 0 4 168; }
+.archive-toggle { -fx-text-fill: #8B98AA; -fx-font-size: 12px; -fx-padding: 0 4 0 2; }
 
 /* 键盘焦点可见性：图标/普通按钮与列表获得焦点时用 2px 描边，不用高成本阴影。 */
 .icon-btn:focused, .btn:focused, .btn-upload:focused, .chip-close:focused {
