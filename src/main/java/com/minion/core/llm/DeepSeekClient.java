@@ -200,6 +200,9 @@ public class DeepSeekClient implements LlmClient {
         StringBuilder thinkingSb = new StringBuilder();
         Usage usage = null;
         String finish = "stop";
+        boolean sawDone = false;
+        boolean sawFinish = false;
+        boolean sawErrorFrame = false;
         final okhttp3.Call call = http().newCall(buildRequest(messages, tools, sessionId));
         inFlightCalls.add(call);
         // 首增量看门狗：READ_TIMEOUT 管的是"两个 SSE chunk 之间的间隔"（300s），
@@ -227,12 +230,16 @@ public class DeepSeekClient implements LlmClient {
                 if (!line.startsWith("data:")) continue;
                 String data = line.substring(5).trim();
                 if (data.isEmpty()) continue;            // 空 data 事件（心跳/保活）
-                if ("[DONE]".equals(data)) break;        // 协议终止：立即收尾，不等对端关连接
+                if ("[DONE]".equals(data)) {
+                    sawDone = true;                     // 协议终止：立即收尾，不等对端关连接
+                    break;
+                }
                 try {
                     // 整帧（解析 + 取值）一起容错：不仅 JSON 语法错误，choices/delta/content
                     // 结构畸形的合法 JSON 同样不得穿透成未受检异常
                     JsonObject chunk = JsonParser.parseString(data).getAsJsonObject();
                     if (chunk.has("error")) {
+                        sawErrorFrame = true;
                         // HTTP 200 内部错误帧：先按原逻辑上报（灵豆限额等识别不变）；
                         // error.message 命中四约定关键词时才升级为可重试服务异常（原始 data JSON 入 body）
                         ServerErrorPayload serverError = parseServerError(chunk);
@@ -279,6 +286,7 @@ public class DeepSeekClient implements LlmClient {
                         }
                         if (choice.has("finish_reason") && !choice.get("finish_reason").isJsonNull()) {
                             finish = choice.get("finish_reason").getAsString();
+                            sawFinish = true;
                         }
                     }
                     if (chunk.has("usage") && chunk.get("usage").isJsonObject()
@@ -291,7 +299,11 @@ public class DeepSeekClient implements LlmClient {
                     // 连续多个才升级：已吐正文/思考且无工具调用 → 降级为正常完成；
                     // 零输出或工具参数可能被截断 → 抛可重试异常（绝不执行截断的 tool_calls）
                     malformedFrames++;
-                    if (escalateMalformedFrame(malformedFrames, content, thinkingSb, acc)) break;
+                    if (escalateMalformedFrame(malformedFrames, content, thinkingSb, acc)) {
+                        // 已有正文且无工具调用的降级完成是主动收尾（P0-3），不是缺终止信号的截断。
+                        sawDone = true;
+                        break;
+                    }
                     continue;
                 }
             }
@@ -313,6 +325,16 @@ public class DeepSeekClient implements LlmClient {
         } finally {
             watchdog.cancel(false); // 幂等兜底（正常完成/异常路径都要摘掉定时任务）
             inFlightCalls.remove(call);
+        }
+        // 没有任何终止信号就 EOF（网关断流、代理吞尾）不得默认当 stop；HTTP 200 的
+        // error 载荷由上层按数据异常/限额继续流程，不算普通截断。
+        if (!sawDone && !sawFinish && !sawErrorFrame) {
+            throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
+                    "响应数据异常（流在 [DONE]/finish_reason 之前中止，回复可能不完整）", true);
+        }
+        if ("length".equals(finish) || "content_filter".equals(finish)) {
+            throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
+                    "模型回复不完整（finish_reason=" + finish + "），本轮已停止，可重试或缩小任务", true);
         }
         if (usage == null) {
             usage = Usage.estimate(messages, content.toString());

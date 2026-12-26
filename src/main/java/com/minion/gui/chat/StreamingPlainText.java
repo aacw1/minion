@@ -63,6 +63,7 @@ final class StreamingPlainText {
     // ---- 整行处理（会推进行状态） ----
 
     private void line(String raw) {
+        boolean hardBreak = raw.endsWith("  ") || raw.endsWith("\\");
         String t = raw.trim();
         if (inFence) {
             if (isFenceClose(t)) {
@@ -106,7 +107,7 @@ final class StreamingPlainText {
             appendTableRow(t);
             return;
         }
-        appendPara(flattenInline(t));
+        appendPara(flattenInline(t) + (hardBreak ? "\n" : ""));
     }
 
     /** 代码块内容行：原样保留（含缩进），块内换行分隔 */

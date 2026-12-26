@@ -59,8 +59,11 @@ public class DbExecutor {
             c.setAutoCommit(true);
             try {
                 c.setReadOnly(true);
-            } catch (Throwable ignored) {
-                // 部分驱动/数据库不强制 readOnly；写操作已由 SqlGuard 拦在前面
+            } catch (Throwable t) {
+                // 不能静默降级：驱动不保证只读时，SqlGuard 是唯一防线，直接拒绝执行更安全。
+                close(c);
+                return new Opened(null, ToolResult.error("数据源「" + ds.name
+                        + "」不支持设置只读连接，已拒绝查询: " + t.getMessage()));
             }
             return new Opened(c, null);
         } catch (SQLException e) {

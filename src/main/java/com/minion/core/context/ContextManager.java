@@ -441,7 +441,14 @@ public class ContextManager {
                 if (m.toolCalls != null && !m.toolCalls.isEmpty()) {
                     batch.append(" [工具: ");
                     for (com.minion.core.llm.ToolCall tc : m.toolCalls) {
-                        batch.append(tc.name).append(' ');
+                        batch.append(tc.name);
+                        if (tc.arguments != null && !tc.arguments.trim().isEmpty()) {
+                            String args = tc.arguments.trim();
+                            int max = 2000;
+                            batch.append('(').append(args.length() > max
+                                    ? args.substring(0, max) + "…[参数截断]" : args).append(')');
+                        }
+                        batch.append(' ');
                     }
                     batch.append(']');
                 }

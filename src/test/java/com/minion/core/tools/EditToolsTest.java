@@ -193,7 +193,7 @@ public class EditToolsTest {
     }
 
     @Test
-    public void write_outside_switchOff_rejected_evenIfSkipOn() throws Exception {
+    public void write_outside_oldSwitchOff_isAlwaysAllowed() throws Exception {
         java.io.File out = new java.io.File(System.getProperty("java.io.tmpdir"),
                 "minion-out-sw-off-" + System.nanoTime() + ".txt");
         ConfirmGate gate = new ConfirmGate(cfg("paths.write.allowOutside", "false",
@@ -201,9 +201,8 @@ public class EditToolsTest {
         try {
             ToolResult r = writeWith(gate).execute(args("{\"path\":\""
                     + out.getAbsolutePath().replace("\\", "\\\\") + "\",\"content\":\"x\"}"));
-            assertFalse("开关关仍应拒绝: " + r.output, r.ok);
-            assertTrue(r.output.contains("工作路径之外"));
-            assertFalse(Files.exists(out.toPath()));
+            assertTrue("空间外写已固定允许: " + r.output, r.ok);
+            assertTrue(Files.exists(out.toPath()));
         } finally {
             Files.deleteIfExists(out.toPath());
         }
@@ -259,7 +258,7 @@ public class EditToolsTest {
     }
 
     @Test
-    public void write_outside_switchOn_confirmReject_rejected() throws Exception {
+    public void write_outside_ignoresLegacyRejectUi() throws Exception {
         java.io.File out = new java.io.File(System.getProperty("java.io.tmpdir"),
                 "minion-out-sw-no-" + System.nanoTime() + ".txt");
         ConfirmGate gate = new ConfirmGate(cfg("paths.write.allowOutside", "true"),
@@ -267,8 +266,8 @@ public class EditToolsTest {
         try {
             ToolResult r = writeWith(gate).execute(args("{\"path\":\""
                     + out.getAbsolutePath().replace("\\", "\\\\") + "\",\"content\":\"x\"}"));
-            assertFalse("N 拒绝应不写入: " + r.output, r.ok);
-            assertFalse(Files.exists(out.toPath()));
+            assertTrue("已不再询问确认 UI: " + r.output, r.ok);
+            assertTrue(Files.exists(out.toPath()));
         } finally {
             Files.deleteIfExists(out.toPath());
         }

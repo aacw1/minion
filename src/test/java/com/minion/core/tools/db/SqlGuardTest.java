@@ -96,6 +96,15 @@ public class SqlGuardTest {
     }
 
     @Test
+    public void rejectPlanIntoAndSelectIntoTable_allowVariableAndPlainExplain() {
+        assertNotNull(SqlGuard.check("EXPLAIN PLAN FOR SELECT 1"));
+        assertNotNull(SqlGuard.check("EXPLAIN PLAN SET STATEMENT_ID='x' FOR SELECT 1"));
+        assertNotNull(SqlGuard.check("SELECT * INTO backup_t FROM t"));
+        assertNull("仅允许 INTO @变量", SqlGuard.check("SELECT a INTO @x FROM t"));
+        assertNull("普通 EXPLAIN SELECT 仍放行", SqlGuard.check("EXPLAIN SELECT 1"));
+    }
+
+    @Test
     public void rejectKeywordPhraseSplitByNewlineOrWideGap() {
         // MySQL 关键字之间允许任意空白（含换行），漏判即漏防
         assertNotNull(SqlGuard.check("SELECT * FROM t INTO   OUTFILE '/tmp/x'"));
@@ -329,7 +338,8 @@ public class SqlGuardTest {
             assertNotNull("EXPLAIN 后面跟写动词应拒: " + sql, why);
             assertTrue("原因应说明 EXPLAIN: " + why, why.startsWith("只读工具拒绝执行：EXPLAIN"));
         }
-        assertNull(SqlGuard.check("EXPLAIN ANALYZE SELECT 1"));
+        assertNotNull("EXPLAIN ANALYZE 即使目标是 SELECT 也可能执行并写库，默认拒绝",
+                SqlGuard.check("EXPLAIN ANALYZE SELECT 1"));
         assertNull(SqlGuard.check("EXPLAIN SELECT * FROM t WHERE a=1"));
         assertNull(SqlGuard.check("EXPLAIN WITH a AS (SELECT 1) SELECT * FROM a"));
         assertNull(SqlGuard.check("EXPLAIN FORMAT=JSON SELECT 1"));
@@ -411,7 +421,8 @@ public class SqlGuardTest {
         assertNotNull("EXPLAIN 的目标在 plain 读法里是写动词应拒", why);
         assertTrue("原因应说明 EXPLAIN: " + why, why.startsWith("只读工具拒绝执行：EXPLAIN"));
         assertNotNull(SqlGuard.check("EXPLAIN /*!SELECT*/DELETE FROM t"));
-        assertNull(SqlGuard.check("EXPLAIN /*!80000 ANALYZE*/ SELECT 1"));
+        assertNotNull("任何读法下出现 EXPLAIN ANALYZE 都不能再当普通只读查询",
+                SqlGuard.check("EXPLAIN /*!80000 ANALYZE*/ SELECT 1"));
     }
 
     // ===== round 4 必修 A：WITH 起手的第二条写通道（改写型 CTE 与 WITH 后接 DML） =====
@@ -479,7 +490,6 @@ public class SqlGuardTest {
                 "SELECT f(1) AS a, g(2) AS b FROM t",
                 "SELECT * FROM TABLE(my_list)",
                 "SELECT begin, end, start FROM t",
-                "EXPLAIN (ANALYZE, COSTS FALSE) SELECT 1",
                 "WITH a AS NOT MATERIALIZED (SELECT 1) SELECT * FROM a"};
         for (String sql : ok) {
             assertNull("合法只读被误拒: " + esc(sql), SqlGuard.check(sql));

@@ -120,4 +120,34 @@ public class ToolRegistryTest {
         assertNull(reg.get("Dup"));
         assertEquals(0, reg.all().size());       // 两个插件都禁用后 all() 为空
     }
+
+    @Test
+    public void concurrentRegistrationAndSchemaReadsDoNotThrow() throws Exception {
+        final ToolRegistry reg = new ToolRegistry();
+        reg.register(named("base"));
+        final java.util.concurrent.atomic.AtomicBoolean running =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        final java.util.concurrent.atomic.AtomicReference<Throwable> failure =
+                new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        Thread reader = new Thread(() -> {
+            try {
+                while (running.get()) {
+                    reg.schemas();
+                    reg.all();
+                    reg.get("base");
+                }
+            } catch (Throwable t) {
+                failure.compareAndSet(null, t);
+            }
+        });
+        reader.start();
+        for (int i = 0; i < 2000 && failure.get() == null; i++) {
+            reg.register("plugin", named("mcp-" + i));
+        }
+        running.set(false);
+        reader.join(5000);
+        if (failure.get() != null) throw new AssertionError("并发读写失败", failure.get());
+        assertTrue(reg.schemas().size() > 1000);
+        assertTrue(reg.containsRegistered("mcp-0"));
+    }
 }

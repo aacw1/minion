@@ -39,6 +39,13 @@ public final class DataSourceValidator {
         }
         if (u.isEmpty()) return "URL 不能为空";
         if (!u.toLowerCase().startsWith("jdbc:")) return "URL 必须以 jdbc: 开头";
+        String lowerUrl = u.toLowerCase(java.util.Locale.ROOT);
+        for (String dangerous : new String[]{"allowloadlocalinfile", "allowurlinlocalinfile",
+                "autodeserialize", "allowmultiqueries"}) {
+            if (lowerUrl.contains(dangerous)) {
+                return "URL 含不安全的连接属性（" + dangerous + "），已拒绝";
+            }
+        }
         String usr = user == null ? "" : user.trim();
         if (usr.isEmpty()) return "用户名不能为空";
         String pwd = password == null ? "" : password.trim();

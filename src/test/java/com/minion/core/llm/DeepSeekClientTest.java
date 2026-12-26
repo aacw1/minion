@@ -635,22 +635,26 @@ public class DeepSeekClientTest {
         assertEquals(1, ((List<?>) out.get(1)).size());
     }
 
-    /** 流被截断（无 finish chunk）：默认 stop 同样归一，避免带半轮 tool_calls 静默结束 */
+    /** 流被截断（无 [DONE] 也无 finish_reason）：不得把半轮 tool_calls 当成功返回。 */
     @Test
-    public void streamChat_truncatedStreamWithToolCalls_normalized() throws Exception {
+    public void streamChat_truncatedStreamWithToolCalls_throwsMalformed() throws Exception {
         String sse = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c2\","
                 + "\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{}\"}}]}}]}\n\n";
         server.enqueue(new MockResponse()
                 .setHeader("Content-Type", "text/event-stream")
                 .setChunkedBody(sse, 1));
-        final List<Object> out = new ArrayList<Object>();
-        newClient().streamChat(Collections.<Message>singletonList(Message.user("读文件")),
-                null, new StreamHandler() {
-                    @Override public void onFinish(String finishReason, Usage usage, List<ToolCall> tcs) {
-                        out.add(finishReason);
-                    }
-                });
-        assertEquals("tool_calls", out.get(0));
+        try {
+            newClient().streamChat(Collections.<Message>singletonList(Message.user("读文件")),
+                    null, new StreamHandler() {
+                        @Override public void onFinish(String finishReason, Usage usage, List<ToolCall> tcs) {
+                            fail("截断流不应正常 onFinish");
+                        }
+                    });
+            fail("缺少终止信号应抛 MALFORMED_RESPONSE");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
+            assertTrue(e.retryable);
+        }
     }
 
     /** P0-2：服务端发完 [DONE] 后保持连接（Content-Length 不补足）时，必须在 [DONE] 立即收尾，

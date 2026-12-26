@@ -19,6 +19,19 @@ import java.time.format.DateTimeParseException;
  */
 final class ExcelCellWriter {
 
+    /** 只读报表允许的公式函数：纯计算/文本/查找，不包含任何外联、组件、跳转或宏调用。 */
+    private static final java.util.Set<String> ALLOWED_FORMULA_FUNCTIONS =
+            new java.util.HashSet<String>(java.util.Arrays.asList(
+                    "SUM", "AVERAGE", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF", "COUNTIFS",
+                    "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MIN", "MAX", "ABS", "INT", "MOD",
+                    "POWER", "SQRT", "ROUND", "ROUNDUP", "ROUNDDOWN", "CEILING", "FLOOR",
+                    "IF", "IFERROR", "IFNA", "AND", "OR", "NOT", "ISBLANK", "ISNUMBER", "ISTEXT",
+                    "LEN", "LEFT", "RIGHT", "MID", "TRIM", "UPPER", "LOWER", "CONCATENATE", "TEXT",
+                    "TODAY", "NOW", "DATE", "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND",
+                    "INDEX", "MATCH", "VLOOKUP", "HLOOKUP", "ROW", "ROWS", "COLUMN", "COLUMNS"));
+    private static final java.util.regex.Pattern FORMULA_CALL = java.util.regex.Pattern.compile(
+            "([A-Za-z_][A-Za-z0-9_.]*)\\s*\\(");
+
     private final CellStyle dateStyle;
     private final CellStyle dateTimeStyle;
 
@@ -139,6 +152,16 @@ final class ExcelCellWriter {
         }
         if (s.indexOf('[') >= 0 || s.indexOf(']') >= 0) {
             throw new ExcelException("公式包含外部工作簿引用（[ ]），已拒绝（安全限制）");
+        }
+        java.util.regex.Matcher fm = FORMULA_CALL.matcher(s);
+        while (fm.find()) {
+            String fn = fm.group(1).toUpperCase(java.util.Locale.ROOT);
+            if (fn.startsWith("_XLFN.")) fn = fn.substring(6);
+            if (fn.startsWith("_XLWS.")) fn = fn.substring(6);
+            if (!ALLOWED_FORMULA_FUNCTIONS.contains(fn)) {
+                throw new ExcelException("公式函数不在安全白名单内，已拒绝: " + fm.group(1)
+                        + "（仅允许纯计算/文本/查找函数）");
+            }
         }
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);

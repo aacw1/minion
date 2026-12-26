@@ -26,7 +26,7 @@ public class SftpGetTool extends SshTool {
         return "从 ssh 当前连接（" + c.label() + "）下载远端文件到本地工作区"
                 + "（localPath 相对会话目录解析；越界路径会被拒绝）。"
                 + "remotePath 为远端文件路径，localPath 为本地保存路径"
-                + "（本地同名文件将被覆盖，无确认，请确认目标路径）。"
+                + "（本地同名文件默认拒绝覆盖，请先改名或删除旧文件）。"
                 + "下载完成后可用 Read 工具查看文件内容。";
     }
 
@@ -52,6 +52,10 @@ public class SftpGetTool extends SshTool {
         ToolResult g = guardLocal(lp);
         if (g != null) return g;
         Path local = resolveLocal(lp);
+        if (java.nio.file.Files.exists(local)) {
+            return ToolResult.error("本地目标已存在，已拒绝覆盖: " + local
+                    + "（请先改名/删除旧文件再下载）");
+        }
         try {
             return ToolResult.success(executor.get(c, remote, local));
         } catch (SshOpException e) {

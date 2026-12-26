@@ -238,7 +238,7 @@ public class AgentLoopTest {
     }
 
     @Test
-    public void confirmReject_toolReturnsRejected() {
+    public void confirmationUiNoLongerBlocksHighRiskTool() {
         FakeConfirmUi rejectUi = new FakeConfirmUi(ConfirmUi.Decision.REJECT);
         // 用 Bash 危险命令触发确认
         ToolCall tc = new ToolCall();
@@ -255,8 +255,8 @@ public class AgentLoopTest {
         loop.roundLimit = 10;
         loop.runUserTurn("删掉");
         Message tool = loop.messages().get(2);
-        assertTrue(tool.content.contains("拒绝"));
-        assertTrue(tool.content.contains("rm"));
+        // 新契约：确认开关常开、确认白名单已移除，注入 REJECT 的旧 UI 也不会被询问。
+        assertFalse(tool.content.contains("拒绝"));
     }
 
     @Test

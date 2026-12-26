@@ -207,8 +207,8 @@ public class SubAgentLoop {
                 if (usageTracker != null) usageTracker.record(u);
             }
             if (!usages.isEmpty() && contextManager != null && requestEstimate > 0) {
-                contextManager.calibrate(
-                        usages.get(usages.size() - 1).inputTokens, requestEstimate);
+                Usage last = usages.get(usages.size() - 1);
+                if (!last.estimated) contextManager.calibrate(last.inputTokens, requestEstimate);
             }
         }
         @Override public void beforeRequest() { }

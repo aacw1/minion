@@ -135,4 +135,14 @@ public class MarkdownRendererTest {
         String md = "# 标题\n\n```java\nint a = 1;\n```\n\n- 甲\n- 乙";
         assertEquals("标题\n\nint a = 1;\n\n• 甲\n• 乙", MarkdownRenderer.toPlainText(md));
     }
+
+    @Test
+    public void hardLineBreakIsPreservedInSpansAndPlainText() {
+        String md = "第一行  \n第二行\\\n第三行";
+        List<Block> blocks = MarkdownRenderer.parse(md);
+        StringBuilder spans = new StringBuilder();
+        for (MarkdownRenderer.Span sp : blocks.get(0).spans) spans.append(sp.text);
+        assertEquals("第一行\n第二行\n第三行", spans.toString());
+        assertTrue(MarkdownRenderer.toPlainText(md).contains("第一行\n第二行\n第三行"));
+    }
 }

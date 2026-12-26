@@ -107,4 +107,17 @@ public class DataSourceValidatorTest {
                 DataSourceValidator.validate("prod", "jdbc:mysql://h/db", "u", "   ",
                         new ArrayList<DataSourceConfig>(), null));
     }
+
+    @Test
+    public void rejectsDangerousConnectionProperties() {
+        for (String prop : new String[]{"allowLoadLocalInfile=true", "autoDeserialize=true",
+                "allowMultiQueries=true", "allowUrlInLocalInfile=true"}) {
+            String why = DataSourceValidator.validate("prod", "jdbc:mysql://h/db?" + prop,
+                    "u", "p", new ArrayList<DataSourceConfig>(), null);
+            assertNotNull(prop + " 应被拒绝", why);
+            assertTrue(why.contains("不安全的连接属性"));
+        }
+        assertNull("TLS 开启的默认模板应可保存", DataSourceValidator.validate("prod",
+                DbType.MYSQL.urlTemplate(), "u", "p", new ArrayList<DataSourceConfig>(), null));
+    }
 }

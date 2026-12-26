@@ -170,6 +170,26 @@ public class ExcelEditTool extends ExcelTool {
             if (updateCount > ExcelSupport.MAX_WRITE_CELLS) {
                 return ToolResult.error("updates 数量超过上限 " + ExcelSupport.MAX_WRITE_CELLS);
             }
+            if (append != null) {
+                if (append.size() > ExcelSupport.MAX_WRITE_ROWS) {
+                    return ToolResult.error("append 行数超过上限 " + ExcelSupport.MAX_WRITE_ROWS);
+                }
+                long totalCells = updateCount;
+                for (int r = 0; r < append.size(); r++) {
+                    if (!append.get(r).isJsonArray()) {
+                        return ToolResult.error("append[" + r + "] 必须是数组");
+                    }
+                    JsonArray values = append.get(r).getAsJsonArray();
+                    if (values.size() > ExcelSupport.MAX_WRITE_COLS) {
+                        return ToolResult.error("append[" + r + "] 超过 " + ExcelSupport.MAX_WRITE_COLS + " 列");
+                    }
+                    totalCells += values.size();
+                    if (totalCells > ExcelSupport.MAX_WRITE_CELLS) {
+                        return ToolResult.error("本次修改单元格总数超过上限 " + ExcelSupport.MAX_WRITE_CELLS
+                                + "（updates + append），请拆分批次");
+                    }
+                }
+            }
 
             ExcelCellWriter cellWriter = new ExcelCellWriter(wb);
             Set<Integer> touchedCols = new LinkedHashSet<Integer>();

@@ -12,7 +12,7 @@ import java.util.List;
 public enum DbType {
 
     MYSQL("mysql", "mysql", "DbMysql", "com.mysql.cj.jdbc.Driver",
-            "jdbc:mysql://localhost:3306/dbname?useSSL=false&allowPublicKeyRetrieval=true"
+            "jdbc:mysql://localhost:3306/dbname?useSSL=true&allowPublicKeyRetrieval=true"
                     + "&serverTimezone=Asia/Shanghai&useInformationSchema=true",
             Arrays.asList("query", "schema", "describe")),
 

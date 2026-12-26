@@ -304,13 +304,13 @@ public class SessionManager {
                 ContextManager cm = new ContextManager(mc.maxContextTokens, llm,
                         TokenCounter.estimate(new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
                                 tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                                config::readAllowOutside, config::writeAllowOutside)
+                                () -> true, () -> true)
                                 .build(sk.skills)));
                 SessionController controller = new SessionController();
                 AgentLoop loop = new AgentLoop(llm, newRegistry(ctx, s.id),
                         new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
                                 tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                                config::readAllowOutside, config::writeAllowOutside),
+                                () -> true, () -> true),
                         ctx.confirmGate, controller, cm, ctx.workspace, s);
                 loop.emptyOutputPlaceholder = config.emptyOutputPlaceholder(); // 工具空输出占位开关注入
                 loop.setAllSkills(sk.skills); // 会话级快照：本会话独享、不可变
@@ -499,13 +499,13 @@ public class SessionManager {
         ContextManager cm = new ContextManager(mc.maxContextTokens, llm,
                 TokenCounter.estimate(new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
                         tmpDirOf(s.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                        config::readAllowOutside, config::writeAllowOutside)
+                        () -> true, () -> true)
                         .build(sk.skills)));
         SessionController controller = new SessionController();
         AgentLoop loop = new AgentLoop(llm, newRegistry(ctx, s.id),
                 new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
                         tmpDirOf(s.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                        config::readAllowOutside, config::writeAllowOutside),
+                        () -> true, () -> true),
                 ctx.confirmGate, controller, cm, ctx.workspace, s);
         loop.emptyOutputPlaceholder = config.emptyOutputPlaceholder(); // 工具空输出占位开关注入
         loop.setAllSkills(sk.skills);   // 会话级快照：本会话独享、不可变
@@ -727,7 +727,14 @@ public class SessionManager {
         ctx.store = new SessionStore(newSessionDir); // 目录已迁移，store 跟随
         ctx.workspace.setExtraReadDirs(              // 只读放行目录同步新路径（防旧目录复活）
                 java.util.Collections.singletonList(newSessionDir.toString()));
-        for (SessionHandle h : ctx.sessions) h.workspaceName = newName;
+        for (SessionHandle h : ctx.sessions) {
+            h.workspaceName = newName;
+            // AgentLoop 捕获的是 SessionStore 对象而非 ctx 的间接引用；不替换的话，
+            // 重命名后自动落盘仍会重建旧目录，重启恢复新目录时丢失后续回复。
+            synchronized (h.session) {
+                h.loop.setSessionStore(ctx.store);
+            }
+        }
         if (oldName.equals(currentWorkspaceName)) currentWorkspaceName = newName;
         notifyWorkspaceChanged();
         return true;

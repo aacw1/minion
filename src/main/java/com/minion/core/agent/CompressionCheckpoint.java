@@ -60,8 +60,8 @@ final class CompressionCheckpoint {
         if (cm == null) return r;
         List<Message> current = messages.get();
         ContextManager.Evaluation eval = cm.evaluate(current);
+        ContextManager.Evaluation effective = eval;
         r.estimate = eval.used;
-        boolean compressed = false;
         if (eval.shouldCompress) {
             if (eval.worthCompressing) {
                 ui.onCompressingChanged(true);
@@ -75,11 +75,11 @@ final class CompressionCheckpoint {
                     ui.onCompressingChanged(false);
                 }
                 if (cr.outcome == ContextCompressor.Outcome.OK) {
-                    compressed = true;
                     r.compressed = true;
                     replace.accept(cr.messages);
                     ContextManager.Evaluation after = cm.evaluate(cr.messages);
                     r.estimate = after.used;
+                    effective = after;
                     if (after.shouldCompress) {
                         // 压后仍超阈值：保留区保底组自身超预算（如最新一轮大输出）或常驻内容过大
                         if (!ineffectiveWarned) {
@@ -108,8 +108,8 @@ final class CompressionCheckpoint {
             }
         }
         // 发送前硬闸：估算 ≥95%×窗口且本检查点无法靠压缩自救 → 拒绝发送（继续发必然 400）
-        if (eval.hardLimit && !compressed) {
-            ui.onError(hardLimitText(eval.percent()));
+        if (effective.hardLimit) {
+            ui.onError(hardLimitText(effective.percent()));
             r.stop = Stop.HARD_LIMIT;
         }
         return r;

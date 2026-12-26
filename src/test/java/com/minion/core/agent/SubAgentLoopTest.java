@@ -159,19 +159,15 @@ public class SubAgentLoopTest {
         llm.addTurnWithTools(Collections.singletonList(tc), null);
         llm.addTurn("子任务完成");
 
-        assertEquals("子任务完成", sub.run());
-
-        assertEquals("第一次压缩 + 任务推进后可压量恢复的第二次压缩",
-                2, llm.completeChatRequests.size());
+        String result = sub.run();
+        assertTrue("压后仍超硬闸应返回子代理失败: " + result, result.startsWith("子代理失败"));
+        assertEquals("压后仍超硬闸，只应发出一次压缩请求", 1, llm.completeChatRequests.size());
         assertFalse("首次压缩不得压掉被保底保留的大 user 组（否则「仍占」不成立）",
                 llm.completeChatRequests.get(0).contains(ascii(240)));
-        assertTrue("第二次压缩应立即压掉上一轮保底保留的大 user 组",
-                llm.completeChatRequests.get(1).contains(ascii(240)));
-        assertEquals("「仍占」提示全程只一次（第二次走同一分支已去重，且不阻塞压缩）: " + ui.subNotices,
+        assertEquals("「仍占」提示全程只一次: " + ui.subNotices,
                 1, ui.subNotices.stream().filter(n -> n.contains("压缩后上下文仍占")).count());
-        assertEquals("两次压缩都压后仍超阈值，不得谎报「降低至」: " + ui.subNotices,
+        assertEquals("压后仍超阈值，不得谎报「降低至」: " + ui.subNotices,
                 0, ui.subNotices.stream().filter(n -> n.contains("降低至")).count());
-        assertTrue("主通道零调用", ui.warnings.isEmpty() && ui.errors.isEmpty());
     }
 
     /** ascii 辅助 */
@@ -1093,10 +1089,11 @@ public class SubAgentLoopTest {
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
                 scoped, registry, confirm, ui, null, 1);
         sub.retryPolicy = new RetryPolicy(5, 5, 1000); // 重试用小参数
-        sub.contextManager = new ContextManager(50, scoped, 0, ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
-        for (int i = 0; i < 4; i++) {
-            sub.messages().add(Message.user("步骤" + i));
-            sub.messages().add(Message.assistant("结论" + i));
+        // 选足够大的窗口：触发压缩，但压后能降到硬闸以下，后续请求仍会发出用于验证 session-id。
+        sub.contextManager = new ContextManager(300, scoped, 0, ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
+        for (int i = 0; i < 12; i++) {
+            sub.messages().add(Message.user(ascii(80)));
+            sub.messages().add(Message.assistant(ascii(80)));
         }
         raw.addTurnThrow(new LlmException(LlmException.Type.RATE_LIMIT, "限流", true)); // 首请求 429 → 短重试
         raw.addTurn("子任务完成");

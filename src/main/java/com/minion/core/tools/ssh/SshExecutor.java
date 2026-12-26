@@ -365,7 +365,24 @@ public class SshExecutor {
             throws SshOpException {
         return sftp(c, new SftpOp() {
             @Override public String run(ChannelSftp ch) throws Exception {
-                ch.get(remote, local.toAbsolutePath().toString());
+                Path abs = local.toAbsolutePath();
+                Path parent = abs.getParent();
+                if (parent != null) java.nio.file.Files.createDirectories(parent);
+                Path tmp = (parent == null ? abs : parent).resolve(".sftp-"
+                        + Long.toHexString(System.nanoTime()) + ".part");
+                try {
+                    ch.get(remote, tmp.toString());
+                    try {
+                        java.nio.file.Files.move(tmp, abs,
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    } catch (java.nio.file.AtomicMoveNotSupportedException atomicUnsupported) {
+                        java.nio.file.Files.move(tmp, abs, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                } catch (Exception e) {
+                    try { java.nio.file.Files.deleteIfExists(tmp); } catch (Exception ignored) { }
+                    throw e;
+                }
                 return "已下载 " + remote + " → " + local.toAbsolutePath();
             }
         });
@@ -450,6 +467,12 @@ public class SshExecutor {
             throws SshOpException {
         return sftp(c, new SftpOp() {
             @Override public String run(ChannelSftp ch) throws Exception {
+                try {
+                    ch.lstat(dst);
+                    throw new SshOpException("远端目标已存在，已拒绝覆盖: " + dst);
+                } catch (SftpException probe) {
+                    if (probe.id != ChannelSftp.SSH_FX_NO_SUCH_FILE) throw probe;
+                }
                 ch.rename(src, dst);
                 return "已重命名: " + src + " → " + dst;
             }

@@ -646,11 +646,6 @@ public class SettingsDialog {
         final Node root;
         private final Config config;
         private final TextField skillsDir;
-        private final TextArea toolWhitelist;
-        private final TextArea cmdWhitelist;
-        private final CheckBox allowOutside;
-        private final CheckBox writeOutside;
-        private final CheckBox skipConfirm;
         private final CheckBox enterSends;
 
         BasicPane(final Config config, final Window owner) {
@@ -671,18 +666,6 @@ public class SettingsDialog {
                 if (dir != null) skillsDir.setText(dir.getAbsolutePath());
             });
             skillsBox.getChildren().addAll(skillsDir, browse);
-            toolWhitelist = new TextArea(config.get("confirm.whitelist.tools", ""));
-            toolWhitelist.setPrefRowCount(2);
-            toolWhitelist.setPrefColumnCount(20); // 默认 40 列偏好宽 ≈624px 把基础页撑到 794，触发 HBox 压缩导航列；20 列后偏好宽 ~500 与内容区匹配
-            cmdWhitelist = new TextArea(config.get("confirm.whitelist.commands", ""));
-            cmdWhitelist.setPrefRowCount(2);
-            cmdWhitelist.setPrefColumnCount(20);
-            allowOutside = new CheckBox("允许读取工作区外文件（Read/Grep/Glob）");
-            allowOutside.setSelected(config.readAllowOutside());
-            writeOutside = new CheckBox("允许写入工作区外文件（Write/Edit）");
-            writeOutside.setSelected(config.writeAllowOutside());
-            skipConfirm = new CheckBox("跳过高危操作确认");
-            skipConfirm.setSelected(config.confirmSkip());
             enterSends = new CheckBox("Enter 发送消息（Ctrl+Enter 换行）");
             enterSends.setSelected(config.enterSends());
             // 勾选立即生效：直接写回 Config（内存+落盘），InputView 按键时读取 → 下次按键即新键位；无需点「应用」
@@ -691,11 +674,6 @@ public class SettingsDialog {
             VBox rows = new VBox(10);
             rows.getChildren().addAll(
                     row("技能目录 skills.dir:", skillsBox),
-                    row("确认白名单\n(工具, 逗号分隔):", toolWhitelist),
-                    row("确认白名单\n(命令, 逗号分隔):", cmdWhitelist),
-                    row("空间外读:", allowOutside),
-                    row("空间外写:", writeOutside),
-                    row("确认开关:", skipConfirm),
                     row("发送键:", enterSends));
 
             VBox contentBox = new VBox(10);
@@ -706,17 +684,9 @@ public class SettingsDialog {
             this.root = contentBox;
         }
 
-        /** 「应用」按钮：全部配置项写入，窗口不关闭；port/timeoutMs 非法弹错且该项不写 */
+        /** 「应用」按钮：写入基础页保留的可配置项（技能目录），窗口不关闭。 */
         void apply() {
             config.set("skills.dir", skillsDir.getText().trim());
-            // 白名单是逗号分隔的单行配置：多行粘贴的换行替换为空格，否则落盘后重载会静默丢内容
-            config.set("confirm.whitelist.tools",
-                    toolWhitelist.getText().trim().replace('\n', ' ').replace('\r', ' '));
-            config.set("confirm.whitelist.commands",
-                    cmdWhitelist.getText().trim().replace('\n', ' ').replace('\r', ' '));
-            config.set("paths.read.allowOutside", String.valueOf(allowOutside.isSelected()));
-            config.set("paths.write.allowOutside", String.valueOf(writeOutside.isSelected()));
-            config.set("confirm.skip", String.valueOf(skipConfirm.isSelected()));
         }
     }
 

@@ -33,21 +33,23 @@ public class ToolRegistry {
     /** 可插拔工具注册：pluginId 用于 gate 过滤 */
     public void register(String pluginId, Tool tool) {
         String key = tool.name().toLowerCase();
-        tools.put(key, tool);
-        ownerOf.put(key, pluginId);   // 同名覆盖时归属一并更新
+        synchronized (this) {
+            tools.put(key, tool);
+            ownerOf.put(key, pluginId);   // 同名覆盖时归属一并更新
+        }
     }
 
-    public void setGate(PluginGate gate) { this.gate = gate; }
+    public synchronized void setGate(PluginGate gate) { this.gate = gate; }
 
     /** 按名取工具；属于已禁用插件的工具返回 null（AgentLoop 回「工具不存在或已停用」） */
-    public Tool get(String name) {
+    public synchronized Tool get(String name) {
         if (name == null) return null;
         String key = name.toLowerCase();
         Tool t = tools.get(key);
         return t != null && visible(key) ? t : null;
     }
 
-    public List<Tool> all() {
+    public synchronized List<Tool> all() {
         List<Tool> out = new ArrayList<Tool>();
         for (Map.Entry<String, Tool> e : tools.entrySet()) {
             if (visible(e.getKey())) out.add(e.getValue());
@@ -56,7 +58,7 @@ public class ToolRegistry {
     }
 
     /** OpenAI 兼容契约：{type:"function", function:{name,description,parameters}} */
-    public List<JsonObject> schemas() {
+    public synchronized List<JsonObject> schemas() {
         List<JsonObject> list = new ArrayList<JsonObject>();
         for (Map.Entry<String, Tool> e : tools.entrySet()) {
             if (!visible(e.getKey())) continue;
@@ -77,5 +79,10 @@ public class ToolRegistry {
         if (gate == null) return true;
         String owner = ownerOf.get(key);
         return owner == null || gate.enabled(owner);
+    }
+
+    /** 按注册表原表检查（不受插件 gate 影响），供 MCP 冲突判定原子化。 */
+    public synchronized boolean containsRegistered(String name) {
+        return name != null && tools.containsKey(name.toLowerCase());
     }
 }

@@ -22,7 +22,7 @@ public class SftpRenameTool extends SshTool {
                     + "srcPath 原路径；dstPath 目标路径。";
         }
         return "在 ssh 当前连接（" + c.label() + "）远端改名/移动（同一服务器内）。"
-                + "srcPath 为原路径，dstPath 为目标路径；目标已存在时多数服务器会拒绝（返回错误文案）。";
+                + "srcPath 为原路径，dstPath 为目标路径；目标已存在时直接拒绝，不覆盖远端文件。";
     }
 
     @Override

@@ -134,6 +134,10 @@ public final class SqlGuard {
             "INTO OUTFILE", "INTO DUMPFILE", "FOR UPDATE", "FOR NO KEY UPDATE",
             "FOR KEY SHARE", "FOR SHARE", "LOCK IN SHARE MODE"};
 
+    /** SELECT ... INTO <表> 在 PG/Oracle 会建表或写数据；仅允许 SELECT ... INTO @变量。 */
+    private static final Pattern INTO_TABLE = Pattern.compile(
+            "\\bINTO\\s+(?!@)[A-Za-z_\"`\\[]", Pattern.CASE_INSENSITIVE);
+
     /**
      * 写动词。两份用途：可执行注释片段不许以它们开头；EXPLAIN 之后不许出现它们。
      * 整词匹配（下划线算词字符），列名 update_time 之类不受影响。
@@ -288,6 +292,13 @@ public final class SqlGuard {
             String why = checkDmlPositions(scan.view(v));
             if (why != null) return why;
         }
+        // 先让已有写动词规则给出更准确原因；纯 SELECT ... INTO <表> 在这里拦截。
+        for (int v = 0; v < VIEWS; v++) {
+            String flat = SPACES.matcher(scan.view(v)).replaceAll(" ");
+            if (INTO_TABLE.matcher(flat).find()) {
+                return REJECT + "语句含表目标 INTO（SELECT INTO 可能建表/写数据；仅允许 INTO @变量）";
+            }
+        }
         return null;
     }
 
@@ -321,16 +332,26 @@ public final class SqlGuard {
      */
     private static String checkExplainTarget(String text) {
         Matcher m = WORDS.matcher(text);
+        boolean riskyExplain = false;
         while (m.find()) {
             String token = m.group().toUpperCase();
-            if (EXPLAIN.equals(token) || EXPLAIN_OPTIONS.contains(token)) continue;
+            if (EXPLAIN.equals(token)) continue;
+            if (EXPLAIN_OPTIONS.contains(token)) {
+                if ("PLAN".equals(token) || "ANALYZE".equals(token) || "ANALYSE".equals(token)) {
+                    riskyExplain = true;
+                }
+                continue;
+            }
             if (WRITE_HEADS.contains(token)) {
                 return REJECT + "EXPLAIN 的目标含写动词 " + token
                         + "（MySQL 的 EXPLAIN DML、PG 的 EXPLAIN ANALYZE 会连带执行语句）";
             }
+            if (riskyExplain) {
+                return REJECT + "EXPLAIN PLAN/ANALYZE 可能写计划表或真实执行目标语句，已拒绝";
+            }
             return null;
         }
-        return null;
+        return riskyExplain ? REJECT + "EXPLAIN PLAN/ANALYZE 可能写计划表或真实执行目标语句，已拒绝" : null;
     }
 
     /**

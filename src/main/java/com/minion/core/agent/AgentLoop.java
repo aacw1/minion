@@ -720,8 +720,9 @@ public class AgentLoop {
             // P1-3：真实 input_tokens 回灌估算校准（以本轮请求前的估算为基准；clamp 0.8~1.5，
             // 明显不可信/过小的 usage 自动忽略，见 ContextManager.calibrate）
             if (!usages.isEmpty() && contextManager != null && requestEstimate > 0) {
-                contextManager.calibrate(
-                        usages.get(usages.size() - 1).inputTokens, requestEstimate);
+                Usage last = usages.get(usages.size() - 1);
+                // 本地估算兜底不是服务端观测，不能回灌校准（会把系数锁回 1）。
+                if (!last.estimated) contextManager.calibrate(last.inputTokens, requestEstimate);
             }
         }
         @Override public void beforeRequest() {

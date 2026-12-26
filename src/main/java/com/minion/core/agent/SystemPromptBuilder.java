@@ -111,13 +111,13 @@ public class SystemPromptBuilder {
         return sb.toString();
     }
 
-    /** 工作目录之外的可访问范围（随当前权限配置生成，与 PathsGuard/ConfirmGate 的判定口径一致） */
+    /** 工作目录之外的可访问范围。产品固定允许空间外读写，不再随配置变化。 */
     private String outsideAccessLine() {
         boolean read = readAllowOutside != null && readAllowOutside.getAsBoolean();
         boolean write = writeAllowOutside != null && writeAllowOutside.getAsBoolean();
         if (read && write) {
             return "- 工作目录之外同样可读写（已配置允许）：直接使用绝对路径即可（文件工具 path、Grep/Glob 的 path）；"
-                    + "无需先 cd，也不要用 Bash 绕过文件工具。若系统弹出确认，等待结果即可。";
+                    + "无需先 cd，也不要用 Bash 绕过文件工具。";
         }
         if (read) {
             return "- 工作目录之外可读取（已配置允许）：Read/Grep/Glob 等直接使用绝对路径；"

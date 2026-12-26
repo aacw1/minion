@@ -362,8 +362,7 @@ public class AgentLoopCompactTest {
         assertEquals("本轮未被卡死", "完成", loop.messages().get(loop.messages().size() - 1).content);
     }
 
-    /** 保底组自身超预算（设计 §3.2-2）：本轮 user 64 token ＞ 保留预算 10 →
-     *  压后仍超阈值：提示「自动压缩后上下文仍占」恰好 1 次、不谎报「降低至」、不阻塞本轮请求 */
+    /** 保底组自身超预算：压后仍达到硬闸，不得继续发送超窗请求。 */
     @Test
     public void autoCompress_newestGroupOverBudget_warnsStillOverAfterCompress() throws Exception {
         Config config = Config.load(tmp.getRoot().toPath());
@@ -386,14 +385,15 @@ public class AgentLoopCompactTest {
         assertTrue("场景前提：保底组超预算且已进危险区",
                 cm.shouldCompress(loop.messages()) && cm.estimate(loop.messages()) >= 42.5
                         && cm.compressibleTokens(loop.messages()) >= 2.5);
-        llm.addTurn("压缩后回复");
         loop.runUserTurn(ascii(240));   // 本轮 user 64 token > 保留预算 → 保底保留后仍超阈值
         assertEquals("压后仍超阈值不重复压缩：只压一次", 1, llm.completeChatRequests.size());
         assertEquals("「仍占」提示恰好一次: " + ui.warnings,
                 1, ui.warnings.stream().filter(w -> w.contains("自动压缩后上下文仍占")).count());
         assertFalse("不得谎报降低至: " + ui.warnings,
                 ui.warnings.stream().anyMatch(w -> w.contains("降低至")));
-        assertEquals("压缩后本轮请求正常继续", "压缩后回复",
+        assertFalse("压后仍超硬闸应报未发送错误: " + ui.errors, ui.errors.isEmpty());
+        assertTrue(ui.errors.get(ui.errors.size() - 1).contains("未发送"));
+        assertEquals("不应把超窗请求发给模型", ascii(240),
                 loop.messages().get(loop.messages().size() - 1).content);
     }
 
@@ -447,17 +447,16 @@ public class AgentLoopCompactTest {
 
         loop.runUserTurn(ascii(240));
 
-        assertEquals("第一次压缩（保底组超预算）+ 任务推进后可压量恢复的第二次压缩",
-                2, llm.completeChatRequests.size());
+        assertEquals("加压后仍超硬闸，只应发出一次压缩请求，不得继续调用模型/工具",
+                1, llm.completeChatRequests.size());
         assertFalse("首次压缩不得压掉被保底保留的大 user 组（否则「仍占」不成立）",
                 llm.completeChatRequests.get(0).contains(ascii(240)));
-        assertTrue("第二次压缩应立即压掉上一轮保底保留的大 user 组",
-                llm.completeChatRequests.get(1).contains(ascii(240)));
-        assertEquals("「仍占」提示每回合只一次（第二次走同一分支已去重，且不阻塞压缩）: " + ui.warnings,
+        assertEquals("「仍占」提示每回合只一次: " + ui.warnings,
                 1, ui.warnings.stream().filter(w -> w.contains("自动压缩后上下文仍占")).count());
-        assertEquals("两次压缩都压后仍超阈值，不得谎报「降低至」: " + ui.warnings,
+        assertEquals("压后仍超阈值，不得谎报「降低至」: " + ui.warnings,
                 0, ui.warnings.stream().filter(w -> w.contains("降低至")).count());
-        assertEquals("本轮未被卡死", "完成", loop.messages().get(loop.messages().size() - 1).content);
+        assertFalse("压后仍超硬闸，本轮应停止并显示未发送错误", ui.errors.isEmpty());
+        assertTrue(ui.errors.get(ui.errors.size() - 1).contains("未发送"));
     }
 
     /** ascii 辅助（Task 内新增，供多轮/跳过用例共用） */
@@ -622,7 +621,9 @@ public class AgentLoopCompactTest {
         assertTrue(loop.messages().get(0).summary);
         assertFalse(ui.retryProgress.isEmpty());                     // 进过重试态
         assertEquals(Integer.valueOf(0), ui.retryAttempts().get(ui.retryAttempts().size() - 1));
-        assertTrue(ui.errors.isEmpty());
+        // 压缩重试成功后若仍达到硬闸也必须停止；错误应明确是未发送而非压缩失败。
+        assertFalse("压后仍超硬闸应可见错误", ui.errors.isEmpty());
+        assertTrue(ui.errors.get(ui.errors.size() - 1).contains("未发送"));
     }
 
     /** 压缩持续失败至墙钟耗尽：报错并中止本轮（不发送请求），指示器复位 */

@@ -42,17 +42,18 @@ public final class AtomicFiles {
 
         // tmp 必须与目标同目录（跨目录 move 不保证原子），且名字唯一：
         // 唯一的 tmp 名避免并发写者互踩对方的临时文件（既有实现多用固定后缀名）
-        Path tmp = parent.resolve(abs.getFileName().toString()
-                + ".mt" + System.nanoTime() + "-" + Thread.currentThread().getId() + ".tmp");
+        // 临时名尽量短：长原文件名再加后缀最容易在 Windows MAX_PATH 边界上失败。
+        Path tmp = parent.resolve(".mn-" + Long.toHexString(System.nanoTime()) + "-"
+                + Long.toHexString(Thread.currentThread().getId()) + ".tmp");
         try {
             try {
                 Files.write(tmp, data);
             } catch (IOException e) {
-                // tmp 名让路径变长，可能在 Windows MAX_PATH(260) 边界上超限；
-                // 降级直接写目标，避免"原本能写的文件因为加 tmp 反而写不了"的回归
                 try { Files.deleteIfExists(tmp); } catch (IOException ignored) { }
-                Files.write(abs, data);
-                verifyLength(abs, data.length);
+                if (!isPathTooLong(e)) throw e;
+                // 只有 Windows 路径长度限制才允许原地兜底；磁盘满、权限、一般 IO 错
+                // 必须保留旧文件。兜底前先保留旧内容，写到一半失败时尽力回滚。
+                writeInPlaceWithRollback(abs, data, e);
                 return;
             }
             move(tmp, abs);
@@ -60,6 +61,37 @@ public final class AtomicFiles {
         } finally {
             // move 成功后 tmp 已不存在，此处为 no-op；失败路径保证不留垃圾文件
             try { Files.deleteIfExists(tmp); } catch (IOException ignored) { }
+        }
+    }
+
+    /** 是否是可确认的路径过长错误（英文/中文 Windows 文案），不能把磁盘满等误判进去。 */
+    private static boolean isPathTooLong(IOException e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String m = t.getMessage();
+            if (m == null) continue;
+            String lower = m.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("too long") || lower.contains("filename or extension is too long")
+                    || m.contains("文件名") && m.contains("太长")) return true;
+        }
+        return false;
+    }
+
+    private static void writeInPlaceWithRollback(Path target, byte[] data, IOException original)
+            throws IOException {
+        byte[] old = Files.exists(target) ? Files.readAllBytes(target) : null;
+        try {
+            Files.write(target, data);
+            verifyLength(target, data.length);
+        } catch (IOException writeFailure) {
+            if (old != null) {
+                try {
+                    Files.write(target, old);
+                } catch (IOException rollbackFailure) {
+                    writeFailure.addSuppressed(rollbackFailure);
+                }
+            }
+            writeFailure.addSuppressed(original);
+            throw writeFailure;
         }
     }
 

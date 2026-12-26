@@ -5,6 +5,7 @@ import com.vladsch.flexmark.ast.BulletList;
 import com.vladsch.flexmark.ast.Code;
 import com.vladsch.flexmark.util.ast.Document;
 import com.vladsch.flexmark.ast.Emphasis;
+import com.vladsch.flexmark.ast.HardLineBreak;
 import com.vladsch.flexmark.ast.FencedCodeBlock;
 import com.vladsch.flexmark.ast.Heading;
 import com.vladsch.flexmark.ast.ListItem;
@@ -214,7 +215,7 @@ public class MarkdownRenderer {
             for (Node child : node.getChildren()) walkInline(child, style + "italic", spans);
         } else if (node instanceof Strikethrough) {
             for (Node child : node.getChildren()) walkInline(child, style + "strike", spans);
-        } else if (node instanceof SoftLineBreak) {
+        } else if (node instanceof SoftLineBreak || node instanceof HardLineBreak) {
             spans.add(new Span("\n", style));
         } else {
             for (Node child : node.getChildren()) walkInline(child, style, spans);
@@ -236,6 +237,8 @@ public class MarkdownRenderer {
     private static void appendText(Node node, StringBuilder sb) {
         if (node instanceof Text) {
             sb.append(((Text) node).getChars().toString());
+        } else if (node instanceof SoftLineBreak || node instanceof HardLineBreak) {
+            sb.append('\n');
         } else {
             for (Node child : node.getChildren()) appendText(child, sb);
         }

@@ -44,7 +44,7 @@ com.minion
 | input/SuggestionPopup、CompletionParser、Slash/FileSuggester | 补全弹层（Popup+ListView 锚定大框上方同宽；↑↓/Enter/Tab/Esc/鼠标 cell 级确认）+ 触发解析（/、@ 词首、/skill 前一词三模式）+ 数据提供（5 内置命令+技能条目、工作空间全量文件遍历：跳过点目录与 .gitignore 忽略、字典序、单次最多 2 万条（超限提前收敛）、每工作空间独立 5 分钟缓存，会话绑定预热/过期先用旧缓存异步刷新）+ 过滤排序（前缀优先→短路径→字典序；`Suggestion.lower` 构造期缓存小写，十万级列表不再逐条 toLowerCase）。缓存为不可变列表、遍历全程在锁外（ConcurrentHashMap）：FX 线程敲键读缓存不被后台扫描阻塞（P0-6） |
 | input/InputChip | 输入块模型与纯逻辑（compose 组装发送文本、粘贴 >1000 字符变块阈值、粘贴块光标处占位符原位展开、弹层模式→块类型映射） |
 | command/CommandDispatcher | 斜杠命令本地分发（/help /skills /skill /compact /tokens）：结果经 SYSTEM 事件渲染，永不发给 LLM；/compact 提交会话工作线程执行 |
-| dialog/SettingsDialog、ConfirmSheet | 设置窗（左列 ListView 导航：基础设置/模型/MCP/工具/关于 + StackPane 内容切换；导航列 minWidth 120 防 HBox 空间不足时被 HGrow 内容压塌；基础设置 HBox 行布局标签固定 160 宽（去 ScrollPane——裁剪内灰阶 AA 致发虚），skills.dir 可浏览选取）；MCP 页：服务器列表（状态点（SVG 圆点）绿/橙/红/灰 + 传输 + 工具数/失败原因 + 启用开关）+ 新建/编辑/删除/重连，表单支持 stdio 命令/参数/环境变量与 sse URL/请求头（传输切换联动禁用）；模型页已激活模型名称右侧主色圆点标记（SVG）；连接线程回调经 Platform.runLater 刷新列表；高危操作确认底部卡片（右侧底部滑入：标题/风险 pill/消息/键盘提示/按钮，距底 24px，遮罩仅右侧，Esc 拒绝/Enter 同意——默认仍为同意、行为不变，并发串行排队）；基础页按钮栏「应用」（保存不关窗） |
+| dialog/SettingsDialog、ConfirmSheet | 设置窗（左列 ListView 导航：基础设置/模型/MCP/工具/关于 + StackPane 内容切换；导航列 minWidth 120 防 HBox 空间不足时被 HGrow 内容压塌；基础设置 HBox 行布局标签固定 160 宽（去 ScrollPane——裁剪内灰阶 AA 致发虚），仅保留 skills.dir、发送键与「应用」）；MCP 页：服务器列表（状态点（SVG 圆点）绿/橙/红/灰 + 传输 + 工具数/失败原因 + 启用开关）+ 新建/编辑/删除/重连，表单支持 stdio 命令/参数/环境变量与 sse URL/请求头（传输切换联动禁用）；模型页已激活模型名称右侧主色圆点标记（SVG）；连接线程回调经 Platform.runLater 刷新列表。**2026-12-26 起**：空间外读、空间外写、跳过确认固定常开，设置不展示；确认白名单整项移除，`ConfirmSheet`/`GuiConfirmUi` 类暂留但无生产调用路径（ConfirmGate 始终放行）；基础页「应用」保存不关窗 |
 | theme/Theme | 弹窗深色样式挂载（Dialog 不继承 Scene 样式表）；挂载后同时写入 UiFonts 解析出的字体族 |
 | theme/UiFonts | JavaFX 8 字体回退兜底：CSS 的 -fx-font-family 只取首个族、缺失即落到 System（后面的族不尝试），故从 Font.getFamilies() 按序选 Microsoft YaHei UI → 微软雅黑 → Microsoft YaHei → SimHei/SimSun/宋体 → Segoe UI → System，并以行内样式写到主根节点/弹窗 DialogPane；修 Win7 无 YaHei UI 时正文箭头/符号变方块（内容与剪贴板不受影响） |
 | icon/IconFactory | SVG 图标工厂：25 个 Material Symbols Outlined 24×24 path 常量 + 工厂方法（每图标带 .icon-* 样式类）+ size() 等比缩放；全部界面图标集中于此，颜色/尺寸由 theme.css 控制，不依赖系统字体（Win7 缺字形环境不再显示方块；v3 新增 folder 用于工作空间面包屑）；RunningIndicator 齿轮亦经此迁移（IconFactory.gear + .running-indicator-gear） |
@@ -70,7 +70,7 @@ com.minion
 | Interruptible | 可中断等待：100ms 片轮询停止标志的 `sleep` + 200ms 分段等待工具 Future 的 `await`；主/子/压缩共用 |
 | Session | 会话状态：消息列表、统计（pendingSupplements 运行中补充队列 + pendingSupplementImages 补充图片队列，随会话落盘）；**sessionUuid**（新会话 `UUID.randomUUID()`，网关 session-id 主代理值；旧会话缺失=null 不发送、不补生成；`regenerateId` 重新生成）与 **subAgentSeq**（会话内子代理已分到的最大编号，持久递增、重启续编不复用，`regenerateId` 归 0）随会话 JSON 落盘 |
 | TodoList | 任务清单（TodoWrite 工具的后端） |
-| SystemPromptBuilder | system prompt 组装：内置提示词 → 项目主说明文件（未配置则整段不注入）→ 技能列表 → 已加载技能；工作目录段的“工作目录之外”权限说明按注入的读/写 `BooleanSupplier` 每轮实时生成（均开/只读/只写/均关四态），`SessionManager` 传入 `Config::readAllowOutside` / `writeAllowOutside`；规则 5 与目录段明确 Edit 的 `path/oldString/newString` 三必填与“会话当前目录”相对路径基准 |
+| SystemPromptBuilder | system prompt 组装：内置提示词 → 项目主说明文件（未配置则整段不注入）→ 技能列表 → 已加载技能；工作目录段仍支持注入读/写 `BooleanSupplier`（供单测），**生产构造固定传入恒 true，明确空间外可读写**；规则 5 与目录段明确 Edit 的 `path/oldString/newString` 三必填与“会话当前目录”相对路径基准 |
 | StatsLine | 统计行格式化：耗时 · in/out/thinking（UsageTracker 会话累计）· ctx 上下文占比（"⏱ " 前缀由 GUI 渲染层剥离为计时器图标）；formatTokens 缩写（<1000 原样/整千 "900k"/≥10 万整 k/其余 "7.8k"） |
 
 ### core/llm/

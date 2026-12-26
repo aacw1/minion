@@ -399,7 +399,6 @@ public class SqlGuardDialectTest {
                 "DESC t",
                 "EXPLAIN SELECT * FROM t WHERE a = 1",
                 "EXPLAIN FORMAT=JSON SELECT * FROM t",
-                "EXPLAIN (ANALYZE, BUFFERS) SELECT 1",
                 "SELECT count(*) FROM (SELECT id FROM t) x",
                 "SELECT * FROM (VALUES (1),(2)) AS t(id)",
                 "SELECT begin, end, start FROM t",

@@ -86,6 +86,8 @@ public class InputView extends VBox {
     private int pasteSeq;
     /** 占位符 → 最近被移除的粘贴块：文本撤销（Ctrl+Z）使占位符重现时恢复块，避免占位文本原样发出 */
     private final Map<String, InputChip> droppedPastes = new LinkedHashMap<String, InputChip>();
+    /** 每会话草稿：切换会话/工作空间或关闭页签时暂存，切回恢复；只存本机内存。 */
+    private final Map<String, Draft> drafts = new java.util.HashMap<String, Draft>();
     /** reconcile 重入锁：清理占位残片改文本会再触发文本监听 */
     private boolean reconciling;
     private VBox frame; // 大框（弹层锚点）
@@ -571,8 +573,12 @@ public class InputView extends VBox {
     }
 
     public void bindSession(SessionHandle h) {
+        // 先把旧会话当前文字/附件/粘贴块按 sessionId 暂存，再换 current；否则 A 的草稿会直接留在 B。
+        saveDraft(current);
         this.current = h;
+        final Draft draft = drafts.get(draftKey(h));
         Platform.runLater(() -> {
+            applyDraft(draft);
             running = h != null && h.running;
             askPending = h != null && h.askPending;
             askQuestion = h == null ? null : h.askQuestion;
@@ -599,6 +605,55 @@ public class InputView extends VBox {
                 });
             }
         });
+    }
+
+    private static String draftKey(SessionHandle h) {
+        return h == null ? "\u0000new" : h.id;
+    }
+
+    private static final class Draft {
+        String text;
+        int caret;
+        List<InputChip> chips = new ArrayList<InputChip>();
+        Map<String, InputChip> droppedPastes = new LinkedHashMap<String, InputChip>();
+        int pasteSeq;
+        String inlineJustInserted;
+    }
+
+    private void saveDraft(SessionHandle h) {
+        Draft d = new Draft();
+        d.text = input.getText() == null ? "" : input.getText();
+        d.caret = input.getCaretPosition();
+        d.chips.addAll(chips);
+        d.droppedPastes.putAll(droppedPastes);
+        d.pasteSeq = pasteSeq;
+        d.inlineJustInserted = inlineJustInserted;
+        drafts.put(draftKey(h), d);
+    }
+
+    /** 只换视图内容，不触碰 drafts、不触发补全确认（bindSession 的 FX 回调里调用）。 */
+    private void applyDraft(Draft d) {
+        chips.clear();
+        droppedPastes.clear();
+        chipRow.getChildren().clear();
+        for (InputChip c : d == null ? new ArrayList<InputChip>() : d.chips) addChip(c);
+        if (d != null) {
+            droppedPastes.putAll(d.droppedPastes);
+            pasteSeq = d.pasteSeq;
+            inlineJustInserted = d.inlineJustInserted;
+        } else {
+            pasteSeq = 0;
+            inlineJustInserted = null;
+        }
+        popup.hide();
+        lastToken = null;
+        input.setText(d == null ? "" : d.text);
+        if (d != null) {
+            try { input.positionCaret(Math.max(0, Math.min(d.caret, input.getLength()))); }
+            catch (RuntimeException ignored) { }
+        }
+        refreshChipRow();
+        updateButton();
     }
 
     /** 外部把焦点交还输入框（空状态新建工作空间成功后调用） */
@@ -664,6 +719,7 @@ public class InputView extends VBox {
         lastToken = null;
         inlineJustInserted = null;
         input.clear();
+        drafts.remove(draftKey(current));
         updateButton();
     }
 
@@ -865,18 +921,32 @@ public class InputView extends VBox {
         String text = composedText();
         List<ImagePart> images = composedImages();
         if ((text == null || text.trim().isEmpty()) && images.isEmpty()) return false;
-        clearComposer();
         SessionHandle target = current;
         if (target == null) {
             target = manager.createSession(null);
             if (target == null) return false;
             manager.activateSession(target);
         }
-        // 带图消息不走斜杠命令分发（图片无法本地处理，照发普通消息）
-        if (images.isEmpty()) {
-            manager.dispatchCommand(target, text); // 斜杠命令本地分发；普通消息走 send
-        } else {
-            manager.send(target, text, images);
+        Draft snapshot = new Draft();
+        snapshot.text = input.getText();
+        snapshot.caret = input.getCaretPosition();
+        snapshot.chips.addAll(chips);
+        snapshot.droppedPastes.putAll(droppedPastes);
+        snapshot.pasteSeq = pasteSeq;
+        snapshot.inlineJustInserted = inlineJustInserted;
+        clearComposer();
+        try {
+            // 带图消息不走斜杠命令分发（图片无法本地处理，照发普通消息）
+            if (images.isEmpty()) {
+                manager.dispatchCommand(target, text); // 斜杠命令本地分发；普通消息走 send
+            } else {
+                manager.send(target, text, images);
+            }
+        } catch (RuntimeException e) {
+            drafts.put(draftKey(current), snapshot);
+            applyDraft(snapshot);
+            current.controller.onWarning("发送失败，草稿已保留: " + e.getMessage());
+            return false;
         }
         return true;
     }

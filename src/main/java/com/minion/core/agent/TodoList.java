@@ -26,8 +26,15 @@ public class TodoList {
     }
 
     public void replace(List<TodoItem> newItems) {
+        if (newItems == null) {
+            items.clear();
+            return;
+        }
+        // 生产恢复会把同一个 TodoList 交给 restoreSession（session == saved），
+        // 必须先快照再 clear，否则 addAll 读到的就是刚被清空的自身列表。
+        List<TodoItem> copy = new ArrayList<TodoItem>(newItems);
         items.clear();
-        items.addAll(newItems);
+        items.addAll(copy);
     }
 
     public boolean markDone(int index) {

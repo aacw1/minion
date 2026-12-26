@@ -6,10 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** 配置：classpath 默认值 + 外部覆盖（jar 同目录 config.properties，首启自动生成） */
 public class Config {
@@ -93,31 +91,16 @@ public class Config {
 
     public String skillsDir()    { return get("skills.dir", "./skills"); }
 
-    /** 空间外读：true 时 Read/Grep/Glob 可读取工作区外文件（写入类工具不受影响，仍受限） */
-    public boolean readAllowOutside() { return Boolean.parseBoolean(get("paths.read.allowOutside", "false")); }
-    /** 空间外写：true 时 Write/Edit 越界写放行至高危确认链（会话放行/确认跳过/白名单/弹框）；false（默认）时越界写直接拒绝 */
-    public boolean writeAllowOutside() { return Boolean.parseBoolean(get("paths.write.allowOutside", "false")); }
     /** 工具空输出占位：true 时成功空输出发送「输出内容为空」占位（服务端校验通过+模型可识别）；默认 false */
     public boolean emptyOutputPlaceholder() { return Boolean.parseBoolean(get("agent.emptyOutput.placeholder", "false")); }
-    public boolean confirmSkip() { return Boolean.parseBoolean(get("confirm.skip", "false")); }
     /** 输入框发送键：true=Enter 发送（Ctrl+Enter 换行）；false=Ctrl+Enter 发送（Enter 换行）；无键（空/旧配置）默认 true */
     public boolean enterSends() { return Boolean.parseBoolean(get("input.enterSends", "true")); }
-    public Set<String> whitelistTools()    { return csv(get("confirm.whitelist.tools", "")); }
-    public Set<String> whitelistCommands() { return csv(get("confirm.whitelist.commands", "")); }
-    private static Set<String> csv(String s) {
-        Set<String> set = new HashSet<String>();
-        for (String part : s.split(",")) {
-            if (!part.trim().isEmpty()) set.add(part.trim().toLowerCase());
-        }
-        return set;
-    }
 
     public Path externalFile() { return externalFile; }
 
     /**
      * 运行时写回配置：更新内存 + 重写外部 config.properties（保留注释行，替换/追加 key 行）。
-     * 实时生效核对：confirmSkip/whitelist/readAllowOutside/writeAllowOutside 每次使用即读 Config → 立即生效；
-     * skills.dir 由新会话 buildCtx 读取 → 新会话生效。
+     * 除 skills.dir（新会话生效）等另有说明的键外，其它键每次使用即读内存，立即生效。
      */
     public void set(String key, String value) {
         props.put(key, value);
@@ -142,38 +125,4 @@ public class Config {
         }
     }
 
-    /** 追加白名单（去重）。section 形如 confirm.whitelist.tools */
-    public void appendWhitelist(String section, String value) {
-        String v = value.trim().toLowerCase();
-        if (v.isEmpty()) return;
-        try {
-            String existing = props.containsKey(section) ? props.get(section) : "";
-            Set<String> set = csv(existing);
-            if (set.contains(v)) return;
-            List<String> lines = Files.exists(externalFile)
-                    ? Files.readAllLines(externalFile, StandardCharsets.UTF_8)
-                    : new java.util.ArrayList<String>();
-            StringBuilder sb = new StringBuilder();
-            sb.append("# ").append(v).append(" added by minion ").append(new java.util.Date()).append('\n');
-            boolean replaced = false;
-            for (String line : lines) {
-                if (line.trim().startsWith(section + "=")) {
-                    String sep = line.trim().endsWith("=") || set.isEmpty() ? "" : ",";
-                    sb.append(section).append('=').append(existing)
-                      .append(sep).append(v).append('\n');
-                    replaced = true;
-                } else {
-                    sb.append(line).append('\n');
-                }
-            }
-            if (!replaced) {
-                sb.append(section).append('=').append(existing)
-                  .append(existing.isEmpty() ? "" : ",").append(v).append('\n');
-            }
-            Files.write(externalFile, sb.toString().getBytes(StandardCharsets.UTF_8));
-            props.put(section, set.isEmpty() ? v : existing + "," + v);
-        } catch (IOException e) {
-            System.err.println("[minion] 写入白名单失败: " + e.getMessage());
-        }
-    }
 }

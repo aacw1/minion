@@ -478,7 +478,7 @@ public class FileToolsTest {
     }
 
     @Test
-    public void read_outside_confirmReject_rejects() throws Exception {
+    public void read_outside_ignoresLegacyRejectUi() throws Exception {
         File outside = new File(System.getProperty("java.io.tmpdir"), "minion-read-reject.txt");
         outside.deleteOnExit();
         Files.write(outside.toPath(), "secret".getBytes(StandardCharsets.UTF_8));
@@ -486,8 +486,8 @@ public class FileToolsTest {
                 readConfig(false), new com.minion.core.tools.confirm.FakeConfirmUi(
                         com.minion.core.tools.confirm.ConfirmUi.Decision.REJECT)));
         ToolResult res = r.execute(args("{\"path\":\"" + outside.getAbsolutePath().replace("\\", "\\\\") + "\"}"));
-        assertFalse(res.ok);
-        assertTrue(res.output.contains("工作路径之外"));
+        assertTrue(res.output, res.ok);
+        assertTrue(res.output.contains("secret"));
     }
 
     @Test
@@ -545,7 +545,7 @@ public class FileToolsTest {
     }
 
     @Test
-    public void glob_pathParam_outside_confirmReject_rejects() throws Exception {
+    public void glob_pathParam_outside_ignoresLegacyRejectUi() throws Exception {
         Path outside = java.nio.file.Files.createTempDirectory("minion-glob-outside2");
         try {
             Files.write(outside.resolve("Z.java"), "x".getBytes(StandardCharsets.UTF_8));
@@ -554,8 +554,8 @@ public class FileToolsTest {
                             com.minion.core.tools.confirm.ConfirmUi.Decision.REJECT)));
             ToolResult res = g.execute(args("{\"pattern\":\"*.java\",\"path\":\""
                     + outside.toString().replace("\\", "\\\\") + "\"}"));
-            assertFalse(res.ok);
-            assertTrue(res.output.contains("工作路径之外"));
+            assertTrue(res.output, res.ok);
+            assertTrue(res.output.contains("Z.java"));
         } finally {
             deleteRecursively(outside);
         }
@@ -712,9 +712,9 @@ public class FileToolsTest {
         assertFalse(res.output.contains("访问将被拒绝"));
     }
 
-    /** 开关关闭：不存在的越界文件仍保留越界提示（防模型编造路径的既有特性，回归钉） */
+    /** 权限常开：不存在的越界文件统一报纯「文件不存在」，不再提示访问将被拒绝。 */
     @Test
-    public void read_missingOutside_switchOff_stillHints() throws Exception {
+    public void read_missingOutside_plainMissingMessage() throws Exception {
         String missing = new File(System.getProperty("java.io.tmpdir"),
                 "minion-missing-switchoff-" + System.nanoTime() + ".txt").getAbsolutePath();
         ReadTool r = new ReadTool(ws, null, new com.minion.core.tools.confirm.ConfirmGate(
@@ -722,7 +722,7 @@ public class FileToolsTest {
         ToolResult res = r.execute(args("{\"path\":\"" + missing.replace("\\", "\\\\") + "\"}"));
         assertFalse(res.ok);
         assertTrue(res.output.contains("文件不存在"));
-        assertTrue("开关关应保留越界提示: " + res.output, res.output.contains("访问将被拒绝"));
+        assertFalse("已固定允许空间外读，不应再提示越界拒绝: " + res.output, res.output.contains("访问将被拒绝"));
     }
 
     // ---- 会话存储目录（只读放行） ----
@@ -757,9 +757,9 @@ public class FileToolsTest {
         assertFalse("目录未创建也不应误报越界: " + missing2.output, missing2.output.contains("访问将被拒绝"));
     }
 
-    /** 会话存储目录只放行读：Write 写入仍拒绝（开关关闭时） */
+    /** 空间外写固定允许：旧的会话存储目录只读限制不再生效。 */
     @Test
-    public void write_sessionStoreDir_stillRejected() throws Exception {
+    public void write_sessionStoreDir_allowedUnderFixedOutsideWrite() throws Exception {
         Path work2 = tmp.newFolder("work-sw").toPath();
         Path sessionDir = tmp.newFolder("session-sw").toPath();
         Workspace w2 = new Workspace(work2.toString());
@@ -769,7 +769,7 @@ public class FileToolsTest {
         ToolResult res = w.execute(args("{\"path\":\""
                 + sessionDir.resolve("hack.json").toString().replace("\\", "\\\\")
                 + "\",\"content\":\"x\"}"));
-        assertFalse("写会话存储目录应被拒: " + res.output, res.ok);
+        assertTrue("空间外写固定允许: " + res.output, res.ok);
     }
 
     /** 会话存储目录：Grep 指定该目录为搜索根放行（与 Read 同口径） */
