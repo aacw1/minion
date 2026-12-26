@@ -67,6 +67,10 @@ public class SessionHandle {
     public volatile boolean compressing;
     /** 瞬时错误重试进度（会话级：attempt=0 表示非重试态；切换会话后按此恢复） */
     public volatile RetryProgress retryProgress = RetryProgress.none();
+    /** 侧栏摘要轻量缓存，按消息数量失效，避免每个 cell 刷新都拷贝整段历史。 */
+    public volatile int sidebarSummarySize = -1;
+    public volatile String sidebarSummary;
+    public volatile String sidebarSummaryStamp;
 
     public SessionHandle(String id, String workspaceName, Session session,
                          AgentLoop loop, SessionController controller, String title,

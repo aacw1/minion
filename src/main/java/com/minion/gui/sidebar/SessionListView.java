@@ -268,6 +268,12 @@ public class SessionListView extends ListView<SessionHandle> {
     /** 摘要：最后一条非 TOOL 角色且非空 content 的消息，前 40 字；无消息/全 TOOL/空 content → null（不显示行） */
     private String lastSummary(SessionHandle h) {
         if (h.session == null || h.session.messages == null) return null;
+        int size = h.session.messages.size();
+        Message tail = null;
+        try { if (size > 0) tail = h.session.messages.get(size - 1); } catch (RuntimeException ignored) { }
+        String stamp = size + ":" + (tail == null ? "" : System.identityHashCode(tail) + ":"
+                + (tail.content == null ? -1 : tail.content.length()));
+        if (stamp.equals(h.sidebarSummaryStamp)) return h.sidebarSummary;
         // 防御性拷贝：FX 线程遍历时 agent 工作线程可能正在写 messages（普通 ArrayList 非线程安全）
         List<Message> msgs = new ArrayList<Message>(h.session.messages);
         for (int i = msgs.size() - 1; i >= 0; i--) {
@@ -275,8 +281,15 @@ public class SessionListView extends ListView<SessionHandle> {
             if (m.role == Message.Role.TOOL) continue;
             if (m.content == null || m.content.trim().isEmpty()) continue;
             String text = m.content.replace('\n', ' ').replace('\r', ' ').trim();
-            return text.length() > 40 ? text.substring(0, 40) + "..." : text;
+            String summary = text.length() > 40 ? text.substring(0, 40) + "..." : text;
+            h.sidebarSummary = summary;
+            h.sidebarSummarySize = size;
+            h.sidebarSummaryStamp = stamp;
+            return summary;
         }
+        h.sidebarSummary = null;
+        h.sidebarSummarySize = size;
+        h.sidebarSummaryStamp = stamp;
         return null;
     }
 }

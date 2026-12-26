@@ -98,6 +98,7 @@
 - **D-09（部分）**：修正 `CONVENTIONS.md` 的 `cli` 旧路径/注册位置/okhttp 3.x、`CLAUDE.md` 的 `plugins.shutdown` 与 README 的旧 jar 体积说明；大规模 README 拆分/归档仍未完成。
 - **C-04（部分）**：`AutoScrollPolicy` 增加用户暂停态，向上滚后即使仍在旧两屏容差内也不会被内容增长拉回；vvalue 到 0.999 才恢复跟随，切会话重置；新增回归测试。独立的“回到底部/新内容”可见按钮仍待后续。
 - **D-02（部分）**：选图后的 `Files.readAllBytes`/Base64 移到 `filePool` 后台线程，完成后回 FX 并在原会话仍激活、图片数量未超限时才加块，避免 5MB 图片冻结 UI 或把附件塞进切换后的会话草稿。SessionListView 的每 cell 全量拷贝与流式全文测量尚未处理。
+- **D-02（补充）**：侧栏摘要改为 `SessionHandle` 级缓存，按消息数量+末条内容长度指纹失效，仅摘要变化/新消息时才拷贝扫描消息列表；流式全文测量仍待后续。
 - **D-03（部分）**：`AgentLoop` 缓存稳态 system prompt，`setAllSkills` 时失效；每轮请求不再重复读项目说明/技能列表。工具 schema 缓存与共享 OkHttp/看门狗仍待后续。
 - **C-05（部分）**：侧栏新增本地会话搜索框，按标题、会话 id、最近摘要即时过滤，空查询恢复全部；选中项仅在其仍可见时保留。置顶/归档/撤销删除与待处理状态扩展仍待后续。
 - **D-01（部分）**：`SessionStore.save` 同步写 `.meta` 轻量列表索引（id/createdAt/preview），`list()` 优先读 meta、旧会话无 meta 仍回退解析完整 JSON；删除同步清理 meta。图片 base64 外置、JSONL 增量与重命名落盘移出 FX 线程仍待后续。
