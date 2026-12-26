@@ -673,8 +673,13 @@ public class SettingsDialog {
                     config.set("input.enterSends", String.valueOf(nv)));
             VBox rows = new VBox(10);
             rows.getChildren().addAll(
+                    sectionLabel("输入与技能"),
                     row("技能目录 skills.dir:", skillsBox),
-                    row("发送键:", enterSends));
+                    hintLabel("技能目录在新建会话时扫描生效；使用「应用」保存。目录可留空使用内置技能。"),
+                    row("发送键:", enterSends),
+                    hintLabel("发送键切换立即生效；Ctrl+Enter 可作为互补键换行/发送。"),
+                    sectionLabel("访问策略（固定开启）"),
+                    hintLabel("空间外读、空间外写始终允许，跳过确认始终开启；确认白名单已移除，无需配置。"));
 
             VBox contentBox = new VBox(10);
             contentBox.getChildren().addAll(rows);
@@ -688,6 +693,20 @@ public class SettingsDialog {
         void apply() {
             config.set("skills.dir", skillsDir.getText().trim());
         }
+    }
+
+    private static Label sectionLabel(String text) {
+        Label l = new Label(text);
+        l.getStyleClass().add("section-title");
+        l.setPadding(new Insets(6, 0, 0, 0));
+        return l;
+    }
+
+    private static Label hintLabel(String text) {
+        Label l = new Label(text);
+        l.setWrapText(true);
+        l.getStyleClass().add("settings-hint");
+        return l;
     }
 
     /** 表单行：标签固定宽 160 不收缩（GridPane+ColumnConstraints 在 JavaFX 8 下仍挤压截断，弃用），输入控件铺满剩余宽度 */
