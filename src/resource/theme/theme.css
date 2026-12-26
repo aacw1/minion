@@ -511,7 +511,7 @@
 .ai-body { -fx-padding: 0; }
 .ai-meta { -fx-alignment: center-left; -fx-padding: 0 0 2 0; }
 .ai-name { -fx-text-fill: #C9D5E4; -fx-font-size: 13px; -fx-font-weight: bold; }
-.ai-body .msg-textarea { -fx-text-fill: #C9D4E3; -fx-font-size: 16px; }
+.ai-body .msg-textarea { -fx-text-fill: #DFE7F2; -fx-font-size: 16px; }
 .ai-body .msg-textarea .content { -fx-background-color: #080C12; }
 
 /* 思考卡：v3 降级为引用式 —— 无底框，左侧 2px 竖线 + 弱色正文，和工具卡一眼可分 */
@@ -680,7 +680,7 @@
 .log-body-input { -fx-text-fill: #E9EEF6; }
 .log-body-think { -fx-text-fill: #9AA7B9; }
 .log-body-tool { -fx-text-fill: #B9C6D8; }
-.log-body-reply { -fx-text-fill: #C9D4E3; }
+.log-body-reply { -fx-text-fill: #DFE7F2; }
 .log-body-subagent { -fx-text-fill: #B3C3D6; }
 
 /* 旧消息气泡类（保留给探针/兼容） */
@@ -710,31 +710,32 @@
 
 /* ===== 最终回答 Markdown 富文本（轮末定稿后替换；流式/中间输出仍用 .msg-textarea） ===== */
 .md-answer { -fx-font-family: "微软雅黑"; -fx-font-size: 16px; }
-.md-answer-rich { -fx-spacing: 9; }
-.md-heading { -fx-text-fill: #E9EEF6; -fx-font-weight: bold; -fx-padding: 5 0 1 0; }
+.md-answer-rich { -fx-spacing: 15; }
+.md-heading { -fx-text-fill: #F3F6FA; -fx-font-weight: bold; }
 .md-h1 { -fx-font-size: 24px; }
 .md-h2 { -fx-font-size: 21px; }
 .md-h3 { -fx-font-size: 19px; }
 .md-h4 { -fx-font-size: 17px; }
 .md-h5 { -fx-font-size: 16px; }
-.md-h6 { -fx-font-size: 15px; -fx-text-fill: #B9C6D8; }
+.md-h6 { -fx-font-size: 15px; }
 .md-inline-bold { -fx-font-weight: bold; }
 .md-inline-italic { -fx-font-style: italic; }
-.md-inline-code { -fx-font-family: "Consolas"; -fx-font-size: 14.5px; }
+.md-inline-code { -fx-font-family: "Consolas"; -fx-font-size: 14px; }
 .md-code-block {
     -fx-background-color: #0B1119;
     -fx-border-color: #1E2A37;
     -fx-padding: 11 14 11 14;
     -fx-line-spacing: 3px;
+    -fx-text-fill: #DCE4EF;
 }
 .md-quote {
-    -fx-text-fill: #93A1B5;
-    -fx-font-size: 15px;
+    -fx-text-fill: #D6E0ED;
+    -fx-font-size: 16px;
     -fx-border-color: #2A3C52;
-    -fx-border-width: 0 0 0 3;
-    -fx-padding: 3 0 3 12;
+    -fx-border-width: 0 0 0 2;
+    -fx-padding: 1 0 1 14;
 }
-.md-list { -fx-spacing: 4; }
+.md-list { -fx-spacing: 6; }
 .md-list-row { -fx-spacing: 8; -fx-alignment: top-left; }
 .md-list-marker { -fx-text-fill: #7E8CA1; -fx-font-size: 15px; }
 .md-table {
@@ -746,15 +747,15 @@
     -fx-border-color: #1E2A37;
     -fx-border-radius: 6;
 }
-.md-table-cell { -fx-text-fill: #B9C6D8; -fx-font-size: 14px; }
-.md-table-head { -fx-font-weight: bold; -fx-text-fill: #E0E8F3; }
+.md-table-cell { -fx-text-fill: #D6E0ED; -fx-font-size: 15px; }
+.md-table-head { -fx-font-weight: bold; -fx-text-fill: #F0F4FA; }
 .md-rule {
     -fx-background-color: #1F2C3A;
     -fx-min-height: 1;
     -fx-pref-height: 1;
     -fx-max-height: 1;
 }
-.md-answer-actions { -fx-spacing: 14; -fx-padding: 1 0 0 0; -fx-alignment: center-right; }
+.md-answer-actions { -fx-spacing: 14; -fx-padding: 16 0 0 0; -fx-alignment: center-left; }
 .md-answer-action { -fx-text-fill: #7E8CA1; -fx-font-size: 12px; -fx-cursor: hand; -fx-padding: 2 1 2 1; }
 .md-answer-action:hover { -fx-text-fill: #EAF0F8; }
 .md-answer-action:focused { -fx-text-fill: #EAF0F8; -fx-underline: true; }

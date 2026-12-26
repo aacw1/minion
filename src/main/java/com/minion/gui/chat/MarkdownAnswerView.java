@@ -2,14 +2,15 @@ package com.minion.gui.chat;
 
 import com.minion.gui.chat.MarkdownRenderer.Block;
 import javafx.animation.PauseTransition;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
+import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
@@ -32,6 +33,9 @@ public class MarkdownAnswerView extends VBox {
     static final String FORMATTED_TEXT = "格式化";
     static final long COPY_FEEDBACK_MS = 1500L;
 
+    /** H1–H3 作为分节标题，在 15px 基础块距之外再留出的上边距（非首块才加）。 */
+    static final double SECTION_HEADING_EXTRA_TOP = 15.0;
+
     /** 最终回答的原始 Markdown（已清洗 U+FFFD；代码围栏等语法原样保留） */
     private final String markdown;
     /** 富文本块容器 */
@@ -51,7 +55,15 @@ public class MarkdownAnswerView extends VBox {
 
         richBox.getStyleClass().add("md-answer-rich");
         List<Block> blocks = MarkdownRenderer.parse(this.markdown);
-        for (Block b : blocks) richBox.getChildren().add(BlockNodeFactory.create(b));
+        for (int i = 0; i < blocks.size(); i++) {
+            Block b = blocks.get(i);
+            Node node = BlockNodeFactory.create(b);
+            // H1–H3 前额外留白（加上 VBox 的 15px 基础块距合计 30px）；首块不加，避免整条回答顶边发空。
+            if (i > 0 && b.type == Block.Type.HEADING && b.level >= 1 && b.level <= 3) {
+                VBox.setMargin(node, new Insets(SECTION_HEADING_EXTRA_TOP, 0, 0, 0));
+            }
+            richBox.getChildren().add(node);
+        }
 
         // 默认显示富文本；原纯文本区先摘出布局（不参与高度计算），切换时才挂回
         plainArea.setVisible(false);
@@ -63,10 +75,8 @@ public class MarkdownAnswerView extends VBox {
 
         HBox footer = new HBox();
         footer.getStyleClass().add("md-answer-actions");
-        footer.setAlignment(Pos.CENTER_RIGHT);
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        footer.getChildren().addAll(spacer, copyAction, toggleAction);
+        footer.setAlignment(Pos.CENTER_LEFT);
+        footer.getChildren().addAll(copyAction, toggleAction);
 
         getChildren().addAll(richBox, plainArea, footer);
     }

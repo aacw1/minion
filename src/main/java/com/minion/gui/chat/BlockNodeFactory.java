@@ -24,16 +24,18 @@ import javafx.scene.text.TextFlow;
  */
 public class BlockNodeFactory {
 
-    /** 正文/列表文字颜色 */
-    private static final String TEXT_FILL = "#C9D4E3";
-    /** 行内代码颜色 */
-    private static final String CODE_FILL = "#79C0FF";
+    /** 正文/列表文字颜色（与 md-answer 文字阶梯一致；2026-12-26 提亮） */
+    private static final String TEXT_FILL = "#DFE7F2";
+    /** 行内代码颜色：贴近正文色，不再用亮蓝抢占主文字注意力 */
+    private static final String CODE_FILL = "#E2EAF5";
+    /** 正文/列表 TextFlow 行间距：16px 雅黑自然行高约 20.3px + 6.5px ≈ 26.8px（约 1.68 倍） */
+    private static final double BODY_LINE_SPACING = 6.5;
     /** 表格列的最小自然宽度上限：长内容表在总宽不足时，短列至少保留约 5 个中文字的宽度，
      *  不允许 GridPane 把「试验」「渲染路径」这类短列压成单字竖排（线上实证）。 */
     private static final double TABLE_MIN_COL_WIDTH = 72.0;
     /** 与 theme.css .md-table-cell 一致的表格字体（列自然宽度测量用） */
     private static final String TABLE_FONT_FAMILY = "微软雅黑";
-    private static final double TABLE_FONT_SIZE = 14.0;
+    private static final double TABLE_FONT_SIZE = 15.0;
 
     public static javafx.scene.Node create(Block b) {
         switch (b.type) {
@@ -130,7 +132,7 @@ public class BlockNodeFactory {
     /** 段落 / 列表项类块共用的 TextFlow（span 样式继承、行距与可换行宽度约束一致） */
     private static TextFlow paragraphFlow(String fallbackText, java.util.List<Span> spans) {
         TextFlow flow = new TextFlow();
-        flow.setLineSpacing(3);
+        flow.setLineSpacing(BODY_LINE_SPACING);
         flow.setMaxWidth(Double.MAX_VALUE);
         if (spans == null || spans.isEmpty()) {
             flow.getChildren().add(plainText(fallbackText));
