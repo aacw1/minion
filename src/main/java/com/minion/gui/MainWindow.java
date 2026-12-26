@@ -433,6 +433,10 @@ public class MainWindow {
                 bindIndicatorOnFx(h);
                 hideActivityPane();
                 Platform.runLater(() -> {
+                    // 关键防环：连续快速切会话时，旧会话的 runLater 可能晚于新会话到达。
+                    // 过期任务若继续 selectTab(旧h)，会触发 Tab 选中监听器把旧会话重新激活，两个过期任务交替
+                    // 排队会把“旧→新→旧→新…”变成永久循环。只允许当前会话的任务更新视图和页签。
+                    if (requiresAbortStaleActivation(manager.currentSession(), h)) return;
                     // 跨工作空间切换会先经 onWorkspaceChanged→clearChatPane 清空指示器归属，
                     // 本激活任务排队在后；若当前选中仍是 h，重新绑定，避免 B 运行态被清掉后不再恢复
                     if (manager.currentSession() == h) bindIndicator(h);
@@ -1080,6 +1084,11 @@ public class MainWindow {
                 return;
             }
         }
+    }
+
+    /** 连续切会话的过期 runLater 识别（纯逻辑供回归测试）：当前会话已不是该任务对应的会话则必须放弃。 */
+    static boolean requiresAbortStaleActivation(SessionHandle current, SessionHandle scheduled) {
+        return current != scheduled;
     }
 
     /** 页签头部节点缓存键（Tab.getProperties）：状态点与 Tooltip 每个页签只建一次（P1-8）。
