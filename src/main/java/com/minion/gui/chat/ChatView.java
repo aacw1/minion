@@ -518,6 +518,13 @@ public class ChatView extends VBox {
 
     private void onEventFx(Ev e) {
         int id = e.subAgentId; // 0=主代理，>0=子代理编号
+        // C-10：子代理的思考/正文/工具细节只进入右侧活动摘要，不再淹没主线；
+        // 主消息流仅保留开始/结束摘要及子代理的警告、错误、提问（提问永不可隐藏）。
+        if (id > 0 && (e.kind == EventList.Kind.THINKING || e.kind == EventList.Kind.CONTENT
+                || e.kind == EventList.Kind.TOOL_RESULT
+                || (e.kind == EventList.Kind.TOOL_CALL && !"AskUserQuestion".equals(e.text)))) {
+            return;
+        }
         // 挂起提问的置底职责在本事件到达时结束（回答 / 提问工具结果 / 新一轮输入 / 错误或统计行）：
         // 先释放再渲染本事件，保证回答气泡与后续正文正常排在提问卡之后。
         // 其余事件（并行工具卡/结果、子代理输出、警告等）不释放，渲染时会排到置底提问卡上面。

@@ -121,7 +121,7 @@ public class ChatViewAskPinTest {
         assertFalse(ChatView.releasesPinnedAsk(EventList.Kind.SUB_AGENT_DONE, "【工具】"));
     }
 
-    /** 挂起期间并行工具卡/工具结果/子代理正文/思考都排在提问卡上面，提问卡是最后一个子节点 */
+    /** 挂起期间主代理并行工具卡/结果仍排在提问卡上面；子代理细节转活动面板，不进入主线，提问卡仍最后 */
     @Test
     public void pendingAsk_staysLastWhileOtherEventsArrive() throws Exception {
         onFx(() -> {
@@ -146,8 +146,8 @@ public class ChatViewAskPinTest {
             int body = indexOfRow(view, "正文内容-BODY");
             assertTrue("正文在提问之前", body >= 0 && body < indexOfRow(view, "模型向你提问"));
             assertTrue("并行工具卡排在提问卡上面", bash >= 0 && bash < n - 1);
-            assertTrue("子代理正文排在提问卡上面", sub >= 0 && sub < n - 1);
-            assertTrue("子代理思考排在提问卡上面", think >= 0 && think < n - 1);
+            assertEquals("C-10：子代理正文不再进入主线", -1, sub);
+            assertEquals("C-10：子代理思考不再进入主线", -1, think);
             return null;
         });
     }
