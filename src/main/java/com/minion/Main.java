@@ -33,7 +33,8 @@ public class Main {
         ModelManager models = ModelManager.load(jarDir);
 
         // 全局技能目录（所有工作空间/模型共用）
-        String skillsDir = Paths.get(config.skillsDir()).toAbsolutePath().normalize().toString();
+        String skillsDir = com.minion.core.config.WorkspacePaths.resolve(
+                jarDir.toString(), config.skillsDir());
         SkillManager skillManager = new SkillManager(skillsDir);
         List<Skill> skills = skillManager.scan();
 

@@ -297,9 +297,12 @@ public class MinionStdioTransport extends McpTransport {
         try {
             if (logEvents) log.info("MCP stdio -> {}", abbreviate(json));
             // 规范：消息以单个 LF 分隔（PrintStream.println 用平台行尾，Windows 会发 CRLF）
-            o.print(json);
-            o.write('\n');
-            o.flush();
+            synchronized (o) {
+                // 整帧原子写：防止同轮并行 callTool 的三步调用交错成粘帧。
+                o.print(json);
+                o.write('\n');
+                o.flush();
+            }
             if (o.checkError() || !p.isAlive()) {
                 IOException failure = new IOException("写入 MCP 服务器 stdin 失败（进程已退出）" + diagnosticSuffix());
                 failPendingRequests(failure);

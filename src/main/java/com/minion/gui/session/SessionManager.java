@@ -110,6 +110,8 @@ public class SessionManager {
             new java.util.concurrent.atomic.AtomicBoolean();
     /** 已关闭：后台恢复线程据此在关窗后停止继续建会话 */
     private volatile boolean closed;
+    /** 启动历史恢复是否已结束（含同步/异步路径）；UI 用来区分“正在恢复”与真的空列表。 */
+    private volatile boolean restoreCompleted = false;
 
     /** 每工作空间上下文（空间级共享对象；工具注册与工作线程下沉到每会话）。
      *  name/store 可变：工作空间重命名时同步（store 目录已迁移，须重建指向新目录，防旧路径复活）。 */
@@ -171,6 +173,7 @@ public class SessionManager {
         if (!deferRestore) {
             restoreStarted.set(true);
             restoreAllSessionsNow();
+            restoreCompleted = true;
         }
     }
 
@@ -215,6 +218,7 @@ public class SessionManager {
                         restoreSessions(ctx, in[0], in[1]);
                     }
                 } finally {
+                    restoreCompleted = true;
                     if (closed) {
                         shutdown(); // 关窗发生在恢复中途：把本次新建的会话一并收尾（幂等）
                     } else {
@@ -229,6 +233,7 @@ public class SessionManager {
     }
 
     public WorkspaceManager workspaces() { return workspaces; }
+    public boolean isRestoreCompleted() { return restoreCompleted; }
     public ModelManager models() { return models; }
     /** MCP 管理器（设置窗 MCP 页/启用开关共用；Main 装配后非 null） */
     public McpManager mcpManager() { return mcp; }
@@ -369,7 +374,7 @@ public class SessionManager {
     }
 
     private WorkspaceCtx buildCtx(WorkspaceConfig w) {
-        String skillsDir = Paths.get(config.skillsDir()).toAbsolutePath().normalize().toString();
+        String skillsDir = WorkspacePaths.resolve(jarDir.toString(), config.skillsDir());
         Workspace workspace = new Workspace(w.workDir);
         String projSkills = WorkspacePaths.projectSkillsDir(w);
         workspace.setExtraAllowedDirs(projSkills == null

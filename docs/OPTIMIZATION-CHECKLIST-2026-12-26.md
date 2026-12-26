@@ -82,8 +82,13 @@
 | `B-05` 工具事件身份与状态 | 已完成核心链路 | `AgentUi` 增加带 callId 的重载；`ToolCallExecutor/ToolBatch` 传 call.id，`Message.toolOk` 持久化成败；`EventList.Ev` 增加 `callId/toolOk`；`SessionController` 运行与历史重放都携带；`ChatView` 优先按 callId 配对，旧会话无状态显示“历史结果（状态未知）”而非绿勾成功，旧事件仍兼容 LIFO 配对。 |
 | `B-11` 空间切换/改名状态 | 已完成 | 当前空间改名时先取消旧会话激活态，`MainWindow.onWorkspaceChanged` 清除页签选中，避免清空后的旧页签保持高亮且无法点开；原有按列表/页签重新激活仍可用。 |
 | `B-12` 大文件与路径锁 | 部分完成 | ReadTool 增加 64MB 大小上限（拒绝前不读入堆）与 offset 越界明确错误；PathLocks 在 Windows 下对规范化路径转小写，防同文件大小写别名命中不同锁。按行流式读取与完整短名别名身份仍待后续。 |
+| `B-13` 工作空间配置与 CWD | 已完成 | `WorkspaceManager.load` 跳过空名坏项，缺失/空白/非法 workDir 回退到 jarDir；相对 workDir 按 jarDir 解析为绝对路径；`Main`/`SessionManager` 的 `skills.dir` 同样按 jarDir 解析，不再随进程 CWD 漂移。 |
+| `B-14` 恢复占位与错误状态 | 已完成 | `SessionManager` 暴露 `isRestoreCompleted()`；`MainWindow` 在恢复期间显示“正在恢复会话…”，恢复失败置“部分会话恢复失败”，恢复完成后才显示真空态。 |
+| `B-07` MCP 生命周期与写帧 | 部分完成 | `McpManager` 为每次连接/断开分配 epoch，迟到连接结果不再复活已断开连接；重连改为 `wait/notify` 而非 50ms 忙等；stdio 写帧用同一锁包住 print/write/flush，避免并行 callTool 粘帧。专用异步写线程与管道满超时仍未实现，大阻塞风险保留。 |
 
 **第五批验证**：`mvn -o test -q` → 1445 个测试全部通过（0 failures/errors/skipped）；`mvn -o package -DskipTests` 成功，`target/minion-0.1.0.jar` 为 36,758,941 字节。
+
+**第五批补充**：B-13/B-14/B-07 增量随后完成，相关定向测试通过；`mvn -o test -q` → 1445 个测试全部通过，`mvn -o package -DskipTests` 成功。
 
 ---
 

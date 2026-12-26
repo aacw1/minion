@@ -22,6 +22,8 @@ public class McpManager {
     private final List<Listener> listeners = new ArrayList<Listener>();
     /** name → 已建立的客户端（连接成功后放入，disconnect/shutdown 移除） */
     private final Map<String, McpHandle> clients = new HashMap<String, McpHandle>();
+    /** 每次连接/显式断开递增的 epoch；旧连接线程迟到完成时不得覆盖新状态。 */
+    private final Map<String, Long> epochs = new HashMap<String, Long>();
 
     public McpManager(McpStore store) {
         this.store = store;
@@ -41,8 +43,10 @@ public class McpManager {
     public void ensureConnectedAsync(final String name) {
         final McpServer s = find(name);
         if (s == null || !s.enabled) return;
+        final long epoch;
         synchronized (this) {
             if (s.state == McpServer.State.CONNECTING || s.state == McpServer.State.CONNECTED) return;
+            epoch = nextEpoch(name);
             s.state = McpServer.State.CONNECTING;
             s.failReason = null;
             // 重连期间清空旧工具表：否则 UI/会话会显示「有 N 个工具」但实际连不上
@@ -50,37 +54,58 @@ public class McpManager {
         }
         notifyListeners(s);
         Thread t = new Thread(new Runnable() {
-            @Override public void run() { doConnect(s); }
+            @Override public void run() { doConnect(s, epoch); }
         }, "mcp-connect-" + name);
         t.setDaemon(true);
         t.start();
     }
 
     /** 连接流程（连接线程内执行）：建客户端 → 握手 → 工具清单 → CONNECTED；异常 → FAILED + 原因 */
-    private void doConnect(McpServer s) {
+    private void doConnect(McpServer s, long epoch) {
+        boolean publish = false;
         try {
             McpHandle client = new AjMcpClient(transportFactoryOf(s));
             try {
                 client.connect();
                 List<McpToolInfo> tools = client.listTools();
                 synchronized (this) {
-                    clients.put(s.name, client);
-                    s.tools = new ArrayList<McpToolInfo>(tools);
-                    s.state = McpServer.State.CONNECTED;
+                    if (isEpoch(s.name, epoch) && s.state == McpServer.State.CONNECTING) {
+                        clients.put(s.name, client);
+                        s.tools = new ArrayList<McpToolInfo>(tools);
+                        s.state = McpServer.State.CONNECTED;
+                        publish = true;
+                    }
                 }
+                if (!publish) client.close();
             } catch (Exception e) {
                 client.close();
                 throw e;
             }
         } catch (Exception e) {
             synchronized (this) {
-                s.state = McpServer.State.FAILED;
-                s.failReason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                // 失败不得保留上一次成功连接的工具表（否则「有工具却连不上」）
-                s.tools = new ArrayList<McpToolInfo>();
+                if (isEpoch(s.name, epoch) && s.state == McpServer.State.CONNECTING) {
+                    s.state = McpServer.State.FAILED;
+                    s.failReason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                    // 失败不得保留上一次成功连接的工具表（否则「有工具却连不上」）
+                    s.tools = new ArrayList<McpToolInfo>();
+                    publish = true;
+                }
             }
         }
-        notifyListeners(s);
+        synchronized (this) { notifyAll(); }
+        if (publish) notifyListeners(s);
+    }
+
+    private synchronized long nextEpoch(String name) {
+        Long old = epochs.get(name);
+        long next = (old == null ? 0L : old) + 1L;
+        epochs.put(name, next);
+        return next;
+    }
+
+    private synchronized boolean isEpoch(String name, long epoch) {
+        Long cur = epochs.get(name);
+        return cur != null && cur == epoch;
     }
 
     /**
@@ -129,10 +154,12 @@ public class McpManager {
         if (s == null) return;
         McpHandle c;
         synchronized (this) {
+            nextEpoch(name); // 正在握手的旧线程结果作废
             c = clients.remove(name);
             s.state = McpServer.State.DISCONNECTED;
             s.tools = new ArrayList<McpToolInfo>();
             s.failReason = null;
+            notifyAll();
         }
         if (c != null) c.close();
         notifyListeners(s);
@@ -144,13 +171,16 @@ public class McpManager {
         if (s == null) return;
         ensureConnectedAsync(name);
         long deadline = System.currentTimeMillis() + RECONNECT_TIMEOUT_MS;
-        while (System.currentTimeMillis() < deadline) {
-            if (s.state == McpServer.State.CONNECTED || s.state == McpServer.State.FAILED) return;
-            try {
-                Thread.sleep(50);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
+        synchronized (this) {
+            while (s.state == McpServer.State.CONNECTING) {
+                long remain = deadline - System.currentTimeMillis();
+                if (remain <= 0) return;
+                try {
+                    wait(remain);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
             }
         }
     }

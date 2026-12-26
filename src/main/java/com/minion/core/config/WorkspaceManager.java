@@ -31,7 +31,22 @@ public class WorkspaceManager {
                 String json = new String(Files.readAllBytes(m.file), StandardCharsets.UTF_8);
                 Holder h = new Gson().fromJson(json, Holder.class);
                 if (h != null && h.workspaces != null) { // workspaces 键存在（含空数组）即采用
-                    m.workspaces.addAll(h.workspaces);
+                    for (WorkspaceConfig w : h.workspaces) {
+                        if (w == null || w.workSpaceName == null || w.workSpaceName.trim().isEmpty()) continue;
+                        w.workSpaceName = w.workSpaceName.trim();
+                        String wd = w.workDir == null ? "" : w.workDir.trim();
+                        if (wd.isEmpty()) {
+                            // 合法 JSON 但字段缺失不能让启动链 NPE；按文档口径回落到 jar 所在目录。
+                            w.workDir = jarDir.toAbsolutePath().normalize().toString();
+                        } else {
+                            try {
+                                w.workDir = WorkspacePaths.resolve(jarDir.toString(), wd);
+                            } catch (RuntimeException badPath) {
+                                w.workDir = jarDir.toAbsolutePath().normalize().toString();
+                            }
+                        }
+                        m.workspaces.add(w);
+                    }
                     if (h.currentWorkspaceName != null) m.currentName = h.currentWorkspaceName;
                 }
             } catch (Exception e) {

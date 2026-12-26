@@ -94,6 +94,9 @@ public class MainWindow {
     private Tooltip tipNeedWorkspace;
     private Label sessionEmptyHint;
     private Label wsEmptyHint;
+    /** 后台恢复历史未结束：侧栏空提示显示“正在恢复”而非“暂无会话”。 */
+    private boolean restoringSessions;
+    private boolean restoreErrorShown;
     /** 工作空间列表提升为字段：空提示与刷新共用 */
     private WorkspaceListView wsList;
     /** 运行状态指示器（v3：正文列左缘底部 Dock 胶囊 + 已用时；仅当前激活会话运行时显示） */
@@ -470,12 +473,14 @@ public class MainWindow {
             @Override public void onSessionsRestored() {
                 // 后台恢复完成（可能来自后台线程）：侧栏列表从空填充为历史会话
                 Platform.runLater(() -> {
+                    restoringSessions = false;
                     if (sessionList != null) sessionList.refresh();
                     refreshSidebarHints();
                 });
             }
             @Override public void onError(String message) {
                 Platform.runLater(() -> {
+                    if (restoringSessions) restoreErrorShown = true;
                     if (chatView != null) chatView.appendSystemLine(message);
                     System.err.println("[minion] " + message);
                 });
@@ -496,6 +501,8 @@ public class MainWindow {
         ResizeHelper.attach(stage, frame); // 无边框窗口边缘/四角缩放
 
         // 先应用空状态再 show：Glass 的 setVisible(true) 与渲染线程并行，放在 show 之后首帧可能闪一下输入区
+        restoringSessions = !manager.isRestoreCompleted();
+        restoreErrorShown = false;
         applyWorkspaceAvailability(); // 首屏：无工作空间时直接进入空状态（不建默认空间）
         stage.show();
 
@@ -738,7 +745,14 @@ public class MainWindow {
 
     /** 侧栏空提示：列表为空时显示（叠加在列表顶部，不改变列表高度规则） */
     private void refreshSidebarHints() {
-        if (sessionEmptyHint != null) sessionEmptyHint.setVisible(manager.sessions().isEmpty());
+        if (sessionEmptyHint != null) {
+            boolean empty = manager.sessions().isEmpty();
+            if (empty) {
+                sessionEmptyHint.setText(restoringSessions ? "正在恢复会话…"
+                        : (restoreErrorShown ? "部分会话恢复失败" : "暂无会话"));
+            }
+            sessionEmptyHint.setVisible(empty);
+        }
         if (wsEmptyHint != null) wsEmptyHint.setVisible(manager.workspaces().list().isEmpty());
     }
 
