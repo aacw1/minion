@@ -294,6 +294,12 @@ public class MainWindow {
         StackPane.setAlignment(activityPane, Pos.TOP_RIGHT);
         StackPane.setMargin(activityPane, new Insets(12, 18, 0, 0));
         chatHost.getChildren().add(activityPane);
+        javafx.animation.Timeline activityClock = new javafx.animation.Timeline(
+                new javafx.animation.KeyFrame(javafx.util.Duration.seconds(1), e -> {
+                    if (activityPane != null && activityPane.isVisible()) refreshActivityPane();
+                }));
+        activityClock.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        activityClock.play();
         // v3：运行指示器改底部 Dock —— 740px 正文列对齐、位于滚动层之外（不随聊天内容滚走）。
         jumpBottomButton = new Button("回到底部");
         jumpBottomButton.getStyleClass().add("jump-bottom");
