@@ -28,6 +28,10 @@ public class SessionStore {
         Path target = dir.resolve(session.id + ".json");
         Files.write(tmp, json.getBytes(StandardCharsets.UTF_8));
         Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        // 轻量列表索引：恢复列表不必读取包含图片/长历史的整份 JSON。旧会话无 meta 时仍回退解析 JSON。
+        Path meta = dir.resolve(session.id + ".meta");
+        Files.write(meta, gson.toJson(new SessionMeta(session.id, session.createdAt,
+                session.preview())).getBytes(StandardCharsets.UTF_8));
         return target;
     }
 
@@ -43,6 +47,19 @@ public class SessionStore {
         if (!Files.isDirectory(dir)) return metas;
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.json")) {
             for (Path f : stream) {
+                String fileName = f.getFileName().toString();
+                Path metaFile = f.resolveSibling(fileName.substring(0, fileName.length() - 5) + ".meta");
+                if (Files.isRegularFile(metaFile)) {
+                    try {
+                        SessionMeta meta = gson.fromJson(
+                                new String(Files.readAllBytes(metaFile), StandardCharsets.UTF_8),
+                                SessionMeta.class);
+                        if (meta != null && meta.id != null && meta.createdAt != null) {
+                            metas.add(meta);
+                            continue;
+                        }
+                    } catch (Exception ignored) { }
+                }
                 try {
                     Session s = gson.fromJson(
                             new String(Files.readAllBytes(f), StandardCharsets.UTF_8), Session.class);
@@ -66,6 +83,7 @@ public class SessionStore {
     /** 删除会话文件（不存在也静默成功） */
     public void delete(String id) throws IOException {
         Files.deleteIfExists(dir.resolve(id + ".json"));
+        Files.deleteIfExists(dir.resolve(id + ".meta"));
     }
 
     public static class SessionMeta {
