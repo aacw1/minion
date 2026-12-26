@@ -15,6 +15,8 @@ public class ImagePart {
     public String mime;    // image/png 等
     public String base64;  // 纯 base64（不含 data: 前缀）
     public String name;    // 原始文件名（占位展示）
+    /** 会话资产目录中的相对文件名（新落盘格式）；为空时仍用 base64 内联。 */
+    public String asset;
 
     /** 聊天区占位展示文本：图片：<名> 前缀 + 文本（空格分隔）；无图原样返回 text */
     public static String displayText(List<ImagePart> images, String text) {
