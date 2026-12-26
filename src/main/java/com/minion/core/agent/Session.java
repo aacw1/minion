@@ -32,6 +32,8 @@ public class Session {
     /** 会话内子代理已分配到的最大编号（0=还没派发过）：持久递增、重启续编不复用；
      *  与网关子代理 session-id 后缀（-sub-N）、界面【子代理N】同源 */
     public int subAgentSeq;
+    /** D-01：已持久化到当前快照/增量日志的修订号（旧 JSON 无此字段=0；加载时按它忽略已包含在快照中的旧日志）。 */
+    public long persistRevision;
     /** 会话级工作目录(相对路径基准);null/空 = 跟随工作区根 */
     public String cwd;
     public List<Message> messages = new ArrayList<Message>();

@@ -199,4 +199,132 @@ public class SessionStoreTest {
         assertNull("旧会话没有 sessionUuid 就保持 null", loaded.sessionUuid);
         assertEquals(0, loaded.subAgentSeq);
     }
+
+    @Test
+    public void incrementalSave_appendsJournalAndReplaysMessages() throws Exception {
+        Path dir = tmp.getRoot().toPath().resolve("incremental");
+        SessionStore store = new SessionStore(dir);
+        Session s = makeSession();
+        store.save(s);
+        Path snapshot = dir.resolve(s.id + ".json");
+        Path journal = dir.resolve(s.id + ".jsonl");
+        String baseJson = new String(Files.readAllBytes(snapshot), StandardCharsets.UTF_8);
+        assertFalse("首次保存为纯快照，尚无日志", Files.exists(journal));
+
+        s.messages.add(Message.user("只追加的新消息"));
+        store.save(s);
+        assertTrue("第二次保存应产生 JSONL", Files.exists(journal));
+        assertEquals("追加不得重写整份快照", baseJson,
+                new String(Files.readAllBytes(snapshot), StandardCharsets.UTF_8));
+        Session loaded = store.load(s.id);
+        assertEquals(6, loaded.messages.size());
+        assertEquals("只追加的新消息", loaded.messages.get(5).content);
+        assertEquals(s.persistRevision, loaded.persistRevision);
+    }
+
+    @Test
+    public void incrementalSave_appendsMetadataWithoutMessages() throws Exception {
+        Path dir = tmp.getRoot().toPath().resolve("incremental-meta");
+        SessionStore store = new SessionStore(dir);
+        Session s = makeSession();
+        store.save(s);
+        String baseJson = new String(Files.readAllBytes(dir.resolve(s.id + ".json")), StandardCharsets.UTF_8);
+        s.title = "只改标题";
+        s.pinned = true;
+        s.lastActivityAt = 123456789L;
+        store.save(s);
+        assertEquals(baseJson, new String(Files.readAllBytes(dir.resolve(s.id + ".json")), StandardCharsets.UTF_8));
+        Session loaded = store.load(s.id);
+        assertEquals("只改标题", loaded.title);
+        assertTrue(loaded.pinned);
+        assertEquals(123456789L, loaded.lastActivityAt);
+        assertEquals(5, loaded.messages.size());
+    }
+
+    @Test
+    public void tornJournalTail_isIgnoredWhileCompleteRecordsRemain() throws Exception {
+        Path dir = tmp.getRoot().toPath().resolve("incremental-torn");
+        SessionStore store = new SessionStore(dir);
+        Session s = makeSession();
+        store.save(s);
+        s.messages.add(Message.user("第一条完整增量"));
+        store.save(s);
+        s.messages.add(Message.user("第二条完整增量"));
+        store.save(s);
+        Path journal = dir.resolve(s.id + ".jsonl");
+        Files.write(journal, "{\"_type\":\"delta\",\"persistRevision\":99,\"messages\":[".getBytes(StandardCharsets.UTF_8),
+                java.nio.file.StandardOpenOption.APPEND);
+        Session loaded = store.load(s.id);
+        assertEquals(7, loaded.messages.size());
+        assertEquals("第二条完整增量", loaded.messages.get(6).content);
+    }
+
+    @Test
+    public void nonAppendChange_fallsBackToFullSnapshot() throws Exception {
+        Path dir = tmp.getRoot().toPath().resolve("incremental-replace");
+        SessionStore store = new SessionStore(dir);
+        Session s = makeSession();
+        store.save(s);
+        s.messages.add(Message.user("将被压缩移除"));
+        store.save(s);
+        assertTrue(Files.exists(dir.resolve(s.id + ".jsonl")));
+        s.messages.remove(s.messages.size() - 1);
+        s.messages.add(Message.user("压缩后的新历史"));
+        store.save(s);
+        assertFalse("前缀变化必须重写快照并清空旧日志", Files.exists(dir.resolve(s.id + ".jsonl")));
+        Session loaded = store.load(s.id);
+        assertEquals(s.messages.size(), loaded.messages.size());
+        assertEquals("压缩后的新历史", loaded.messages.get(loaded.messages.size() - 1).content);
+    }
+
+    @Test
+    public void incrementalSave_snapshotsPeriodically() throws Exception {
+        Path dir = tmp.getRoot().toPath().resolve("incremental-compact");
+        SessionStore store = new SessionStore(dir);
+        Session s = makeSession();
+        store.save(s);
+        for (int i = 0; i <= SessionStore.SNAPSHOT_EVERY; i++) {
+            s.messages.add(Message.user("第" + i + "条"));
+            store.save(s);
+        }
+        assertFalse("达到周期后应重写快照并清理日志", Files.exists(dir.resolve(s.id + ".jsonl")));
+        Session loaded = store.load(s.id);
+        assertEquals(5 + SessionStore.SNAPSHOT_EVERY + 1, loaded.messages.size());
+        assertEquals("第" + SessionStore.SNAPSHOT_EVERY + "条",
+                loaded.messages.get(loaded.messages.size() - 1).content);
+    }
+
+    @Test
+    public void incrementalImages_areExternalizedAndHydratedAfterReplay() throws Exception {
+        Path dir = tmp.getRoot().toPath().resolve("incremental-images");
+        SessionStore store = new SessionStore(dir);
+        Session s = Session.create(tmp.getRoot().getPath(), "vision");
+        com.minion.core.llm.ImagePart ip = new com.minion.core.llm.ImagePart();
+        ip.mime = "image/png";
+        ip.name = "dot.png";
+        ip.base64 = java.util.Base64.getEncoder().encodeToString(new byte[] {1, 2, 3, 4, 5});
+        s.messages.add(Message.userWithImages("先存图片", Collections.singletonList(ip)));
+        store.save(s);
+        s.messages.add(Message.user("再追加普通消息"));
+        store.save(s);
+        String journal = new String(Files.readAllBytes(dir.resolve(s.id + ".jsonl")), StandardCharsets.UTF_8);
+        assertFalse("JSONL 不应包含内联 base64", journal.contains(ip.base64));
+        Session loaded = store.load(s.id);
+        assertEquals(2, loaded.messages.size());
+        assertEquals(ip.base64, loaded.messages.get(0).images.get(0).base64);
+        assertEquals(ip.asset, loaded.messages.get(0).images.get(0).asset);
+    }
+
+    @Test
+    public void delete_removesJournalToo() throws Exception {
+        Path dir = tmp.getRoot().toPath().resolve("incremental-delete");
+        SessionStore store = new SessionStore(dir);
+        Session s = makeSession();
+        store.save(s);
+        s.messages.add(Message.user("增量"));
+        store.save(s);
+        assertTrue(Files.exists(dir.resolve(s.id + ".jsonl")));
+        store.delete(s.id);
+        assertFalse(Files.exists(dir.resolve(s.id + ".jsonl")));
+    }
 }
