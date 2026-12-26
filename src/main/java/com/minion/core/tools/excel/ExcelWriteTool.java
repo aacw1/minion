@@ -60,7 +60,7 @@ public class ExcelWriteTool extends ExcelTool {
         schema.addProperty("description", "新建或覆盖 .xlsx 工作簿");
 
         JsonObject props = new JsonObject();
-        props.add("path", stringProp("目标 .xlsx 路径（相对会话 cwd；已存在则覆盖）"));
+        props.add("path", stringProp("必填：目标 .xlsx 路径（相对路径以会话当前目录为基准，也可用绝对路径；已存在则覆盖）"));
         props.add("sheets", sheetsSchema());
         schema.add("properties", props);
         JsonArray required = new JsonArray();

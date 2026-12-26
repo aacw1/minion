@@ -70,7 +70,7 @@ com.minion
 | Interruptible | 可中断等待：100ms 片轮询停止标志的 `sleep` + 200ms 分段等待工具 Future 的 `await`；主/子/压缩共用 |
 | Session | 会话状态：消息列表、统计（pendingSupplements 运行中补充队列 + pendingSupplementImages 补充图片队列，随会话落盘）；**sessionUuid**（新会话 `UUID.randomUUID()`，网关 session-id 主代理值；旧会话缺失=null 不发送、不补生成；`regenerateId` 重新生成）与 **subAgentSeq**（会话内子代理已分到的最大编号，持久递增、重启续编不复用，`regenerateId` 归 0）随会话 JSON 落盘 |
 | TodoList | 任务清单（TodoWrite 工具的后端） |
-| SystemPromptBuilder | system prompt 组装：内置提示词 → 项目主说明文件（未配置则整段不注入）→ 技能列表 → 已加载技能 |
+| SystemPromptBuilder | system prompt 组装：内置提示词 → 项目主说明文件（未配置则整段不注入）→ 技能列表 → 已加载技能；工作目录段的“工作目录之外”权限说明按注入的读/写 `BooleanSupplier` 每轮实时生成（均开/只读/只写/均关四态），`SessionManager` 传入 `Config::readAllowOutside` / `writeAllowOutside`；规则 5 与目录段明确 Edit 的 `path/oldString/newString` 三必填与“会话当前目录”相对路径基准 |
 | StatsLine | 统计行格式化：耗时 · in/out/thinking（UsageTracker 会话累计）· ctx 上下文占比（"⏱ " 前缀由 GUI 渲染层剥离为计时器图标）；formatTokens 缩写（<1000 原样/整千 "900k"/≥10 万整 k/其余 "7.8k"） |
 
 ### core/llm/
@@ -87,7 +87,7 @@ com.minion
 
 - `Tool` 接口（name/description/schema/execute/isHighRisk）→ 10 个内置实现：ReadTool、WriteTool、EditTool、GlobTool、GrepTool、BashTool、TaskTool、SkillTool、TodoWriteTool、AskUserQuestionTool
 - `ToolRegistry`：注册表（name 小写索引）；`schemas()` 生成 OpenAI function calling 格式
-- `SchemaGenerator`：Java 结构 → JSON Schema；`builder(description)` 链式 API 显式声明 string/integer/boolean 属性与必填项；旧的全 string 重载保留。内置工具顶层描述总长由 `ToolDescriptionBudgetTest` 锁定 ≤939 字符（当前 834）
+- `SchemaGenerator`：Java 结构 → JSON Schema；`builder(description)` 链式 API 显式声明 string/integer/boolean 属性与必填项；旧的全 string 重载保留。内置工具顶层描述总长由 `ToolDescriptionBudgetTest` 锁定 ≤939 字符（当前 880）
 - `ConfirmGate`：高危确认（Write 覆盖已有文件 / Edit 始终 / Bash 命中危险命令表）；确认交互经 `ConfirmUi` 接口注入（GUI 下为 GuiConfirmUi）
 - `ConfirmGate` / `ConfirmUi` 位于 `core/tools/confirm/` 子包
 - `PathsGuard`：文件工具路径限制。读工具走 `errorIfOutsideRead`（工作路径 + 额外放行目录 + 只读放行目录 + 技能目录 + 会话临时目录），写工具走 `errorIfOutside`（不含只读放行目录）；技能目录可配置为工作路径外的绝对路径。`Workspace.extraAllowedDirs()`（volatile 替换语义）放行项目级技能目录、`extraReadDirs()` 只读放行会话存储目录（`<jarDir>/session/<空间名>`，写仍拒绝）——`SessionManager.buildCtx` 按当前空间配置热更新（renameWorkspace 换目录同步替换），文件工具据此可读项目技能源文件（Read 按绝对路径读）与会话落盘文件；`inside(dir, p)` 在 dir 尚未创建时退化为规范化路径词法前缀比较（惰性创建的放行目录不误报越界，路径已存在仍走 toRealPath 真实校验）

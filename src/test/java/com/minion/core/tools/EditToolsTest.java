@@ -1,5 +1,6 @@
 package com.minion.core.tools;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.minion.core.tools.confirm.ConfirmGate;
@@ -448,5 +449,67 @@ public class EditToolsTest {
         assertTrue(edit.description().contains("唯一匹配"));
         assertTrue(edit.description().contains("replaceAll=true"));
         assertTrue(edit.description().contains("空串"));
+    }
+
+    /** Edit 必须把三个必填参数名说在顶层描述/schema 描述/字段说明里，并明确 path 可用绝对路径 */
+    @Test
+    public void edit_promptStatesRequiredParamsAndAbsolutePath() {
+        String d = edit.description();
+        assertTrue(d, d.contains("必须同时提供 path（文件路径）、oldString、newString 三个参数"));
+        JsonObject schema = edit.schema();
+        assertTrue(schema.get("description").getAsString().contains("均为必填"));
+        JsonObject props = schema.getAsJsonObject("properties");
+        String pathDesc = props.getAsJsonObject("path").get("description").getAsString();
+        assertTrue(pathDesc, pathDesc.contains("必填"));
+        assertTrue(pathDesc, pathDesc.contains("绝对路径"));
+        assertTrue(props.getAsJsonObject("oldString").get("description").getAsString().contains("必填"));
+        assertTrue(props.getAsJsonObject("newString").get("description").getAsString().contains("必填"));
+        JsonArray required = schema.getAsJsonArray("required");
+        boolean hasPath = false;
+        for (int i = 0; i < required.size(); i++) {
+            if ("path".equals(required.get(i).getAsString())) hasPath = true;
+        }
+        assertTrue("required 必须含 path", hasPath);
+
+        String wpath = write.schema().getAsJsonObject("properties").getAsJsonObject("path")
+                .get("description").getAsString();
+        assertTrue(wpath, wpath.contains("必填"));
+        assertTrue(wpath, wpath.contains("绝对路径"));
+        assertTrue(write.schema().getAsJsonObject("properties").getAsJsonObject("content")
+                .get("description").getAsString().contains("必填"));
+    }
+
+    @Test
+    public void edit_missingPath_returnsActionableErrorAndKeepsFile() throws Exception {
+        Files.write(p("b.txt"), "abc".getBytes(StandardCharsets.UTF_8));
+        ToolResult r = edit.execute(args("{\"oldString\":\"abc\",\"newString\":\"x\"}"));
+        assertFalse(r.output, r.ok);
+        assertTrue(r.output, r.output.contains("缺少必填参数: path"));
+        assertTrue(r.output, r.output.contains("{\"path\":\"src/A.java\""));
+        assertEquals("abc", new String(Files.readAllBytes(p("b.txt")), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void edit_blankNullOrWrongTypePath_isMissingNotException() throws Exception {
+        Files.write(p("b.txt"), "abc".getBytes(StandardCharsets.UTF_8));
+        for (String a : new String[]{
+                "{\"path\":null,\"oldString\":\"abc\",\"newString\":\"x\"}",
+                "{\"path\":\"\",\"oldString\":\"abc\",\"newString\":\"x\"}",
+                "{\"path\":\"  \",\"oldString\":\"abc\",\"newString\":\"x\"}",
+                "{\"path\":123,\"oldString\":\"abc\",\"newString\":\"x\"}"}) {
+            ToolResult r = edit.execute(args(a));
+            assertFalse(a, r.ok);
+            assertTrue(a + " => " + r.output, r.output.contains("缺少必填参数: path"));
+        }
+        assertEquals("abc", new String(Files.readAllBytes(p("b.txt")), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void edit_missingNewString_namesOnlyMissingField() throws Exception {
+        Files.write(p("b.txt"), "abc".getBytes(StandardCharsets.UTF_8));
+        ToolResult r = edit.execute(args("{\"path\":\"b.txt\",\"oldString\":\"abc\"}"));
+        assertFalse(r.output, r.ok);
+        assertTrue(r.output, r.output.contains("缺少必填参数: newString"));
+        assertFalse(r.output, r.output.contains("缺少必填参数: path"));
     }
 }

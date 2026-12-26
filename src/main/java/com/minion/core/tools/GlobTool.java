@@ -65,7 +65,7 @@ public class GlobTool implements Tool {
         return SchemaGenerator.objectSchema("按 glob 模式查找文件",
                 new String[][]{
                         {"pattern", "glob 模式；可写会话当前目录相对路径（如 src/**/*.java）或绝对路径"},
-                        {"path", "搜索起点目录；默认当前目录；目录外可能需确认"}},
+                        {"path", "搜索起点目录（相对路径以会话当前目录为基准；也可用绝对路径；默认当前目录）"}},
                 new String[]{"pattern"});
     }
 
@@ -148,7 +148,7 @@ public class GlobTool implements Tool {
                 if (i > 0) hint.append(", ");
                 hint.append(roots.get(i));
             }
-            hint.append("\npattern 支持绝对路径或相对工作空间（如 src/**/*.java），也支持相对搜索根的写法");
+            hint.append("\npattern 支持绝对路径或相对于会话当前目录的写法（如 src/**/*.java），也支持相对搜索根的写法");
             return ToolResult.success(WalkBudget.appendNote(hint.toString(), budgetNote));
         }
         StringBuilder sb = new StringBuilder();

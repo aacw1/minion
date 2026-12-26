@@ -26,6 +26,54 @@ public class SystemPromptBuilderTest {
         assertFalse(p.contains("/dev/null"));
     }
 
+    /** 工作目录之外的权限说明随配置（每轮 supplier 实时读取）变化：全开时明确可读写，不再声称越界被拒 */
+    @Test
+    public void build_outsideAccessHint_followsConfigEachBuild() {
+        final boolean[] flags = new boolean[2];
+        SystemPromptBuilder b = new SystemPromptBuilder("nonexistent.md", "C:/work", "C:/tmp",
+                false, null, () -> flags[0], () -> flags[1]);
+
+        flags[0] = true;
+        flags[1] = true;
+        String both = b.build(Collections.emptyList());
+        assertTrue(both, both.contains("工作目录之外同样可读写"));
+        assertTrue(both, both.contains("直接使用绝对路径"));
+        assertFalse(both, both.contains("写入/新建会被拒绝"));
+        assertFalse(both, both.contains("修改/新建将被拒绝"));
+
+        flags[0] = true;
+        flags[1] = false;
+        String readOnly = b.build(Collections.emptyList());
+        assertTrue(readOnly, readOnly.contains("工作目录之外可读取"));
+        assertTrue(readOnly, readOnly.contains("工作目录之外的写入/新建会被拒绝"));
+        assertFalse(readOnly, readOnly.contains("同样可读写"));
+
+        flags[0] = false;
+        flags[1] = true;
+        String writeOnly = b.build(Collections.emptyList());
+        assertTrue(writeOnly, writeOnly.contains("工作目录之外可写入/新建"));
+        assertTrue(writeOnly, writeOnly.contains("可能弹出确认"));
+
+        flags[0] = false;
+        flags[1] = false;
+        String none = b.build(Collections.emptyList());
+        assertTrue(none, none.contains("读取可能需经系统确认"));
+        assertTrue(none, none.contains("写入/新建会被拒绝"));
+        assertFalse(none, none.contains("已配置允许"));
+    }
+
+    /** Edit 必填三个参数写进系统规则；路径基准澄清为会话当前目录（Bash 纯 cd 后可变） */
+    @Test
+    public void build_editRuleRequiresThreeParams_andCwdSemantics() {
+        String p = new SystemPromptBuilder("nonexistent.md", "C:/work", "C:/tmp")
+                .build(Collections.emptyList());
+        assertTrue(p, p.contains("Edit 必须同时提供 path（文件路径）、oldString（原文片段）、newString（替换文本）三个参数"));
+        assertTrue(p, p.contains("含空白/缩进"));
+        assertTrue(p, p.contains("会话当前目录初始为工作目录"));
+        assertTrue(p, p.contains("Bash 纯 cd 后可改变"));
+        assertTrue(p, p.contains("文件工具的 path 可写绝对路径或相对路径"));
+    }
+
     /** 空输出占位开关：开启时追加第 9 条规则（占位含义说明），关闭时不追加 */
     @Test
     public void build_emptyOutputPlaceholder_togglesRule() {

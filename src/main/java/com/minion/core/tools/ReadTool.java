@@ -62,7 +62,7 @@ public class ReadTool implements Tool {
     @Override
     public JsonObject schema() {
         return SchemaGenerator.builder("读取文件内容")
-                .string("path", "文件路径（相对会话当前目录）")
+                .string("path", "必填：文件路径（相对路径以会话当前目录为基准；也可用绝对路径）")
                 .integer("offset", "起始行（0-based，默认 0）")
                 .integer("limit", "最多读取行数（默认 " + DEFAULT_LIMIT + "）")
                 .booleanProp("lineNumbers", "输出行号（默认 false）")

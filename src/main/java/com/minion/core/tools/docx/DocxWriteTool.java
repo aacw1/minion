@@ -51,7 +51,7 @@ public class DocxWriteTool extends DocxTool {
         schema.addProperty("type", "object");
         schema.addProperty("description", "用 Markdown 新建或覆盖 .docx");
         JsonObject props = new JsonObject();
-        props.add("path", stringProp("目标 .docx 路径（相对会话 cwd；已存在则覆盖）"));
+        props.add("path", stringProp("必填：目标 .docx 路径（相对路径以会话当前目录为基准，也可用绝对路径；已存在则覆盖）"));
         props.add("markdown", stringProp("Markdown 正文（支持标题/列表/表格/粗斜体/代码块/引用/分隔线/分页标记）"));
         props.add("title", stringProp("可选文档标题（居中 22pt 黑体）"));
         props.add("fontSize", numberProp("正文字号（pt），默认 11，范围 "

@@ -430,4 +430,17 @@ public class ExcelToolTest {
         assertTrue(r.output, r.output.contains("公式非法"));
         assertTrue(r.output, r.output.contains("A1"));
     }
+
+    /** path 字段统一说明必填/绝对路径/会话当前目录；描述不再用 cwd 缩写 */
+    @Test
+    public void pathSchemaSaysRequiredAndAbsolute() {
+        for (ExcelTool t : new ExcelTool[]{read, write, edit}) {
+            String d = t.schema().getAsJsonObject("properties").getAsJsonObject("path")
+                    .get("description").getAsString();
+            assertTrue(t.name() + ": " + d, d.contains("必填"));
+            assertTrue(t.name() + ": " + d, d.contains("绝对路径"));
+            assertTrue(t.name() + ": " + d, d.contains("会话当前目录"));
+            assertFalse(t.name() + " 描述不应再用 cwd 缩写", t.description().contains("cwd"));
+        }
+    }
 }

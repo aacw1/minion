@@ -51,7 +51,7 @@ public class DocxEditTool extends DocxTool {
         schema.addProperty("type", "object");
         schema.addProperty("description", "修改已有 .docx 并保存");
         JsonObject props = new JsonObject();
-        props.add("path", stringProp("已存在的 .docx 路径（相对会话 cwd）"));
+        props.add("path", stringProp("必填：已存在的 .docx 路径（相对路径以会话当前目录为基准，也可用绝对路径）"));
         props.add("replace", replaceSchema());
         props.add("tableCells", tableCellsSchema());
         props.add("appendMarkdown", stringProp("追加到文末的 Markdown（可选；语法同 DocxWrite）"));

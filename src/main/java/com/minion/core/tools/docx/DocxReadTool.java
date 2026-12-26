@@ -47,7 +47,7 @@ public class DocxReadTool extends DocxTool {
     @Override
     public String description() {
         return "读取 Word 文档（.docx）的正文、标题、列表与表格，返回带结构的 Markdown。"
-                + "path 为文件路径（相对会话当前目录）；includeHeaderFooter=true 时附带页眉/页脚文本；"
+                + "path 为文件路径（相对会话当前目录或绝对路径）；includeHeaderFooter=true 时附带页眉/页脚文本；"
                 + "maxChars 控制输出上限（默认 " + DEFAULT_MAX_CHARS + "，最大 " + MAX_MAX_CHARS + "）。"
                 + "标题输出 #…######，列表保留项目/编号，表格输出 GFM 表格（表头行）。"
                 + "读取不修改文件；旧版 .doc 与含宏 .docm 不支持，请先另存为 .docx。"
@@ -60,7 +60,7 @@ public class DocxReadTool extends DocxTool {
         schema.addProperty("type", "object");
         schema.addProperty("description", "读取 .docx 为 Markdown 结构");
         JsonObject props = new JsonObject();
-        props.add("path", stringProp("Word 文件路径（.docx；相对会话 cwd）"));
+        props.add("path", stringProp("必填：Word 文件路径（.docx；相对路径以会话当前目录为基准，也可用绝对路径）"));
         props.add("includeHeaderFooter", boolProp("是否附带页眉/页脚文本，默认 false"));
         props.add("maxChars", intProp("输出字符上限，默认 " + DEFAULT_MAX_CHARS
                 + "，范围 " + MIN_MAX_CHARS + "-" + MAX_MAX_CHARS));

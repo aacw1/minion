@@ -254,6 +254,9 @@ public class FileToolsTest {
         assertTrue(props.getAsJsonObject("offset").has("description"));
         assertTrue(props.getAsJsonObject("limit").has("description"));
         assertTrue(props.getAsJsonObject("lineNumbers").has("description"));
+        String pathDesc = props.getAsJsonObject("path").get("description").getAsString();
+        assertTrue(pathDesc, pathDesc.contains("必填"));
+        assertTrue(pathDesc, pathDesc.contains("绝对路径"));
     }
 
     /** 目录内文件列举（测试辅助） */
@@ -620,7 +623,7 @@ public class FileToolsTest {
         assertTrue(r.output, r.ok);
         assertTrue(r.output, r.output.contains("未找到匹配文件"));
         assertTrue(r.output, r.output.contains("搜索根"));
-        assertTrue(r.output, r.output.contains("相对工作空间"));
+        assertTrue(r.output, r.output.contains("相对于会话当前目录"));
     }
 
     @Test
@@ -629,6 +632,9 @@ public class FileToolsTest {
         assertTrue(props.getAsJsonObject("pattern").has("description"));
         assertTrue(props.getAsJsonObject("path").has("description"));
         assertTrue(glob.description().contains("绝对路径")); // 描述写清 pattern 基准（提示词层）
+        String pathDesc = props.getAsJsonObject("path").get("description").getAsString();
+        assertTrue(pathDesc, pathDesc.contains("绝对路径"));
+        assertFalse("不再声称目录外可能需确认: " + pathDesc, pathDesc.contains("可能需确认"));
     }
 
     @Test
@@ -642,6 +648,7 @@ public class FileToolsTest {
             assertTrue(name + " 必须有字段说明", props.getAsJsonObject(name).has("description"));
         }
         assertTrue(grep.description().contains("会话当前目录"));
+        assertTrue(props.getAsJsonObject("path").get("description").getAsString().contains("绝对路径"));
     }
 
     // ---- 「有权限路径」文件不存在：不加越界拒绝提示（放行目录未创建 / 开关开 / 会话放行） ----

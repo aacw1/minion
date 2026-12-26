@@ -303,12 +303,14 @@ public class SessionManager {
                 LlmClient llm = scoped(newLlm(mc), s.sessionUuid);
                 ContextManager cm = new ContextManager(mc.maxContextTokens, llm,
                         TokenCounter.estimate(new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
-                                tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills)
+                                tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills,
+                                config::readAllowOutside, config::writeAllowOutside)
                                 .build(sk.skills)));
                 SessionController controller = new SessionController();
                 AgentLoop loop = new AgentLoop(llm, newRegistry(ctx, s.id),
                         new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
-                                tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills),
+                                tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills,
+                                config::readAllowOutside, config::writeAllowOutside),
                         ctx.confirmGate, controller, cm, ctx.workspace, s);
                 loop.emptyOutputPlaceholder = config.emptyOutputPlaceholder(); // 工具空输出占位开关注入
                 loop.setAllSkills(sk.skills); // 会话级快照：本会话独享、不可变
@@ -496,12 +498,14 @@ public class SessionManager {
         String projSkills = projectSkillsDirOf(currentWorkspaceName);
         ContextManager cm = new ContextManager(mc.maxContextTokens, llm,
                 TokenCounter.estimate(new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
-                        tmpDirOf(s.id).toString(), config.emptyOutputPlaceholder(), projSkills)
+                        tmpDirOf(s.id).toString(), config.emptyOutputPlaceholder(), projSkills,
+                        config::readAllowOutside, config::writeAllowOutside)
                         .build(sk.skills)));
         SessionController controller = new SessionController();
         AgentLoop loop = new AgentLoop(llm, newRegistry(ctx, s.id),
                 new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
-                        tmpDirOf(s.id).toString(), config.emptyOutputPlaceholder(), projSkills),
+                        tmpDirOf(s.id).toString(), config.emptyOutputPlaceholder(), projSkills,
+                        config::readAllowOutside, config::writeAllowOutside),
                 ctx.confirmGate, controller, cm, ctx.workspace, s);
         loop.emptyOutputPlaceholder = config.emptyOutputPlaceholder(); // 工具空输出占位开关注入
         loop.setAllSkills(sk.skills);   // 会话级快照：本会话独享、不可变

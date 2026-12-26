@@ -6,6 +6,8 @@ import com.minion.core.tools.confirm.ConfirmGate;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -37,16 +39,17 @@ public class EditTool implements Tool {
 
     @Override
     public String description() {
-        return "在已有文本中按字面量替换（非正则），保留原编码与换行。"
-                + "oldString 默认须唯一匹配；多处匹配设 replaceAll=true；newString 为空串表示删除。";
+        return "编辑已有文本文件；必须同时提供 path（文件路径）、oldString、newString 三个参数。"
+                + "按字面量替换（非正则），保留原编码与换行；oldString 默认须唯一匹配，"
+                + "多处匹配设 replaceAll=true，newString 为空串表示删除。";
     }
 
     @Override
     public JsonObject schema() {
-        return SchemaGenerator.builder("编辑已有文本文件")
-                .string("path", "已有文件路径（相对会话当前目录）")
-                .string("oldString", "待替换的字面量（不能为空；非正则）")
-                .string("newString", "替换后的字面量；空串表示删除")
+        return SchemaGenerator.builder("编辑已有文本文件（path、oldString、newString 均为必填）")
+                .string("path", "必填：要编辑的已有文件路径（相对路径以会话当前目录为基准；也可用绝对路径）")
+                .string("oldString", "必填：待替换的原文字面量（不能为空；非正则；须与文件原文精确匹配，含空白与缩进）")
+                .string("newString", "必填：替换后的字面量；空串表示删除（不能省略该参数）")
                 .booleanProp("replaceAll", "是否替换全部匹配，默认 false；oldString 多处匹配时必须为 true")
                 .required("path", "oldString", "newString")
                 .build();
@@ -57,8 +60,15 @@ public class EditTool implements Tool {
 
     @Override
     public ToolResult execute(JsonObject args) throws IOException {
-        if (!args.has("path") || !args.has("oldString") || !args.has("newString")) {
-            return ToolResult.error("缺少 path/oldString/newString 参数");
+        if (args == null) args = new JsonObject();
+        List<String> missing = new ArrayList<String>();
+        if (!isString(args, "path") || args.get("path").getAsString().trim().isEmpty()) missing.add("path");
+        if (!isString(args, "oldString")) missing.add("oldString");
+        if (!isString(args, "newString")) missing.add("newString");
+        if (!missing.isEmpty()) {
+            return ToolResult.error("缺少必填参数: " + String.join("、", missing)
+                    + "。Edit 必须同时提供 path（文件路径）、oldString（原文片段）、newString（替换文本，可为空串）三个参数。"
+                    + "例如 {\"path\":\"src/A.java\",\"oldString\":\"旧文本\",\"newString\":\"新文本\"}；请补全后重试。");
         }
         Path p = PathsGuard.resolve(workspace.cwd().toString(), args.get("path").getAsString());
         // T8 约定：存在性/目录检查在守卫之前；守卫的 toRealPath 对不存在的路径会误报越界
@@ -70,7 +80,9 @@ public class EditTool implements Tool {
         }
 
         String oldString = args.get("oldString").getAsString();
-        if (oldString.isEmpty()) return ToolResult.error("oldString 不能为空");
+        if (oldString.isEmpty()) {
+            return ToolResult.error("oldString 不能为空：请提供要替换的原文字面量（非正则）");
+        }
         String newString = args.get("newString").getAsString();
 
         // 锁覆盖"读-改-写"全周期：同一轮里的多个 tool_call 会并行执行（AgentLoop:661-665），
@@ -125,6 +137,12 @@ public class EditTool implements Tool {
         } finally {
             lock.unlock();
         }
+    }
+
+    /** 参数必须是 JSON 字符串（null/缺失/数字等均返回 false，交缺参提示统一自纠） */
+    private static boolean isString(JsonObject args, String key) {
+        return args.has(key) && args.get(key).isJsonPrimitive()
+                && args.get(key).getAsJsonPrimitive().isString();
     }
 
     private static int countOccurrences(String s, String sub) {

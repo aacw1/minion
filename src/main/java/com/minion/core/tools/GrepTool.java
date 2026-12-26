@@ -69,7 +69,7 @@ public class GrepTool implements Tool {
     public JsonObject schema() {
         return SchemaGenerator.builder("正则搜索文件内容")
                 .string("pattern", "Java 正则表达式（按行匹配）")
-                .string("path", "搜索起点（相对会话当前目录；默认当前目录）")
+                .string("path", "搜索起点（相对路径以会话当前目录为基准；也可用绝对路径；默认当前目录）")
                 .booleanProp("ignoreCase", "是否忽略大小写，默认 false")
                 .integer("maxResults", "最多显示条数，默认及上限 " + MAX_RESULTS)
                 .required("pattern")

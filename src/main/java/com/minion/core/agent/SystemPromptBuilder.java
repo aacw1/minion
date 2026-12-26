@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /** 系统提示词组装：内置提示 → 项目介绍(project.md) → 技能目录（路由引导，正文经 Skill 工具按需注入） */
 public class SystemPromptBuilder {
@@ -19,8 +20,9 @@ public class SystemPromptBuilder {
           + "2.用户指令不明确、信息不足或存在多种可能理解时，不要猜测用户意图直接行动，先列出需要补充的问题，调用 AskUserQuestion 工具向用户提问，等待用户回答后再行动；" +
              "逐一提问，每次只问一个问题，用选择题优先，选项最后有个其他请补充。"
           + "3.完成需要用户审查的产出（如设计文档、实施计划、关键方案）后，必须先调用 AskUserQuestion 请求审查确认，未获批准不得继续下一步。\n"
-          + "4.使用工具前先想清楚目标，避免无谓调用；Bash 命令在项目工作目录下执行。\n"
-          + "5.修改文件前先 Read 确认当前内容；Edit 必须精确匹配原文。\n"
+          + "4.使用工具前先想清楚目标，避免无谓调用；Bash 命令在会话当前目录下执行。\n"
+          + "5.修改文件前先 Read 确认当前内容；Edit 必须同时提供 path（文件路径）、oldString（原文片段）、"
+          + "newString（替换文本）三个参数，且 oldString 须与原文精确匹配（含空白/缩进）。\n"
           + "6.复杂任务可用 task 工具派发子 agent 并行处理；子 agent 报告会自动落盘并只返回正文（超 8000 字符截断）"
           + "与完整报告的绝对路径——不要重复落盘，需要细节时用 Read 读取该路径。\n"
           + "7.涉及删除/覆盖等破坏性操作时，等待用户确认（系统会拦截）。\n"
@@ -35,6 +37,9 @@ public class SystemPromptBuilder {
     private final boolean emptyOutputPlaceholder;
     /** 项目级技能目录绝对路径（可空=未配置，不输出目录说明行） */
     private final String projectSkillsDir;
+    /** 工作区外读/写是否放行（每轮 build 时实时读取；null 视为不允许）——权限提示随配置变化 */
+    private final BooleanSupplier readAllowOutside;
+    private final BooleanSupplier writeAllowOutside;
 
     public SystemPromptBuilder(String projectMdPath) { this(projectMdPath, null, null); }
 
@@ -51,11 +56,19 @@ public class SystemPromptBuilder {
 
     public SystemPromptBuilder(String projectMdPath, String workDir, String tmpDir,
                                boolean emptyOutputPlaceholder, String projectSkillsDir) {
+        this(projectMdPath, workDir, tmpDir, emptyOutputPlaceholder, projectSkillsDir, null, null);
+    }
+
+    public SystemPromptBuilder(String projectMdPath, String workDir, String tmpDir,
+                               boolean emptyOutputPlaceholder, String projectSkillsDir,
+                               BooleanSupplier readAllowOutside, BooleanSupplier writeAllowOutside) {
         this.projectMdPath = projectMdPath;
         this.workDir = workDir;
         this.tmpDir = tmpDir;
         this.emptyOutputPlaceholder = emptyOutputPlaceholder;
         this.projectSkillsDir = projectSkillsDir;
+        this.readAllowOutside = readAllowOutside;
+        this.writeAllowOutside = writeAllowOutside;
     }
 
     public String build(List<Skill> allSkills) {
@@ -67,10 +80,11 @@ public class SystemPromptBuilder {
         if (workDir != null && !workDir.trim().isEmpty()) {
             sb.append("\n\n=== 当前工作目录 ===\n")
               .append("工作目录: ").append(workDir).append("\n")
-              .append("- 工具的相对路径与 Bash 命令均以工作目录为基准；不要猜测或编造其他项目路径。\n")
-              .append("- 搜索类工具的 pattern 可写相对工作目录的形式（如 src/**/*.java），也支持绝对路径。\n")
-              .append("- 不确定当前目录时，用 Bash 执行 pwd 查看。\n")
-              .append("- 工作目录之外：读取需经系统授权确认；修改/新建将被拒绝。确需访问外部路径时说明用途，等待系统确认。\n");
+              .append("- 会话当前目录初始为工作目录；文件工具的相对路径均以会话当前目录为基准，")
+              .append("Bash 纯 cd 后可改变，不确定时用 Bash 执行 pwd 查看，不要猜测或编造路径。\n")
+              .append("- 文件工具的 path 可写绝对路径或相对路径；搜索类工具的 pattern 可写相对会话当前目录的形式")
+              .append("（如 src/**/*.java），也支持绝对路径。\n")
+              .append(outsideAccessLine()).append("\n");
             if (tmpDir != null && !tmpDir.trim().isEmpty()) {
                 sb.append("- 临时文件（调试输出、中间结果、工具超限落盘等）统一放到 ").append(tmpDir)
                   .append(" 目录，不要在工作空间创建临时文件；该目录可自由读写，无需授权确认。\n")
@@ -95,6 +109,26 @@ public class SystemPromptBuilder {
             }
         }
         return sb.toString();
+    }
+
+    /** 工作目录之外的可访问范围（随当前权限配置生成，与 PathsGuard/ConfirmGate 的判定口径一致） */
+    private String outsideAccessLine() {
+        boolean read = readAllowOutside != null && readAllowOutside.getAsBoolean();
+        boolean write = writeAllowOutside != null && writeAllowOutside.getAsBoolean();
+        if (read && write) {
+            return "- 工作目录之外同样可读写（已配置允许）：直接使用绝对路径即可（文件工具 path、Grep/Glob 的 path）；"
+                    + "无需先 cd，也不要用 Bash 绕过文件工具。若系统弹出确认，等待结果即可。";
+        }
+        if (read) {
+            return "- 工作目录之外可读取（已配置允许）：Read/Grep/Glob 等直接使用绝对路径；"
+                    + "工作目录之外的写入/新建会被拒绝，不要尝试绕过。";
+        }
+        if (write) {
+            return "- 工作目录之外可写入/新建（已配置允许，可能弹出确认）；"
+                    + "读取工作目录之外的文件可能需确认，等待结果即可。";
+        }
+        return "- 工作目录之外：读取可能需经系统确认，写入/新建会被拒绝；"
+                + "确需访问外部路径时说明用途，按系统确认结果处理。";
     }
 
     static String loadProjectMd(String path) {

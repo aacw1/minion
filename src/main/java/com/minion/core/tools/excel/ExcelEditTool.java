@@ -46,7 +46,7 @@ public class ExcelEditTool extends ExcelTool {
         schema.addProperty("description", "修改已有 Excel 文件并保存");
 
         JsonObject props = new JsonObject();
-        props.add("path", stringProp("已存在的 .xlsx / .xls 路径（相对会话 cwd）"));
+        props.add("path", stringProp("必填：已存在的 .xlsx / .xls 路径（相对路径以会话当前目录为基准，也可用绝对路径）"));
         props.add("sheet", stringProp("工作表名或 1-based 序号；配合 createSheet 可按名称新建"));
         props.add("updates", updatesSchema());
         JsonObject append = new JsonObject();
