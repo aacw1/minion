@@ -1,4 +1,4 @@
-﻿# minion 可优化清单（2026-12-26 代码 × DeepSeek Harness 对照审查）
+# minion 可优化清单（2026-12-26 代码 × DeepSeek Harness 对照审查）
 
 > **审查基线**：`main` 的 `b40f058`（2026-12-26 13:08 +08:00）。
 > **审查日期**：2026-12-26。  
@@ -160,6 +160,13 @@
 **全量验证（含 C-10 子代理主线收口）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped**；活动日志展开后再次全量回归同样通过。
 
 **全量验证（含 C-10、B-07 写线程、B-08 取消窗口）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped**。
+
+**第十一批（用户确认：按 HTML 预览实现 C-10 停靠面板 + 完成 D-01 JSONL）**
+
+- **C-10（JavaFX 停靠面板）**：新增 `ActivityPane`，把原右上角浮层改为正文右侧 388px 固定停靠列（`HBox(chatHost, activityPane)`），打开时聊天区收窄不遮挡；顶栏按钮显示活动数量、打开态高亮；头部实时统计运行/完成/失败；提供全部/运行中/完成/失败筛选；点击条目展开/收起该子代理最近日志（完成显示最终报告、失败显示失败详情）；每秒 FX Timeline 刷新运行耗时（`mm:ss`）与状态；保留焦点/无障碍文本、切会话自动收起、空态与图例。实现对应 `docs/previews/c10-activity-preview.html` 的右侧活动面板效果（HTML 主线里的分组摘要块仍由既有主线子代理开始/完成摘要行体现，详细日志与实时状态在右侧面板）。
+- **D-01（JSONL 增量 + 周期快照）**：`SessionStore.save` 首次/结构变化写 `<id>.json` 原子快照（`Session.persistRevision` 写入修订号）；后续保存只把完整元数据 + 新增消息切片追加到 `<id>.jsonl`，不重写整份快照。消息前缀指纹变化（压缩/替换/缩短）或每 20 条增量自动回退全量快照并清理日志；截断/损坏日志尾部按最后完整记录停止重放；`load` 先读快照再按连续修订重放，图片序列化走资产外置且增量不内联 base64；删除清理 `.jsonl`。新增 7 个 SessionStore 回归（增量追加不改快照、元数据增量、截断尾部、前缀回退快照、周期压缩、增量图片资产、删除清理）。
+
+**全量验证（第十一批后）**：`mvn -o test -q` → **128 suites / 1453 tests，0 failures/errors/skipped**。
 
 ---
 
