@@ -70,6 +70,7 @@ public class TitleBar extends HBox {
         gear.getStyleClass().add("icon-btn");
         gear.setTooltip(new Tooltip("设置"));
         gear.setAccessibleText("设置");
+        gear.setFocusTraversable(false); // 标题栏窗口按钮仅指针交互，不进入键盘遍历/不接收鼠标聚焦
         gear.setOnAction(e -> openSettings.run());
 
         Button min = new Button();
@@ -77,6 +78,7 @@ public class TitleBar extends HBox {
         min.getStyleClass().add("icon-btn");
         min.setTooltip(new Tooltip("最小化"));
         min.setAccessibleText("最小化");
+        min.setFocusTraversable(false);
         min.setOnAction(e -> stage.setIconified(true));
 
         max = new Button();
@@ -84,6 +86,7 @@ public class TitleBar extends HBox {
         max.getStyleClass().add("icon-btn");
         max.setTooltip(new Tooltip("最大化"));
         max.setAccessibleText("最大化");
+        max.setFocusTraversable(false);
         max.setOnAction(e -> toggleMaximize()); // 手动最大化（不挡任务栏）
 
         Button close = new Button();
@@ -91,6 +94,7 @@ public class TitleBar extends HBox {
         close.getStyleClass().addAll("icon-btn", "close");
         close.setTooltip(new Tooltip("关闭"));
         close.setAccessibleText("关闭");
+        close.setFocusTraversable(false);
         close.setOnAction(e -> confirmClose.run());
 
         getChildren().addAll(brand, spacer, modelPill, gear, min, max, close);

@@ -11,6 +11,7 @@
 ### 运行现场修复（2026-12-26）
 
 - **快速连续切会话导致永久交替切换**（用户现场反馈）：`onSessionActivated` 的 `Platform.runLater` 延迟任务原先不校验自己是否仍对应当前会话。快速点 A、B 后，过期的 A 任务执行 `selectTab(A)` → Tab 选中监听器把 currentSession 切回 A 并再次排队；随后 B 的过期任务同理把状态切回 B，两个任务互相重新排队形成不停止的 ping-pong，同时 FX 线程不断重建视图/侧栏导致 CPU 持续升高。修复：`MainWindow` 在延迟任务开头用 `requiresAbortStaleActivation(manager.currentSession(), h)` 丢弃过期激活（当前会话不是任务对应句柄就直接 return，不绑视图、不 selectTab、不刷新侧栏）；新增 `MainWindowActivationGuardTest` 覆盖 stale=abort/current=continue。现场 `jstack` 证实 FX 线程循环执行 `onSessionActivated→chatScroll.setContent` 与侧栏 `refresh→setAll`；修复后全量 **129 suites / 1454 tests** 通过，修复版已打包并替换 `run/minion-0.1.0.jar`，旧的失控进程已停止；未自动重启 GUI，等待用户重新打开验证。
+- **右上角设置按钮无端变色**（用户现场反馈，点击活动筛选/待办栏等局部重建控件后尤为明显）：根因是内容区按钮点击会获得焦点，局部刷新替换该按钮后焦点回退/残留到标题栏窗口按钮；而标题栏按钮此前既可聚焦又被加入全局 `:focused` 橙色描边，因此任何焦点异常都会显示在设置按钮上。修复：`TitleBar` 设置/最小化/最大化/关闭统一 `focusTraversable=false`（仍可鼠标点击，保留 tooltip/accessibleText），从 CSS 移除 `.icon-btn:focused` 橙色描边；内容区键盘焦点样式保留。该修复避免局部按钮重建把关注点带到标题栏，属于整体性根因修复。
 
 ## 2. 已完成并验证
 
