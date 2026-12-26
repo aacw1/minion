@@ -2,6 +2,8 @@
 
 win7&jdk8代码开发工具，使用 java8开发，含有子 agent、工具（包含文件读写、命令执行、Excel/Word 读写）、MCP 工具扩展（stdio/SSE/Streamable HTTP）、上下文压缩、使用技能等功能。
 
+当前代码审查与优化状态见 [docs/OPTIMIZATION-CHECKLIST-2026-12-26.md](docs/OPTIMIZATION-CHECKLIST-2026-12-26.md)；旧版清单已标为历史快照。
+
 > **2026-12-26 权限契约变更**：空间外读、空间外写、跳过确认固定按开启处理；设置页已移除这三项及全部确认白名单选项。工具不再弹出高危/越界确认卡片，也不再读取 `confirm.*` 或 `paths.*.allowOutside` 旧配置键（旧文件里的键会被忽略）。下文仍出现“确认卡片/风险操作确认”的历史说明仅作变更记录，不代表当前行为。
 
 ## 启动（GUI）
