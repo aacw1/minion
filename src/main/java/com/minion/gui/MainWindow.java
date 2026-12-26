@@ -101,6 +101,7 @@ public class MainWindow {
     private WorkspaceListView wsList;
     /** 运行状态指示器（v3：正文列左缘底部 Dock 胶囊 + 已用时；仅当前激活会话运行时显示） */
     private RunningIndicator runningIndicator;
+    private Button jumpBottomButton;
     /** 指示器当前归属的会话（FX 线程）：用户点选会话后立即切换，不等 ChatView 异步绑定完成。
      *  running/压缩/重试/停止/等待等状态都从该句柄读取，避免 A 的运行态显示在 B 的视图上。 */
     private SessionHandle indicatorSession;
@@ -267,7 +268,17 @@ public class MainWindow {
         runningIndicator = new RunningIndicator();
         StackPane chatHost = new StackPane(chatScroll);
         // v3：运行指示器改底部 Dock —— 740px 正文列对齐、位于滚动层之外（不随聊天内容滚走）。
-        HBox indicatorDock = new HBox(runningIndicator);
+        jumpBottomButton = new Button("回到底部");
+        jumpBottomButton.getStyleClass().add("jump-bottom");
+        jumpBottomButton.setVisible(false);
+        jumpBottomButton.setManaged(false);
+        jumpBottomButton.setOnAction(e -> {
+            policy.forceFollow();
+            showJumpBottom(false);
+            chatScroll.setVvalue(1.0);
+        });
+        HBox indicatorDock = new HBox(runningIndicator, jumpBottomButton);
+        indicatorDock.setSpacing(8);
         indicatorDock.setAlignment(Pos.BOTTOM_LEFT);
         indicatorDock.setMinWidth(0);
         indicatorDock.setPrefWidth(740);
@@ -395,6 +406,7 @@ public class MainWindow {
                     }
                     // 会话切换重新确定滚动归属；随后缓存视图/首次打开设置 vvalue 时会据此同步。
                     policy.forceFollow();
+                    showJumpBottom(false);
                     selectTab(h);
                     if (chatView != null) chatView.rememberVvalue(chatScroll.getVvalue()); // 切走前记滚动位置
                     ChatView cached = viewCache.get(h.id);
@@ -680,6 +692,7 @@ public class MainWindow {
             if (policy.isUserPaused()) {
                 if (nv.doubleValue() >= 0.999) policy.resumeFromUserAtBottom();
             } else policy.sync(nv.doubleValue(), eps());
+            showJumpBottom(policy.isUserPaused());
         });
         // 用户向上滚即暂停追尾；用显式意图状态替代“两屏容差猜用户是否在底部”。
         chatScroll.addEventFilter(javafx.scene.input.ScrollEvent.SCROLL, e -> {
@@ -687,12 +700,19 @@ public class MainWindow {
                     && chatScroll.getContent().getLayoutBounds().getHeight()
                     > chatScroll.getViewportBounds().getHeight()) {
                 policy.pauseForUser();
+                showJumpBottom(true);
             }
         });
         chatScroll.contentProperty().addListener((obs, ov, nv) -> {
             if (ov != null) ov.layoutBoundsProperty().removeListener(contentGrew);
             if (nv != null) nv.layoutBoundsProperty().addListener(contentGrew);
         });
+    }
+
+    private void showJumpBottom(boolean show) {
+        if (jumpBottomButton == null) return;
+        jumpBottomButton.setVisible(show);
+        jumpBottomButton.setManaged(show);
     }
 
     /** 按实际渲染管线设置消息区视口缓存（见 setupAutoScroll 注释）；须在 skin/管线就绪后调用 */
