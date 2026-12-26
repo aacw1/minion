@@ -4,10 +4,10 @@
 
 ## 1. 类路径与分层
 
-- 新代码落位：工具 → `core/tools`；界面/命令 → `cli`；模型交互 → `core/llm`；通用能力 → 按职责进 core 子包
+- 新代码落位：工具 → `core/tools`；界面/命令 → `gui`；模型交互 → `core/llm`；通用能力 → 按职责进 core 子包
 - 依赖方向：`cli` 可依赖 `core` 任意包；core 内包之间经接口 + 构造注入协作；新增循环依赖须在设计文档说明理由
 - 跨包访问仅经 public 接口；工具统一实现 `Tool` 接口，不另起机制
-- 工具注册：普通工具在 `Main`；会话相关（TodoWrite/Task）在会话创建处注册
+- 工具注册：所有会话工具在 `SessionManager.newRegistry` 装配（含可插拔工具/MCP）；会话相关的 Task/AskUser/Todo/Skill 由 AgentLoop/会话创建链注册
 
 ## 2. 代码风格与质量
 
@@ -17,7 +17,7 @@
 
 ### 依赖约束
 
-- 新依赖必须 JDK8 兼容（实测字节码 major ≤52）；避免 Kotlin/重量级依赖（okhttp 长期选 3.x；唯一例外：MCP 库 aj-mcp-client 编译期依赖 okhttp 4.12 + kotlin-stdlib，全项目统一升 4.12，理由见 2026-09-01-mcp-standard-client-design.md）
+- 新依赖必须 JDK8 兼容（实测字节码 major ≤52）；避免 Kotlin/重量级依赖；当前 okhttp 已全项目统一为 4.12（与 MCP 库 aj-mcp-client 对齐）
 - 加依赖须在设计文档写明理由
 
 ### 错误处理

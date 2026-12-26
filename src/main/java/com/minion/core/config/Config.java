@@ -103,6 +103,7 @@ public class Config {
      * 除 skills.dir（新会话生效）等另有说明的键外，其它键每次使用即读内存，立即生效。
      */
     public void set(String key, String value) {
+        final String previous = props.get(key);
         props.put(key, value);
         try {
             List<String> lines = Files.exists(externalFile)
@@ -119,8 +120,22 @@ public class Config {
                 }
             }
             if (!replaced) sb.append(key).append('=').append(value).append('\n');
-            Files.write(externalFile, sb.toString().getBytes(StandardCharsets.UTF_8));
+            if (externalFile.getParent() != null) Files.createDirectories(externalFile.getParent());
+            java.nio.file.Path tmp = externalFile.resolveSibling(".mn-config-"
+                    + Long.toHexString(System.nanoTime()) + ".tmp");
+            try {
+                Files.write(tmp, sb.toString().getBytes(StandardCharsets.UTF_8));
+                try {
+                    Files.move(tmp, externalFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                    Files.move(tmp, externalFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                try { Files.deleteIfExists(tmp); } catch (IOException ignored) { }
+            }
         } catch (IOException e) {
+            if (previous == null) props.remove(key); else props.put(key, previous);
             System.err.println("[minion] 写入配置失败: " + e.getMessage());
         }
     }

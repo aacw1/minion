@@ -94,6 +94,8 @@
 
 - **A-04 余项（大字段）**：CLOB 读取限制 1,000,000 字符并标注截断；`Blob`/`byte[]` 改为限量 Base64 文本，不再输出对象哈希或整值进堆。DbExportTest 通过。
 - **C-03（部分）**：会话/工作空间列表支持 Enter/Space 激活当前选中项；主题为图标按钮、普通按钮、上传与 chip 关闭补 2px 键盘焦点描边。悬停行操作键盘直达与完整无障碍名称仍待后续。
+- **D-04（部分）**：`Config.set` 改为唯一临时文件 + 原子替换（失败降级同目录 move），写盘失败回滚内存旧值并清理 tmp，不再截断已有配置；其它 JSON store 的统一原子写和 UI 保存错误反馈仍待后续。
+- **D-09（部分）**：修正 `CONVENTIONS.md` 的 `cli` 旧路径/注册位置/okhttp 3.x、`CLAUDE.md` 的 `plugins.shutdown` 与 README 的旧 jar 体积说明；大规模 README 拆分/归档仍未完成。
 
 ---
 

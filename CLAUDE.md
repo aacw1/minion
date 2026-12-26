@@ -14,7 +14,7 @@ JDK 8 + Maven 单模块。GUI 为唯一界面（JavaFX 8，JDK 自带 jfxrt）�
 
     com.minion
     ├── Boot        自举入口（shade mainClass）：PRISM/控制台/JDK8 探测与自动切换 → Main
-    ├── Main         入口：装配配置/技能/可插拔工具/确认 UI → SessionManager → MinionApp；退出钩子统一收口（manager.shutdown + plugins.shutdown）
+    ├── Main         入口：装配配置/技能/可插拔工具/MCP → SessionManager → MinionApp；退出钩子统一收口（manager.shutdown + mcpManager.shutdown）
     ├── gui/         JavaFX 界面
     │   ├── MainWindow        主窗口（无边框自绘标题栏 TitleBar、GridPane 25%/75% 不可拖拽、ResizeHelper 缩放、状态点呼吸动画 StatusDot）
     │   ├── EmptyWorkspaceView  无工作空间引导（workspace.json 缺失/空列表时替换消息区空白占位）
