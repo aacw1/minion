@@ -45,4 +45,4 @@
 - **验证**：完成后至少 `mvn -o test -q`（全量）或相关测试类 + 编译；整理文档/非代码改动仍需确认关键事实；UI/异步/存储改动应关注历史重放、取消、关闭、并发与旧会话兼容路径。没有执行的验证不在汇报中声称通过。
 - 汇报写清：改了什么、测试命令与真实结果、已知限制；改动源码时同步更新 README/ARCHITECTURE 的必要段落。
 - 不提交用户未授权/未跟踪的文件（例如历史 v4 原型、临时截图）；不要重写历史 spec/plan 原文，若要整理先移到 archive 并更新导航。
-- 当前基线（2026-12-26）：`mvn -o test -q` → **128 suites / 1453 tests全部通过**；状态与待办在 [OPTIMIZATION-CHECKLIST-2026-12-26.md](OPTIMIZATION-CHECKLIST-2026-12-26.md)。
+- 当前基线（2026-12-26）：`mvn -o test -q` → **129 suites / 1454 tests全部通过**；状态与待办在 [OPTIMIZATION-CHECKLIST-2026-12-26.md](OPTIMIZATION-CHECKLIST-2026-12-26.md)。

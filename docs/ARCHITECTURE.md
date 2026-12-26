@@ -107,5 +107,5 @@ com.minion
 ## 8. 常量与验证
 
 - 工具并行池默认 4；`ToolBatch.STUCK_THRESHOLD=30`；压缩触发/保留/危险区阈值见 `ContextManager`；`DeepSeekClient` READ_TIMEOUT=300s、first-token=240s、重试墙钟=12min；`SessionStore.SNAPSHOT_EVERY=20`；Read 64MB/工具输出 30k/100k；MCP reconnect 超时 10s；C-10 活动最多100条/日志尾部6000字符。
-- 当前测试：`mvn -o test -q` → 128 suites / 1453 tests，0 failures/errors/skipped；`mvn -o package -DskipTests` 成功（2026-12-26）。真实外部网络/数据库/MCP/SSH 未做自动化集成；只做临时文件/mock/本地进程测试。
+- 当前测试：`mvn -o test -q` → 129 suites / 1454 tests，0 failures/errors/skipped；`mvn -o package -DskipTests` 成功（2026-12-26）。真实外部网络/数据库/MCP/SSH 未做自动化集成；只做临时文件/mock/本地进程测试。
 - 完整实施与待办见 [OPTIMIZATION-CHECKLIST-2026-12-26.md](OPTIMIZATION-CHECKLIST-2026-12-26.md)；当前使用说明见 [README.md](../README.md)。

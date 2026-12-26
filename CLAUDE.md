@@ -7,7 +7,7 @@ minion 是面向 Win7/JDK8 的单模块 JavaFX 8 桌面代码开发助手，对�
 ## 常用命令
 
 ```bash
-mvn -o test                         # 离线全量测试（本机约 128 suites / 1453 tests）
+mvn -o test                         # 离线全量测试（本机约 129 suites / 1454 tests）
 mvn -o package '-DskipTests'        # 打包 target/minion-0.1.0.jar
 java -jar target/minion-0.1.0.jar   # 或双击；Boot 自带控制台/JDK8/PRISM 自举
 ```

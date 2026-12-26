@@ -4,9 +4,13 @@
 
 ## 1. 当前基线
 
-- 源码：186 个 Java 文件；测试：128 个测试类 / **1453 个用例**。
-- 验证（2026-12-26 最新）：`mvn -o test -q` → **128 suites / 1453 tests，0 failures、0 errors、0 skipped**；`mvn -o package -DskipTests` 成功，jar 约 36.8MB。
+- 源码：186 个 Java 文件；测试：129 个测试类 / **1454 个用例**。
+- 验证（2026-12-26 最新）：`mvn -o test -q` → **129 suites / 1454 tests，0 failures、0 errors、0 skipped**；`mvn -o package -DskipTests` 成功，jar 约 36.8MB。
 - 未做真实外网/数据库/MCP/SSH 集成、低端机 soak、完整读屏/色盲实测；下文已注明具体未覆盖点。
+
+### 运行现场修复（2026-12-26）
+
+- **快速连续切会话导致永久交替切换**（用户现场反馈）：`onSessionActivated` 的 `Platform.runLater` 延迟任务原先不校验自己是否仍对应当前会话。快速点 A、B 后，过期的 A 任务执行 `selectTab(A)` → Tab 选中监听器把 currentSession 切回 A 并再次排队；随后 B 的过期任务同理把状态切回 B，两个任务互相重新排队形成不停止的 ping-pong，同时 FX 线程不断重建视图/侧栏导致 CPU 持续升高。修复：`MainWindow` 在延迟任务开头用 `requiresAbortStaleActivation(manager.currentSession(), h)` 丢弃过期激活（当前会话不是任务对应句柄就直接 return，不绑视图、不 selectTab、不刷新侧栏）；新增 `MainWindowActivationGuardTest` 覆盖 stale=abort/current=continue。现场 `jstack` 证实 FX 线程循环执行 `onSessionActivated→chatScroll.setContent` 与侧栏 `refresh→setAll`；修复后全量 **129 suites / 1454 tests** 通过，修复版已打包并替换 `run/minion-0.1.0.jar`，旧的失控进程已停止；未自动重启 GUI，等待用户重新打开验证。
 
 ## 2. 已完成并验证
 
