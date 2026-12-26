@@ -370,8 +370,16 @@
     -fx-min-height: 22; -fx-pref-height: 22;
     -fx-alignment: center;
     -fx-cursor: hand;
+    -fx-text-fill: #B8C7D9;
+    -fx-font-size: 15px;
 }
 .btn-cell:hover { -fx-background-color: #202C3B; }
+.pin-btn.pinned {
+    -fx-text-fill: #FFB49D;
+    -fx-background-color: rgba(255,138,101,0.14);
+}
+.pin-btn.pinned:hover { -fx-background-color: rgba(255,138,101,0.24); -fx-text-fill: #FFD0BD; }
+.pin-btn:hover { -fx-text-fill: #F1F5FA; }
 
 /* 工作空间行（v3）：前置圆点位 + 当前 pill；悬停时操作按钮占据 pill 位置，不挤动标题 */
 .ws-dot { -fx-fill: #FF8A65; }
@@ -765,11 +773,13 @@
 
 /* ===== 状态 / 运行指示器 ===== */
 .status-dot { -fx-fill: transparent; }
-.status-dot-running { -fx-fill: #5AD1A0; }
-/* 等待回答：AskUserQuestion 挂起（黄点优先于运行中绿点） */
+/* 运行中用 spinner（.status-slot/.status-spinner）；绿色改为“完成”：点击或操作会话后清除 */
+.status-slot { -fx-alignment: center; }
+.status-spinner { -fx-fill: transparent; -fx-stroke: #A7B7CB; -fx-stroke-width: 1.7; }
+/* 等待回答：AskUserQuestion 挂起（黄点优先于运行中 spinner） */
 .status-dot-asking { -fx-fill: #F2C46D; }
 .status-dot-failed { -fx-fill: #F07178; }
-.status-dot-unread { -fx-fill: #62A8EA; }
+.status-dot-completed { -fx-fill: #5AD1A0; }
 .running-indicator {
     -fx-spacing: 8;
     -fx-padding: 5 12 5 12;
@@ -1040,6 +1050,20 @@
 .jump-bottom:focused { -fx-border-color: #FF8A65; -fx-border-width: 2; }
 .settings-hint { -fx-text-fill: #7E8CA1; -fx-font-size: 12px; -fx-padding: 0 0 4 168; }
 .archive-toggle { -fx-text-fill: #8B98AA; -fx-font-size: 12px; -fx-padding: 0 4 0 2; }
+.sb-tool {
+    -fx-background-color: transparent;
+    -fx-background-radius: 6;
+    -fx-padding: 0;
+    -fx-min-width: 24; -fx-pref-width: 24; -fx-max-width: 24;
+    -fx-min-height: 24; -fx-pref-height: 24; -fx-max-height: 24;
+    -fx-alignment: center;
+    -fx-cursor: hand;
+}
+.sb-tool:hover { -fx-background-color: #18222F; }
+.sb-tool .icon-search, .sb-tool .icon-view { -fx-fill: #7C8BA0; }
+.sb-tool:hover .icon-search, .sb-tool:hover .icon-view { -fx-fill: #FFB49D; }
+.sb-tool.active .icon-view { -fx-fill: #FFB49D; }
+.sb-tool:focused { -fx-border-color: #FF8A65; -fx-border-width: 2; -fx-border-radius: 6; }
 .turn-fold-summary .log-body-sys { -fx-text-fill: #8798AE; -fx-font-size: 12px; -fx-cursor: hand; }
 .activity-pane { -fx-background-color: rgba(19,27,38,0.96); -fx-background-radius: 10; -fx-border-color: #2A3644; -fx-border-radius: 10; -fx-padding: 10; }
 .activity-toggle { -fx-background-color: transparent; -fx-text-fill: #AEBCCE; -fx-font-size: 12px; -fx-cursor: hand; }

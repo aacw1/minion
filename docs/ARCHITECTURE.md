@@ -59,7 +59,7 @@ com.minion
    - 流式增量通过 `AgentUi` 发到 `EventList`；`ChatView` 在 FX 合并队列刷新段，主代理最终回答在轮末转 `MarkdownAnswerView`。
    - 若模型返回工具调用：`ToolBatch` 并行执行 → `ToolOutputGate` 限制入历史长度、超长落盘 → 写 `Message.toolResult` 并持久化 `toolOk` → 交回模型继续。
    - `ContextManager` 估算/校准 token，按阈值压缩或触发硬闸；`ToolBatch` 连续失败注入止损提醒。
-4. 轮末输出统计行（`STATS`）、持久化会话、刷新 `SessionHandle` 状态；`MainWindow` 更新状态点、页签标题、未读/失败标记。出错时 `SessionController.onError` 标 `failed` 并在聊天区显示错误横幅。
+4. 轮末输出统计行（`STATS`）、持久化会话、刷新 `SessionHandle` 状态；`MainWindow` 更新状态图形（运行中 spinner、完成绿点/失败红点/提问黄点）、页签标题。出错时 `SessionController.onError` 标 `failed` 并在聊天区显示错误横幅。
 5. 用户停止：`SessionManager.stop` 设置停止标志并调用 `AgentLoop.interrupt`；已提交的工具 future 取消；未提交/取消的调用补充错误结果，半轮历史清洗；手动 `/compact` 在停止后重新运行不受旧停止标志影响。
 
 ## 4. 存储模型（D-01）
@@ -80,7 +80,7 @@ com.minion
 
 ## 5. 配置、安全与工具装配
 
-- `Config.load` 资源默认值 + jarDir 外部覆盖，首次生成 `config.properties`；`Config.set` 临时文件 + 原子替换，失败回滚并返回 false；`ui.processFold` 默认 true。`workspace.json/model.json/mcp.json/tools.json` 均走 `AtomicFiles.writeBytes` 唯一临时名原子写。
+- `Config.load` 资源默认值 + jarDir 外部覆盖，首次生成 `config.properties`；`Config.set` 临时文件 + 原子替换，失败回滚并返回 false。`workspace.json/model.json/mcp.json/tools.json` 均走 `AtomicFiles.writeBytes` 唯一临时名原子写。
 - `WorkspaceManager.load` 跳过空名坏项；缺失/非法/相对 `workDir` 按 jarDir 兜底；`WorkspacePaths.resolve` 相对项目目录解析 `projectMd/projectSkillsDir`，修复 CWD 漂移。
 - **权限**：生产始终注入恒放行 `ConfirmGate`，设置只保留技能目录、发送键、折叠开关、模型/MCP/工具管理；旧确认/越权键被忽略。空间外读写固定允许，路径守卫仍做工作目录/放行目录判断但不阻断默认权限；不再是安全沙箱。
 - **工具注册**：`SessionManager.newRegistry` 注册 Read/Write/Edit/Glob/Grep/Bash + 可插拔工具（经 `ToolPluginManager.gate` 按 `tools.json` 启用，拉模式过滤）；`AgentLoop` 构造器注册 Task/Skill/TodoWrite/AskUserQuestion；MCP 工具由 McpManager 连接成功后接入。`ToolRegistry` 的 register/get/all/schemas/contains 同步。
@@ -90,10 +90,10 @@ com.minion
 
 ## 6. 关键界面与交互约束
 
-- **C-09 过程折叠**：轮末 `ChatView.foldCompletedTurn` 将本轮≥2 张 log-tool/log-think/log-subagent 可折叠段隐藏，在原位置插入一个普通 Seg 摘要（纳入 `segs` 与 `getChildren` 同步、200 段截断、焦点治理）；重放 `ANSWER_FINAL` 同样尝试；最终回答/log-error/log-warn/系统统计/提问永不隐藏。`ui.processFold=false` 全局关闭后续摘要。中间主代理文字回复仍保留主线。
+- **C-09 过程折叠**：轮末 `ChatView.foldCompletedTurn` 将本轮≥2 张 log-tool/log-think/log-subagent 可折叠段隐藏，在原位置插入一个普通 Seg 摘要（纳入 `segs` 与 `getChildren` 同步、200 段截断、焦点治理）；重放 `ANSWER_FINAL` 同样尝试；最终回答/log-error/log-warn/系统统计/提问永不隐藏。折叠固定开启，无配置开关。中间主代理文字回复仍保留主线。
 - **C-10**：`SessionController.Activity` 由 onSubAgentStart/Thinking/Delta/ToolCall/ToolResult/Done/Notice 更新；`ActivityPane` 显示统计、筛选、卡片与日志；`ChatView.onEventFx` 过滤 `subAgentId>0` 的 THINKING/CONTENT/TOOL_RESULT 及普通 TOOL_CALL，只保留开始/完成摘要以及警告/错误/AskUserQuestion。每会话活动仅内存，面板可关闭/切会话收起。
 - **滚动**：`AutoScrollPolicy` 的 userPaused 状态与 vvalue 监听解耦；上滚暂停追尾，vvalue≥0.999 或“回到底部”按钮/新一轮发送重置。Dock 是运行指示器和回到底部按钮。
-- **输入**：`InputView` 草稿按 sessionId 独立保存（文本、光标、chips、粘贴/占位状态），bindSession 切换保存/恢复，发送同步异常回滚；图片编码后台线程，回来校验当前会话及数量；基础设置与模型切换即时生效。
+- **输入**：`InputView` 草稿按 sessionId 独立保存（文本、光标、chips、粘贴/占位状态），bindSession 切换保存/恢复，发送同步异常回滚；图片编码后台线程，回来校验当前会话及数量；基础设置与模型切换即时生效。基础设置只保留技能目录、发送键两行（技能/发送键提示保留），不再有分组标题、显示开关或访问策略说明。
 
 ## 7. 扩展点
 

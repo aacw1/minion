@@ -648,8 +648,10 @@ public class SessionManager {
     public SessionHandle currentSession() { return currentSession; }
 
     public void renameSession(SessionHandle h, String newTitle) {
+        if (h == null || h.deleted) return;
         h.title = newTitle;
         h.session.title = newTitle;
+        clearCompletedIndicator(h);
         persistAsync(h);
         notifyTitleChanged(h);
     }
@@ -658,12 +660,14 @@ public class SessionManager {
     public void toggleSessionPinned(SessionHandle h) {
         if (h == null || h.deleted) return;
         h.session.pinned = !h.session.pinned;
+        clearCompletedIndicator(h);
         persistAsync(h);
     }
 
     public void toggleSessionArchived(SessionHandle h) {
         if (h == null || h.deleted) return;
         h.session.archived = !h.session.archived;
+        clearCompletedIndicator(h);
         persistAsync(h);
     }
 
@@ -692,13 +696,30 @@ public class SessionManager {
     public void activateSession(SessionHandle h) {
         if (h.deleted) return; // 已删句柄不可再激活（防已删会话残留激活态/后续 send 落空）
         if (!h.workspaceName.equals(currentWorkspaceName)) return; // 非当前工作空间的句柄不激活
-        if (currentSession == h) return; // 重复激活（页签选中/左侧点击重叠）幂等跳过，避免重放闪烁
+        if (currentSession == h) { // 重复激活：不重放闪烁，但点击当前会话也要清掉完成绿点/失败红点
+            markViewed(h);
+            return;
+        }
         if (currentSession != null) currentSession.controller.eventList().setActive(false, null);
         currentSession = h;
-        h.failed = false;
-        h.unreadDone = false;
+        markViewed(h);
         h.controller.eventList().setActive(true, null);
         notifyActivated(h);
+    }
+
+    /** 点击/激活会话后清除完成/失败提示并刷新页签/侧栏状态图形。 */
+    private void markViewed(SessionHandle h) {
+        boolean changed = h.failed || h.unreadDone;
+        h.failed = false;
+        h.unreadDone = false;
+        if (changed) notifyRunningChanged(h, h.running);
+    }
+
+    /** 对会话做重命名/置顶/归档操作后只清除绿色“完成”提示（不擅改失败红点）。 */
+    private void clearCompletedIndicator(SessionHandle h) {
+        if (!h.unreadDone) return;
+        h.unreadDone = false;
+        notifyRunningChanged(h, h.running);
     }
 
     /** 取消激活态（关闭激活中会话的页签时调用）：
@@ -912,9 +933,12 @@ public class SessionManager {
                             try { ctx.store.delete(h.id); }
                             catch (Exception e) { notifyError("删除会话文件失败: " + e.getMessage()); }
                         }
+                        boolean stopped = h.stopRequested;
                         h.running = false;
-                        if (!h.deleted && h != currentSession) {
-                            if (h.failed) h.unreadDone = false; else h.unreadDone = true;
+                        if (!h.deleted) {
+                            // 运行中显示转圈；正常结束显示绿色“完成”圆点，点击会话或执行会话操作后清除；
+                            // 失败保持红点、用户主动停止不算完成，均不显示绿色。
+                            if (h.failed || stopped) h.unreadDone = false; else h.unreadDone = true;
                         }
                         h.stopRequested = false; // 运行结束：停止态复位（含中断/异常路径）
                         if (h.askPending) { // 中断路径 onAskUserDone 不回调，此处兜底复位
@@ -926,6 +950,8 @@ public class SessionManager {
                     }
                 } catch (Exception e) {
                     h.running = false;
+                    h.failed = true;
+                    h.unreadDone = false;
                     if (h.askPending) { // 中断路径 onAskUserDone 不回调，此处兜底复位
                         h.askPending = false;
                         h.askQuestion = null;

@@ -73,6 +73,10 @@ public final class IconFactory {
     public static final String ALERT_PATH = "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
     /** folder（工作空间面包屑，v3 界面优化） */
     public static final String FOLDER_PATH = "M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z";
+    /** search（会话搜索按钮） */
+    public static final String SEARCH_PATH = "M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z";
+    /** visibility（会话视图选项按钮） */
+    public static final String VIEW_PATH = "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5C21.27 7.61 17 4.5 12 4.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z";
 
     // ---- 工厂方法（样式类在 theme.css 定义颜色） ----
 
@@ -108,6 +112,8 @@ public final class IconFactory {
     public static SVGPath plus() { return create(PLUS_PATH, "icon-plus"); }
     public static SVGPath alert() { return create(ALERT_PATH, "icon-alert"); }
     public static SVGPath folder() { return create(FOLDER_PATH, "icon-folder"); }
+    public static SVGPath search() { return create(SEARCH_PATH, "icon-search"); }
+    public static SVGPath view() { return create(VIEW_PATH, "icon-view"); }
 
     /** 按 24×24 viewport 缩放到目标像素（scale = px/24） */
     public static void size(SVGPath icon, double px) {

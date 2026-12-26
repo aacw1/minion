@@ -115,7 +115,6 @@ public class MainWindow {
     private final Set<String> openedIds = new HashSet<String>();
 
     public MainWindow(Stage stage, SessionManager manager) {
-        ChatView.setFoldProcess(MinionApp.config().foldProcess());
         this.stage = stage;
         this.manager = manager;
     }
@@ -168,6 +167,13 @@ public class MainWindow {
             }
             manager.activateSession(h); // deleted/空间守卫由 activateSession 内部处理
         });
+        // 已选中的页签再点一次不会触发 selectedItem 变化；补这一层，让点击当前页签也能清掉绿色完成提示。
+        tabs.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> {
+            Tab selected = tabs.getSelectionModel().getSelectedItem();
+            if (selected == null || selected.getUserData() == null) return;
+            SessionHandle h = manager.findSession((String) selected.getUserData());
+            if (h != null) manager.activateSession(h);
+        });
         titleBar = new TitleBar(stage, modelLabel, this::openSettings, this::confirmClose);
         root.setTop(titleBar);
 
@@ -193,6 +199,27 @@ public class MainWindow {
         sessionTitle.getStyleClass().add("section-title");
         Region sessionSpacer = new Region();
         HBox.setHgrow(sessionSpacer, Priority.ALWAYS);
+        javafx.scene.control.TextField sessionSearch = new javafx.scene.control.TextField();
+        sessionSearch.setPromptText("搜索会话…");
+        sessionSearch.getStyleClass().add("session-search");
+        sessionSearch.setVisible(false);
+        sessionSearch.setManaged(false);
+        sessionSearch.setMinWidth(0);
+        HBox.setHgrow(sessionSearch, Priority.ALWAYS);
+        Button sessionSearchBtn = new Button();
+        SVGPath searchIcon = IconFactory.search();
+        IconFactory.size(searchIcon, 14);
+        sessionSearchBtn.setGraphic(searchIcon);
+        sessionSearchBtn.getStyleClass().add("sb-tool");
+        sessionSearchBtn.setTooltip(new Tooltip("搜索会话"));
+        sessionSearchBtn.setAccessibleText("搜索会话");
+        Button sessionViewBtn = new Button();
+        SVGPath viewIcon = IconFactory.view();
+        IconFactory.size(viewIcon, 14);
+        sessionViewBtn.setGraphic(viewIcon);
+        sessionViewBtn.getStyleClass().add("sb-tool");
+        sessionViewBtn.setTooltip(new Tooltip("会话视图选项"));
+        sessionViewBtn.setAccessibleText("会话视图选项");
         SVGPath newSessionIcon = IconFactory.plus();
         IconFactory.size(newSessionIcon, 14);
         newSessionBtn = new Button();
@@ -200,7 +227,8 @@ public class MainWindow {
         newSessionBtn.getStyleClass().add("sb-add");
         newSessionBtn.setTooltip(new Tooltip("新建会话"));
         newSessionBtn.setOnAction(e -> onNewSession());
-        HBox sessionHeader = new HBox(7, sessionTitle, sessionSpacer, newSessionBtn);
+        HBox sessionHeader = new HBox(5, sessionTitle, sessionSearch, sessionSpacer,
+                sessionSearchBtn, sessionViewBtn, newSessionBtn);
         sessionHeader.setAlignment(Pos.CENTER_LEFT);
         sessionHeader.getStyleClass().add("sb-header");
         sessionEmptyHint = new Label("暂无会话");
@@ -210,9 +238,6 @@ public class MainWindow {
         StackPane sessionStack = new StackPane(sessionList, sessionEmptyHint);
         StackPane.setAlignment(sessionEmptyHint, Pos.TOP_LEFT);
         VBox.setVgrow(sessionStack, Priority.ALWAYS); // 原 sessionList 的 vgrow 移交 StackPane：会话区仍铺满侧栏上部
-        javafx.scene.control.TextField sessionSearch = new javafx.scene.control.TextField();
-        sessionSearch.setPromptText("搜索会话…");
-        sessionSearch.getStyleClass().add("session-search");
         sessionSearch.textProperty().addListener((obs, ov, nv) -> {
             if (sessionList != null) sessionList.setFilter(nv);
             Platform.runLater(() -> {
@@ -226,12 +251,46 @@ public class MainWindow {
                 }
             });
         });
-        javafx.scene.control.CheckBox showArchived = new javafx.scene.control.CheckBox("显示归档");
-        showArchived.getStyleClass().add("archive-toggle");
-        showArchived.selectedProperty().addListener((obs, ov, nv) -> {
-            if (sessionList != null) sessionList.setShowArchived(nv);
+        final Runnable closeSessionSearch = () -> {
+            sessionSearch.clear();
+            sessionSearch.setVisible(false);
+            sessionSearch.setManaged(false);
+            sessionSearchBtn.setVisible(true);
+            sessionSearchBtn.setManaged(true);
+            sessionTitle.setVisible(true);
+            sessionTitle.setManaged(true);
+        };
+        sessionSearchBtn.setOnAction(e -> {
+            sessionTitle.setVisible(false);
+            sessionTitle.setManaged(false);
+            sessionSearchBtn.setVisible(false);
+            sessionSearchBtn.setManaged(false);
+            sessionSearch.setVisible(true);
+            sessionSearch.setManaged(true);
+            sessionSearch.requestFocus();
         });
-        VBox sessionBox = new VBox(6, sessionHeader, sessionSearch, showArchived, sessionStack);
+        sessionSearch.setOnKeyPressed(e -> {
+            if (e.getCode() == javafx.scene.input.KeyCode.ESCAPE) {
+                closeSessionSearch.run();
+                e.consume();
+            }
+        });
+        sessionSearch.focusedProperty().addListener((obs, was, focused) -> {
+            if (!focused && sessionSearch.getText().trim().isEmpty()) closeSessionSearch.run();
+        });
+        javafx.scene.control.ContextMenu sessionViewMenu = new javafx.scene.control.ContextMenu();
+        javafx.scene.control.CheckMenuItem showArchivedItem =
+                new javafx.scene.control.CheckMenuItem("显示归档");
+        showArchivedItem.setSelected(false);
+        showArchivedItem.selectedProperty().addListener((obs, ov, nv) -> {
+            if (sessionList != null) sessionList.setShowArchived(nv);
+            sessionViewBtn.getStyleClass().remove("active");
+            if (nv) sessionViewBtn.getStyleClass().add("active");
+        });
+        sessionViewMenu.getItems().add(showArchivedItem);
+        sessionViewBtn.setOnAction(e -> sessionViewMenu.show(sessionViewBtn,
+                javafx.geometry.Side.BOTTOM, -66, 4));
+        VBox sessionBox = new VBox(6, sessionHeader, sessionStack);
         VBox.setVgrow(sessionBox, Priority.ALWAYS);
         wsList = new WorkspaceListView(manager);
         Label wsTitle = new Label("工作空间");
@@ -1112,9 +1171,9 @@ public class MainWindow {
         }
         tip.setText(title); // 完整标题提示
         Object cachedDot = t.getProperties().get(TAB_DOT_KEY);
-        Circle dot;
-        if (cachedDot instanceof Circle) {
-            dot = (Circle) cachedDot;
+        Node dot;
+        if (cachedDot instanceof Node) {
+            dot = (Node) cachedDot;
         } else {
             dot = StatusDot.create(h.running, h.askPending, h.failed, h.unreadDone);
             t.getProperties().put(TAB_DOT_KEY, dot);
@@ -1126,6 +1185,6 @@ public class MainWindow {
     /** 页签回收：停止状态点呼吸动画（Timeline 强引用节点，节点离开场景图前必须停） */
     private void stopTabPulse(Tab t) {
         Object dot = t.getProperties().get(TAB_DOT_KEY);
-        if (dot instanceof Circle) StatusDot.stopPulse((Circle) dot);
+        if (dot instanceof Node) StatusDot.stopPulseIn((Node) dot);
     }
 }

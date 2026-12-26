@@ -162,7 +162,7 @@ public class SessionListView extends ListView<SessionHandle> {
 
     private class SessionCell extends ListCell<SessionHandle> {
         /** 本 cell 当前展示的状态点；updateItem 重建，refreshStatus 原地改色/启停呼吸 */
-        private Circle statusDot;
+        private Node statusDot;
 
         @Override protected void updateItem(SessionHandle h, boolean empty) {
             super.updateItem(h, empty);
@@ -176,7 +176,7 @@ public class SessionListView extends ListView<SessionHandle> {
                 return;
             }
             String label = h.title == null ? "(新会话)" : h.title;
-            Circle dot = StatusDot.create(h.running, h.askPending, h.failed, h.unreadDone);
+            Node dot = StatusDot.create(h.running, h.askPending, h.failed, h.unreadDone);
             statusDot = dot;
             Label name = new Label(label);
             name.getStyleClass().add("cell-text"); // 显式上色：graphic 内 Label 不响应 .list-cell 的 -fx-text-fill
@@ -198,6 +198,7 @@ public class SessionListView extends ListView<SessionHandle> {
             renameBtn.getStyleClass().add("btn-cell");
             renameBtn.setTooltip(new Tooltip("重命名"));
             renameBtn.setAccessibleText("重命名");
+            renameBtn.setFocusTraversable(false); // 鼠标悬停操作：避免点击重建 cell 后焦点跳到标题栏设置按钮
             renameBtn.setOnAction(e -> doRename(h));
             SVGPath delIcon = IconFactory.delete();
             IconFactory.size(delIcon, 13);
@@ -206,8 +207,11 @@ public class SessionListView extends ListView<SessionHandle> {
             delBtn.getStyleClass().add("btn-cell");
             delBtn.setTooltip(new Tooltip("删除"));
             delBtn.setAccessibleText("删除");
+            delBtn.setFocusTraversable(false);
             Button pinBtn = new Button(h.session.pinned ? "★" : "☆");
-            pinBtn.getStyleClass().add("btn-cell");
+            pinBtn.getStyleClass().addAll("btn-cell", "pin-btn");
+            if (h.session.pinned) pinBtn.getStyleClass().add("pinned");
+            pinBtn.setFocusTraversable(false); // 否则刷新/重排后焦点会跳到右上角设置按钮并显示红框
             pinBtn.setTooltip(new Tooltip(h.session.pinned ? "取消置顶" : "置顶"));
             pinBtn.setAccessibleText(h.session.pinned ? "取消置顶" : "置顶");
             pinBtn.setOnAction(e -> {
@@ -219,8 +223,11 @@ public class SessionListView extends ListView<SessionHandle> {
             renameBtn.setManaged(false);
             delBtn.setVisible(false);
             delBtn.setManaged(false);
-            pinBtn.setVisible(false);
-            pinBtn.setManaged(false);
+            // 已置顶会话始终显示高亮星标（不再仅悬停可见），未置顶时仍是悬停操作。
+            pinBtn.setVisible(h.session.pinned);
+            pinBtn.setManaged(h.session.pinned);
+            timeLabel.setVisible(!h.session.pinned);
+            timeLabel.setManaged(!h.session.pinned);
             setOnMouseEntered(e -> {
                 timeLabel.setVisible(false);
                 timeLabel.setManaged(false);
@@ -232,14 +239,15 @@ public class SessionListView extends ListView<SessionHandle> {
                 pinBtn.setManaged(true);
             });
             setOnMouseExited(e -> {
-                timeLabel.setVisible(true);
-                timeLabel.setManaged(true);
+                boolean pinned = h.session.pinned;
+                timeLabel.setVisible(!pinned);
+                timeLabel.setManaged(!pinned);
                 renameBtn.setVisible(false);
                 renameBtn.setManaged(false);
                 delBtn.setVisible(false);
                 delBtn.setManaged(false);
-                pinBtn.setVisible(false);
-                pinBtn.setManaged(false);
+                pinBtn.setVisible(pinned);
+                pinBtn.setManaged(pinned);
             });
 
             HBox box = new HBox(6);
