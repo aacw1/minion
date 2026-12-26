@@ -102,6 +102,7 @@ public class MainWindow {
     /** 运行状态指示器（v3：正文列左缘底部 Dock 胶囊 + 已用时；仅当前激活会话运行时显示） */
     private RunningIndicator runningIndicator;
     private VBox activityPane;
+    private final java.util.Set<Integer> expandedActivities = new java.util.HashSet<Integer>();
     private Button jumpBottomButton;
     /** 指示器当前归属的会话（FX 线程）：用户点选会话后立即切换，不等 ChatView 异步绑定完成。
      *  running/压缩/重试/停止/等待等状态都从该句柄读取，避免 A 的运行态显示在 B 的视图上。 */
@@ -844,6 +845,7 @@ public class MainWindow {
         if (activityPane == null) return;
         activityPane.setVisible(false);
         activityPane.setManaged(false);
+        expandedActivities.clear();
     }
 
     /** 轻量只读活动面板：当前会话的子代理运行/完成/失败摘要，不重放中间流式日志。 */
@@ -874,7 +876,20 @@ public class MainWindow {
             row.setWrapText(true);
             row.getStyleClass().add("activity-item");
             if (a.failed) row.getStyleClass().add("activity-failed");
+            row.setCursor(javafx.scene.Cursor.HAND);
+            row.setOnMouseClicked(e -> {
+                if (!expandedActivities.remove(a.no)) expandedActivities.add(a.no);
+                refreshActivityPane();
+            });
             activityPane.getChildren().add(row);
+            if (expandedActivities.contains(a.no)) {
+                String text = a.logText();
+                Label detail = new Label(text.trim().isEmpty() ? "（暂无日志）" : text);
+                detail.setWrapText(true);
+                detail.setMaxWidth(316);
+                detail.getStyleClass().add("activity-detail");
+                activityPane.getChildren().add(detail);
+            }
         }
     }
 

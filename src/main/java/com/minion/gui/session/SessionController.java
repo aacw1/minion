@@ -24,6 +24,13 @@ public class SessionController implements AgentUi {
         public volatile boolean done;
         public volatile boolean failed;
         public volatile String report;
+        private final StringBuilder log = new StringBuilder();
+        public synchronized void appendLog(String s) {
+            if (s == null || s.isEmpty()) return;
+            log.append(s);
+            if (log.length() > 6000) log.delete(0, log.length() - 6000);
+        }
+        public synchronized String logText() { return log.toString(); }
         Activity(int no, String description) { this.no = no; this.description = description; }
     }
     private final java.util.List<Activity> activities = new java.util.concurrent.CopyOnWriteArrayList<Activity>();
@@ -169,9 +176,11 @@ public class SessionController implements AgentUi {
         events.add(new EventList.Ev(EventList.Kind.SUB_AGENT_START, description, null, no));
     }
     @Override public void onSubAgentThinking(int no, String delta) {
+        activity(no).appendLog(delta);
         events.add(new EventList.Ev(EventList.Kind.THINKING, delta, null, no));
     }
     @Override public void onSubAgentDelta(int no, String delta) {
+        activity(no).appendLog(delta);
         events.add(new EventList.Ev(EventList.Kind.CONTENT, delta, null, no));
     }
     @Override public void onSubAgentToolCall(int no, String name, JsonObject args) {
@@ -179,6 +188,7 @@ public class SessionController implements AgentUi {
                 args == null ? "{}" : args.toString(), no));
     }
     @Override public void onSubAgentToolCall(int no, String callId, String name, JsonObject args) {
+        activity(no).appendLog("\n[工具] " + name + "\n");
         events.add(new EventList.Ev(EventList.Kind.TOOL_CALL, name,
                 args == null ? "{}" : args.toString(), no, callId));
     }
@@ -186,12 +196,14 @@ public class SessionController implements AgentUi {
         events.add(new EventList.Ev(EventList.Kind.TOOL_RESULT, name, resultData(result), no));
     }
     @Override public void onSubAgentToolResult(int no, String callId, String name, ToolResult result) {
+        activity(no).appendLog("\n" + (result != null && result.ok ? "[结果] " : "[失败] ") + name + "\n");
         events.add(new EventList.Ev(EventList.Kind.TOOL_RESULT, name, resultData(result), no,
                 callId, result != null && result.ok));
     }
     @Override public void onSubAgentDone(int no, String summary) {
         Activity a = activity(no);
         a.done = true; a.endedAt = System.currentTimeMillis(); a.report = summary;
+        a.appendLog("\n[完成]\n" + (summary == null ? "" : summary));
         events.add(new EventList.Ev(EventList.Kind.SUB_AGENT_DONE, summary, null, no));
     }
     @Override public void onSubAgentNotice(int no, String message) {
@@ -199,6 +211,7 @@ public class SessionController implements AgentUi {
         if (message != null && (message.contains("失败") || message.contains("错误")
                 || message.contains("异常") || message.contains("超时"))) {
             a.failed = true; a.endedAt = System.currentTimeMillis(); a.report = message;
+            a.appendLog("\n[失败] " + message);
         }
         // WARNING kind + subAgentId：渲染层按 id 显示【子代理N】，不驱动主代理错误横幅
         events.add(new EventList.Ev(EventList.Kind.WARNING, message, null, no));

@@ -1047,6 +1047,7 @@
 .activity-item { -fx-text-fill: #D8E2EF; -fx-font-size: 12px; -fx-padding: 4 0 4 0; }
 .activity-failed { -fx-text-fill: #F07178; }
 .activity-empty { -fx-text-fill: #7E8CA1; -fx-font-size: 12px; }
+.activity-detail { -fx-text-fill: #AEBCCE; -fx-font-size: 11px; -fx-background-color: #0F151E; -fx-background-radius: 6; -fx-padding: 6; }
 
 /* 键盘焦点可见性：图标/普通按钮与列表获得焦点时用 2px 描边，不用高成本阴影。 */
 .icon-btn:focused, .btn:focused, .btn-upload:focused, .chip-close:focused {
