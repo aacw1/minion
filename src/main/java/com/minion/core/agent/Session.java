@@ -18,6 +18,8 @@ public class Session {
     public String createdAt;
     /** 会话标题（GUI 显示用；新建会话由 LLM 摘要生成，恢复旧会话可能为 null） */
     public String title;
+    /** 用户置顶标记（侧栏排序优先；随会话持久化）。 */
+    public boolean pinned;
     public String workDir;
     public String modelName;
     /** 网关 session-id 用会话 UUID：新会话生成并随会话落盘，重启/恢复后不变；

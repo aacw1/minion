@@ -651,6 +651,13 @@ public class SessionManager {
         notifyTitleChanged(h);
     }
 
+    /** 置顶/取消置顶并立即持久化；侧栏由调用方刷新排序。 */
+    public void toggleSessionPinned(SessionHandle h) {
+        if (h == null || h.deleted) return;
+        h.session.pinned = !h.session.pinned;
+        persist(h);
+    }
+
     public void deleteSession(SessionHandle h) {
         h.deleted = true; // 先置位：send 中据此中止，防已删除会话的文件/事件复活
         notifySessionDeleted(h);

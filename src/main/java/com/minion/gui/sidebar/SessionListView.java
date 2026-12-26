@@ -105,6 +105,11 @@ public class SessionListView extends ListView<SessionHandle> {
             for (SessionHandle h : manager.sessions()) {
                 if (q.isEmpty() || matches(h, q)) items.add(h);
             }
+            java.util.Collections.sort(items, new java.util.Comparator<SessionHandle>() {
+                @Override public int compare(SessionHandle a, SessionHandle b) {
+                    return Boolean.compare(b.session.pinned, a.session.pinned);
+                }
+            });
             getItems().setAll(items);
             SessionHandle cur = manager.currentSession();
             if (cur != null && items.contains(cur)) getSelectionModel().select(cur);
@@ -189,11 +194,21 @@ public class SessionListView extends ListView<SessionHandle> {
             delBtn.getStyleClass().add("btn-cell");
             delBtn.setTooltip(new Tooltip("删除"));
             delBtn.setAccessibleText("删除");
+            Button pinBtn = new Button(h.session.pinned ? "★" : "☆");
+            pinBtn.getStyleClass().add("btn-cell");
+            pinBtn.setTooltip(new Tooltip(h.session.pinned ? "取消置顶" : "置顶"));
+            pinBtn.setAccessibleText(h.session.pinned ? "取消置顶" : "置顶");
+            pinBtn.setOnAction(e -> {
+                manager.toggleSessionPinned(h);
+                refresh();
+            });
             delBtn.setOnAction(e -> doDelete(h));
             renameBtn.setVisible(false);
             renameBtn.setManaged(false);
             delBtn.setVisible(false);
             delBtn.setManaged(false);
+            pinBtn.setVisible(false);
+            pinBtn.setManaged(false);
             setOnMouseEntered(e -> {
                 timeLabel.setVisible(false);
                 timeLabel.setManaged(false);
@@ -201,6 +216,8 @@ public class SessionListView extends ListView<SessionHandle> {
                 renameBtn.setManaged(true);
                 delBtn.setVisible(true);
                 delBtn.setManaged(true);
+                pinBtn.setVisible(true);
+                pinBtn.setManaged(true);
             });
             setOnMouseExited(e -> {
                 timeLabel.setVisible(true);
@@ -209,10 +226,12 @@ public class SessionListView extends ListView<SessionHandle> {
                 renameBtn.setManaged(false);
                 delBtn.setVisible(false);
                 delBtn.setManaged(false);
+                pinBtn.setVisible(false);
+                pinBtn.setManaged(false);
             });
 
             HBox box = new HBox(6);
-            box.getChildren().addAll(dot, name, spacer, timeLabel, renameBtn, delBtn);
+            box.getChildren().addAll(dot, name, spacer, timeLabel, pinBtn, renameBtn, delBtn);
 
             VBox cellBox = new VBox(2);
             cellBox.maxWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
