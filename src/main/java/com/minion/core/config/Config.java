@@ -95,6 +95,8 @@ public class Config {
     public boolean emptyOutputPlaceholder() { return Boolean.parseBoolean(get("agent.emptyOutput.placeholder", "false")); }
     /** 输入框发送键：true=Enter 发送（Ctrl+Enter 换行）；false=Ctrl+Enter 发送（Enter 换行）；无键（空/旧配置）默认 true */
     public boolean enterSends() { return Boolean.parseBoolean(get("input.enterSends", "true")); }
+    /** 轮末是否把工具/思考过程折叠为单行摘要；默认开，设置页可关。 */
+    public boolean foldProcess() { return Boolean.parseBoolean(get("ui.processFold", "true")); }
 
     public Path externalFile() { return externalFile; }
 

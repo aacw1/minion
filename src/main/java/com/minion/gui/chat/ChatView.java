@@ -365,6 +365,9 @@ public class ChatView extends VBox {
     private final List<Seg> segs = new ArrayList<Seg>();
     /** 本轮用户输入前的 seg 索引；轮末把中间过程折叠为一条摘要。 */
     private int turnStartSeg = -1;
+    /** 全局显示档位：true=标准（轮末折叠过程卡），false=全部展开。 */
+    private static volatile boolean foldProcess = true;
+    public static void setFoldProcess(boolean on) { foldProcess = on; }
     /** v3：主代理本轮是否已显示身份头（USER_MESSAGE/USER_SUPPLEMENT 后复位，下一段主代理输出前补一次） */
     private boolean mainHeadShown = false;
     /** v3：等待结果的工具调用卡（按 subAgentId + 工具名配对；结果到达后就地更新，不新增卡） */
@@ -707,6 +710,7 @@ public class ChatView extends VBox {
 
     /** 轮末折叠本轮的工具/思考/子代理过程卡；最终回答、错误、警告、提问与系统统计永不隐藏。 */
     private void foldCompletedTurn() {
+        if (!foldProcess) { turnStartSeg = -1; return; }
         if (turnStartSeg < 0 || turnStartSeg >= segs.size()) return;
         final List<Seg> hidden = new ArrayList<Seg>();
         for (int i = turnStartSeg; i < segs.size(); i++) {

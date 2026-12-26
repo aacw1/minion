@@ -113,6 +113,7 @@ public class MainWindow {
     private final Set<String> openedIds = new HashSet<String>();
 
     public MainWindow(Stage stage, SessionManager manager) {
+        ChatView.setFoldProcess(MinionApp.config().foldProcess());
         this.stage = stage;
         this.manager = manager;
     }

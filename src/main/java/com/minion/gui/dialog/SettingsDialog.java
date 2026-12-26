@@ -674,6 +674,12 @@ public class SettingsDialog {
             skillsBox.getChildren().addAll(skillsDir, browse);
             enterSends = new CheckBox("Enter 发送消息（Ctrl+Enter 换行）");
             enterSends.setSelected(config.enterSends());
+            CheckBox foldProcess = new CheckBox("完成后折叠工作过程卡（标准模式）");
+            foldProcess.setSelected(config.foldProcess());
+            foldProcess.selectedProperty().addListener((obs, ov, nv) -> {
+                config.set("ui.processFold", String.valueOf(nv));
+                com.minion.gui.chat.ChatView.setFoldProcess(nv);
+            });
             // 勾选立即生效：直接写回 Config（内存+落盘），InputView 按键时读取 → 下次按键即新键位；无需点「应用」
             enterSends.selectedProperty().addListener((obs, ov, nv) ->
                     config.set("input.enterSends", String.valueOf(nv)));
@@ -682,6 +688,8 @@ public class SettingsDialog {
                     sectionLabel("输入与技能"),
                     row("技能目录 skills.dir:", skillsBox),
                     hintLabel("技能目录在新建会话时扫描生效；使用「应用」保存。目录可留空使用内置技能。"),
+                    row("显示:", foldProcess),
+                    hintLabel("关闭后进入全部展开模式，后续轮次不再生成过程摘要；已生成的摘要保留。"),
                     row("发送键:", enterSends),
                     hintLabel("发送键切换立即生效；Ctrl+Enter 可作为互补键换行/发送。"),
                     sectionLabel("访问策略（固定开启）"),
