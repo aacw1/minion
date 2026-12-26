@@ -211,6 +211,16 @@ public class MainWindow {
         sessionSearch.getStyleClass().add("session-search");
         sessionSearch.textProperty().addListener((obs, ov, nv) -> {
             if (sessionList != null) sessionList.setFilter(nv);
+            Platform.runLater(() -> {
+                if (sessionEmptyHint == null || sessionList == null) return;
+                if (nv != null && !nv.trim().isEmpty()) {
+                    boolean none = sessionList.getItems().isEmpty();
+                    sessionEmptyHint.setText("无匹配会话");
+                    sessionEmptyHint.setVisible(none);
+                } else {
+                    refreshSidebarHints();
+                }
+            });
         });
         VBox sessionBox = new VBox(6, sessionHeader, sessionSearch, sessionStack);
         VBox.setVgrow(sessionBox, Priority.ALWAYS);
