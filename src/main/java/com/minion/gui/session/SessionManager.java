@@ -1025,11 +1025,22 @@ public class SessionManager {
         try {
             h.pool.execute(new Runnable() {
                 @Override public void run() {
-                    if (!h.deleted) persist(h);
+                    if (!h.deleted) persistQuietly(h);
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
-            if (!h.deleted) persist(h); // 已关闭线程池的极窄边界：不能丢元数据
+            if (!h.deleted) persistQuietly(h); // 已关闭线程池的极窄边界：不能丢元数据
+        }
+    }
+
+    /** 后台元数据落盘失败只记 stderr：不回调 UI Listener，避免已关闭/测试清理后的迟到错误。 */
+    private void persistQuietly(SessionHandle h) {
+        WorkspaceCtx ctx = ctxByName.get(h.workspaceName);
+        if (ctx == null) return;
+        try {
+            synchronized (h.session) { ctx.store.save(h.session); }
+        } catch (Exception e) {
+            System.err.println("[minion] 会话元数据落盘失败: " + e.getMessage());
         }
     }
 
