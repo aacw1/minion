@@ -77,7 +77,13 @@ public class SettingsDialog {
         d.getDialogPane().getButtonTypes().addAll(applyType, ButtonType.CLOSE);
         // DialogPane 对任意按钮点击都触发关窗（impl_setResultAndClose）；应用=保存不关窗，须用捕获阶段 filter 先 consume
         ((Button) d.getDialogPane().lookupButton(applyType)).addEventFilter(ActionEvent.ACTION, e -> {
-            basic.apply();
+            if (!basic.apply()) {
+                Alert a = new Alert(Alert.AlertType.ERROR,
+                        "配置写入失败，已保留原配置。请检查配置文件是否可写以及磁盘空间。", ButtonType.OK);
+                a.initOwner(d.getDialogPane().getScene().getWindow());
+                Theme.style(a);
+                a.showAndWait();
+            }
             e.consume();
         });
         Theme.style(d);
@@ -690,8 +696,8 @@ public class SettingsDialog {
         }
 
         /** 「应用」按钮：写入基础页保留的可配置项（技能目录），窗口不关闭。 */
-        void apply() {
-            config.set("skills.dir", skillsDir.getText().trim());
+        boolean apply() {
+            return config.set("skills.dir", skillsDir.getText().trim());
         }
     }
 

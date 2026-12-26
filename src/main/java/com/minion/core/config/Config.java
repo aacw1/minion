@@ -102,7 +102,7 @@ public class Config {
      * 运行时写回配置：更新内存 + 重写外部 config.properties（保留注释行，替换/追加 key 行）。
      * 除 skills.dir（新会话生效）等另有说明的键外，其它键每次使用即读内存，立即生效。
      */
-    public void set(String key, String value) {
+    public boolean set(String key, String value) {
         final String previous = props.get(key);
         props.put(key, value);
         try {
@@ -137,7 +137,9 @@ public class Config {
         } catch (IOException e) {
             if (previous == null) props.remove(key); else props.put(key, previous);
             System.err.println("[minion] 写入配置失败: " + e.getMessage());
+            return false;
         }
+        return true;
     }
 
 }
