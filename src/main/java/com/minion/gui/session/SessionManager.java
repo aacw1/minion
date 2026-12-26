@@ -650,7 +650,7 @@ public class SessionManager {
     public void renameSession(SessionHandle h, String newTitle) {
         h.title = newTitle;
         h.session.title = newTitle;
-        persist(h);
+        persistAsync(h);
         notifyTitleChanged(h);
     }
 
@@ -658,13 +658,13 @@ public class SessionManager {
     public void toggleSessionPinned(SessionHandle h) {
         if (h == null || h.deleted) return;
         h.session.pinned = !h.session.pinned;
-        persist(h);
+        persistAsync(h);
     }
 
     public void toggleSessionArchived(SessionHandle h) {
         if (h == null || h.deleted) return;
         h.session.archived = !h.session.archived;
-        persist(h);
+        persistAsync(h);
     }
 
     public void deleteSession(SessionHandle h) {
@@ -1017,6 +1017,19 @@ public class SessionManager {
             }
         } catch (Exception e) {
             notifyError("会话落盘失败: " + e.getMessage());
+        }
+    }
+
+    /** 轻量元数据保存投递到会话单线程：不在 FX 线程整份序列化；已删除则跳过，防删除后文件复活。 */
+    private void persistAsync(final SessionHandle h) {
+        try {
+            h.pool.execute(new Runnable() {
+                @Override public void run() {
+                    if (!h.deleted) persist(h);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            if (!h.deleted) persist(h); // 已关闭线程池的极窄边界：不能丢元数据
         }
     }
 
