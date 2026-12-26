@@ -95,11 +95,13 @@
 
   /* ---------- TodoWrite progress bar (DSH style) ---------- */
   .todo-pane {
-    flex:0 0 auto; background:#0b121c; border-top:1px solid #1a293a; border-bottom:1px solid #1a293a;
+    flex:0 0 auto; width:min(760px,calc(100% - 48px)); margin:0 auto;
+    background:#0b121c; border:1px solid #1b2c3f; border-radius:12px; overflow:hidden;
+    box-shadow:0 8px 20px rgba(0,0,0,.14),0 1px 0 rgba(255,255,255,.025) inset;
     position:relative; z-index:2;
   }
   .todo-summary {
-    width:100%; height:42px; display:flex; align-items:center; gap:10px; padding:0 24px;
+    width:100%; height:38px; display:flex; align-items:center; gap:10px; padding:0 12px;
     border:0; background:transparent; cursor:pointer; text-align:left;
   }
   .todo-summary:hover { background:rgba(255,255,255,.025); }
@@ -113,7 +115,7 @@
   .todo-toggle { flex:0 0 auto; display:inline-flex; align-items:center; gap:5px; color:var(--orange2); font-size:11.5px; }
   .chev { width:12px; height:12px; display:inline-grid; place-items:center; transition:transform .16s ease; }
   .todo-summary[aria-expanded="true"] .chev { transform:rotate(180deg); }
-  .todo-body { border-top:1px solid #172536; padding:8px 24px 9px; max-height:188px; overflow-y:auto; scrollbar-width:thin; scrollbar-color:#24364b transparent; }
+  .todo-body { border-top:1px solid #172536; padding:8px 12px 9px; max-height:188px; overflow-y:auto; scrollbar-width:thin; scrollbar-color:#24364b transparent; }
   .todo-body[hidden] { display:none; }
   .todo-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:2px; }
   .todo-item { display:flex; align-items:flex-start; gap:8px; padding:5px 8px; border-radius:6px; color:#aebed2; font-size:12px; line-height:1.55; }
@@ -129,7 +131,7 @@
   .todo-item.current .tag { color:#dca28f; }
   .todo-item.done .tag { color:#5f7d73; }
 
-  .composer-wrap { flex:0 0 auto; padding:12px 24px 15px; background:linear-gradient(180deg,transparent,var(--app) 32%); }
+  .composer-wrap { flex:0 0 auto; padding:10px 24px 15px; background:linear-gradient(180deg,transparent,var(--app) 32%); }
   .composer { width:min(760px,100%); margin:0 auto; height:56px; display:flex; align-items:center; gap:10px; padding:0 11px 0 16px; border-radius:13px; border:1px solid #2c4158; background:#0e1621; box-shadow:0 0 0 1px rgba(255,138,101,.08),0 10px 25px rgba(0,0,0,.18); }
   .composer .placeholder { flex:1; color:#667a92; font-size:13px; }
   .composer .ctx { color:#8ea1b8; font:11px var(--mono); border:1px solid #2d4156; border-radius:50%; width:29px; height:29px; display:grid; place-items:center; font-size:9.5px; }
@@ -147,7 +149,7 @@
   @keyframes breathe { 0%,100% { opacity:1; } 50% { opacity:.42; } }
   @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none !important; transition:none !important; } }
   @media (max-width:980px) { .sidebar { display:none; } body { padding:12px; } }
-  @media (max-width:700px) { body { padding:0; display:block; } .app { border-radius:0; border:0; height:100vh; min-height:640px; } .todo-summary { padding:0 14px; gap:7px; } .todo-body { padding-left:14px; padding-right:14px; } .progress { width:70px; flex-basis:70px; } .preview-note { display:block; padding:10px 8px; } .state-switch { margin-top:7px; } }
+  @media (max-width:700px) { body { padding:0; display:block; } .app { border-radius:0; border:0; height:100vh; min-height:640px; } .todo-pane { width:calc(100% - 28px); } .composer-wrap { padding-left:14px; padding-right:14px; } .todo-summary { padding:0 10px; gap:7px; } .todo-body { padding-left:10px; padding-right:10px; } .progress { width:70px; flex-basis:70px; } .preview-note { display:block; padding:10px 8px; } .state-switch { margin-top:7px; } }
 </style>
 </head>
 <body>
@@ -258,7 +260,7 @@
   </div>
 
   <div class="preview-note">
-    <span><span class="tag">HTML 预览 · TodoWrite 任务进度栏</span>折叠时只占一行；点击进度栏或右侧按钮切换状态，正文区域会随展开/收起调整高度。</span>
+    <span><span class="tag">HTML 预览 · TodoWrite 任务进度栏</span>进度栏宽度与输入框对齐（不再铺满正文）；折叠占一行，点击进度栏或右侧按钮切换展开状态，正文区域随高度变化自动收窄。</span>
     <span class="state-switch" role="group" aria-label="切换任务栏显示状态">
       <button id="stateCollapsed" class="active">查看折叠态</button>
       <button id="stateExpanded">查看展开态</button>
@@ -276,6 +278,7 @@
 
   function setExpanded(expanded) {
     toggle.setAttribute('aria-expanded', String(expanded));
+    document.getElementById('todoPane').classList.toggle('expanded', expanded);
     body.hidden = !expanded;
     toggleText.textContent = expanded ? '收起' : '展开';
     btnCollapsed.classList.toggle('active', !expanded);
