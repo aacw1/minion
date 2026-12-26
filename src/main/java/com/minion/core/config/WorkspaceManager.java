@@ -226,19 +226,14 @@ public class WorkspaceManager {
     }
 
     private void save() {
-        // 原子写：先写 *.tmp 再 move 覆盖，避免半截文件；失败清理 tmp
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         try {
             Holder h = new Holder();
             h.workspaces = workspaces;
             h.currentWorkspaceName = currentName;
             Files.createDirectories(file.getParent());
-            Files.write(tmp, new Gson().toJson(h).getBytes(StandardCharsets.UTF_8));
-            Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            com.minion.core.tools.AtomicFiles.writeBytes(file,
+                    new Gson().toJson(h).getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            try {
-                Files.deleteIfExists(tmp);
-            } catch (IOException ignored) { }
             System.err.println("[minion] 写入 workspace.json 失败: " + e.getMessage());
         }
     }

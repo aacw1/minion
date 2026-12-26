@@ -103,6 +103,7 @@
 - **D-01（部分）**：`SessionStore.save` 同步写 `.meta` 轻量列表索引（id/createdAt/preview），`list()` 优先读 meta、旧会话无 meta 仍回退解析完整 JSON；删除同步清理 meta。图片 base64 外置、JSONL 增量与重命名落盘移出 FX 线程仍待后续。
 - **C-04（补充）**：底部 Dock 新增“回到底部”按钮，用户上滚暂停后显示，点击恢复跟随并滚到底；重新发消息/切会话时隐藏复位。
 - **C-06（部分）**：基础设置页按“输入与技能 / 访问策略（固定开启）”分组，为技能目录、发送键与固定权限补充说明文案和留白；完整七分区信息架构与保存失败窗内反馈仍待后续。
+- **D-04（补充）**：workspace.json/model.json/mcp.json/tools.json 四个 JSON store 统一改走 `AtomicFiles.writeBytes`（唯一临时名 + 原子替换 + 失败清理），不再各自使用固定 `.tmp`；UI 保存失败弹窗反馈仍待后续。
 
 ---
 

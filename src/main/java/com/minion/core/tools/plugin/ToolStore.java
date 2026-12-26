@@ -109,15 +109,11 @@ public class ToolStore {
     }
 
     public void save() {
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         try {
             if (file.getParent() != null) Files.createDirectories(file.getParent());
-            Files.write(tmp, gson.toJson(root).getBytes(StandardCharsets.UTF_8));
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            com.minion.core.tools.AtomicFiles.writeBytes(file,
+                    gson.toJson(root).getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            try {
-                Files.deleteIfExists(tmp);
-            } catch (IOException ignored) { }
             System.err.println("[minion] 写入 tools.json 失败: " + e.getMessage());
         }
     }
