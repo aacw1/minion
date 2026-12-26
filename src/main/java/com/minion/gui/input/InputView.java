@@ -988,13 +988,30 @@ public class InputView extends VBox {
             notifyChat("最多上传 " + ImagePart.MAX_IMAGES + " 张图片");
             return;
         }
-        try {
-            byte[] bytes = Files.readAllBytes(f.toPath());
-            String b64 = Base64.getEncoder().encodeToString(bytes);
-            addChip(InputChip.imageChip(mimeFor(f.getName()), b64, f.getName()));
-        } catch (Exception ex) {
-            notifyChat("读取图片失败: " + ex.getMessage());
-        }
+        final File picked = f;
+        final SessionHandle target = current;
+        // 读盘/Base64 放后台，防 5MB 图片冻结 FX；完成时若用户已切会话，不把图片塞进别人的草稿。
+        filePool.execute(() -> {
+            try {
+                byte[] bytes = Files.readAllBytes(picked.toPath());
+                String b64 = Base64.getEncoder().encodeToString(bytes);
+                InputChip chip = InputChip.imageChip(mimeFor(picked.getName()), b64, picked.getName());
+                Platform.runLater(() -> {
+                    if (current != target) return;
+                    int n = 0;
+                    for (InputChip c : chips) if (c.type == InputChip.Type.IMAGE) n++;
+                    if (n >= ImagePart.MAX_IMAGES) {
+                        notifyChat("最多上传 " + ImagePart.MAX_IMAGES + " 张图片");
+                        return;
+                    }
+                    addChip(chip);
+                });
+            } catch (Exception ex) {
+                Platform.runLater(() -> {
+                    if (current == target) notifyChat("读取图片失败: " + ex.getMessage());
+                });
+            }
+        });
     }
 
     /** 文件名后缀 → mime；未知后缀兜底 png */
