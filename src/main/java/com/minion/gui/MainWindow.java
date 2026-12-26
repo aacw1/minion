@@ -4,6 +4,7 @@ import com.minion.core.agent.RetryProgress;
 import com.minion.core.config.ModelConfig;
 import com.minion.core.config.WorkspaceConfig;
 import com.minion.gui.chat.ChatView;
+import com.minion.gui.chat.ActivityPane;
 import com.minion.gui.dialog.ConfirmSheet;
 import com.minion.gui.dialog.SettingsDialog;
 import com.minion.gui.dialog.WorkspaceFormDialog;
@@ -101,8 +102,8 @@ public class MainWindow {
     private WorkspaceListView wsList;
     /** 运行状态指示器（v3：正文列左缘底部 Dock 胶囊 + 已用时；仅当前激活会话运行时显示） */
     private RunningIndicator runningIndicator;
-    private VBox activityPane;
-    private final java.util.Set<Integer> expandedActivities = new java.util.HashSet<Integer>();
+    private ActivityPane activityPane;
+    private Button activityButton;
     private Button jumpBottomButton;
     /** 指示器当前归属的会话（FX 线程）：用户点选会话后立即切换，不等 ChatView 异步绑定完成。
      *  running/压缩/重试/停止/等待等状态都从该句柄读取，避免 A 的运行态显示在 B 的视图上。 */
@@ -285,19 +286,10 @@ public class MainWindow {
         // 运行状态指示器：正文列左缘底部 Dock（不随消息滚动、不占聊天布局），仅当前会话运行态可见
         runningIndicator = new RunningIndicator();
         StackPane chatHost = new StackPane(chatScroll);
-        activityPane = new VBox(6);
-        activityPane.getStyleClass().add("activity-pane");
-        activityPane.setMaxWidth(340);
-        activityPane.setMaxHeight(300);
-        activityPane.setVisible(false);
-        activityPane.setManaged(false);
-        activityPane.setPickOnBounds(true);
-        StackPane.setAlignment(activityPane, Pos.TOP_RIGHT);
-        StackPane.setMargin(activityPane, new Insets(12, 18, 0, 0));
-        chatHost.getChildren().add(activityPane);
+        activityPane = new ActivityPane(manager);
         javafx.animation.Timeline activityClock = new javafx.animation.Timeline(
                 new javafx.animation.KeyFrame(javafx.util.Duration.seconds(1), e -> {
-                    if (activityPane != null && activityPane.isVisible()) refreshActivityPane();
+                    if (activityPane != null && activityPane.isVisible()) activityPane.refresh();
                 }));
         activityClock.setCycleCount(javafx.animation.Animation.INDEFINITE);
         activityClock.play();
@@ -337,9 +329,10 @@ public class MainWindow {
         HBox tabsCrumb = new HBox(6, folderIcon, tabsWorkspaceLabel);
         tabsCrumb.setAlignment(Pos.CENTER_RIGHT);
         tabsCrumb.getStyleClass().add("tabs-crumb");
-        Button activityButton = new Button("子代理活动");
+        activityButton = new Button("子代理活动");
         activityButton.getStyleClass().add("activity-toggle");
         activityButton.setOnAction(e -> toggleActivityPane());
+        activityPane.setToggleButton(activityButton);
         tabsBar = new HBox(4, tabs, activityButton, tabsCrumb);
         tabsBar.getStyleClass().add("tabs-bar");
         updateWorkspaceCrumb();
@@ -351,7 +344,12 @@ public class MainWindow {
         // 启动时无页签（懒加载）；注册监听后立即同步一次初始可见性
         tabsBar.setVisible(!tabs.getTabs().isEmpty());
         tabsBar.setManaged(!tabs.getTabs().isEmpty());
-        right.getChildren().setAll(tabsBar, chatHost, inputView);
+        // C-10：活动面板停靠在正文右侧，打开时让聊天区收窄，不再浮层遮挡聊天内容。
+        HBox.setHgrow(chatHost, Priority.ALWAYS);
+        StackPane.setAlignment(chatHost, Pos.CENTER_LEFT);
+        HBox contentRow = new HBox(chatHost, activityPane);
+        VBox.setVgrow(contentRow, Priority.ALWAYS);
+        right.getChildren().setAll(tabsBar, contentRow, inputView);
 
         // 右侧面板外包 StackPane：ConfirmSheet 遮罩与卡片挂其顶层（遮罩范围即右侧，不越分隔线）
         StackPane rightStack = new StackPane(right);
@@ -835,62 +833,11 @@ public class MainWindow {
 
     private void toggleActivityPane() {
         if (activityPane == null) return;
-        if (activityPane.isVisible()) { hideActivityPane(); return; }
-        refreshActivityPane();
-        activityPane.setVisible(true);
-        activityPane.setManaged(true);
+        activityPane.toggle();
     }
 
     private void hideActivityPane() {
-        if (activityPane == null) return;
-        activityPane.setVisible(false);
-        activityPane.setManaged(false);
-        expandedActivities.clear();
-    }
-
-    /** 轻量只读活动面板：当前会话的子代理运行/完成/失败摘要，不重放中间流式日志。 */
-    private void refreshActivityPane() {
-        if (activityPane == null) return;
-        activityPane.getChildren().clear();
-        Label title = new Label("子代理活动");
-        title.getStyleClass().add("section-title");
-        activityPane.getChildren().add(title);
-        SessionHandle h = manager.currentSession();
-        java.util.List<com.minion.gui.session.SessionController.Activity> list = h == null
-                ? java.util.Collections.<com.minion.gui.session.SessionController.Activity>emptyList()
-                : h.controller.activities();
-        if (list.isEmpty()) {
-            Label none = new Label("暂无子代理活动");
-            none.getStyleClass().add("activity-empty");
-            activityPane.getChildren().add(none);
-            return;
-        }
-        java.util.List<com.minion.gui.session.SessionController.Activity> tail =
-                list.subList(Math.max(0, list.size() - 10), list.size());
-        for (int i = tail.size() - 1; i >= 0; i--) {
-            com.minion.gui.session.SessionController.Activity a = tail.get(i);
-            long end = a.endedAt > 0 ? a.endedAt : System.currentTimeMillis();
-            String state = a.failed ? "失败" : (a.done ? "完成" : "运行中");
-            Label row = new Label("【子代理" + a.no + "】" + (a.description == null ? "" : a.description)
-                    + "\n" + state + " · " + Math.max(0, (end - a.startedAt) / 1000) + "s");
-            row.setWrapText(true);
-            row.getStyleClass().add("activity-item");
-            if (a.failed) row.getStyleClass().add("activity-failed");
-            row.setCursor(javafx.scene.Cursor.HAND);
-            row.setOnMouseClicked(e -> {
-                if (!expandedActivities.remove(a.no)) expandedActivities.add(a.no);
-                refreshActivityPane();
-            });
-            activityPane.getChildren().add(row);
-            if (expandedActivities.contains(a.no)) {
-                String text = a.logText();
-                Label detail = new Label(text.trim().isEmpty() ? "（暂无日志）" : text);
-                detail.setWrapText(true);
-                detail.setMaxWidth(316);
-                detail.getStyleClass().add("activity-detail");
-                activityPane.getChildren().add(detail);
-            }
-        }
+        if (activityPane != null) activityPane.hide();
     }
 
     private void onNewSession() {

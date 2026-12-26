@@ -1049,6 +1049,103 @@
 .activity-empty { -fx-text-fill: #7E8CA1; -fx-font-size: 12px; }
 .activity-detail { -fx-text-fill: #AEBCCE; -fx-font-size: 11px; -fx-background-color: #0F151E; -fx-background-radius: 6; -fx-padding: 6; }
 
+/* C-10 右侧停靠活动面板（HTML 预览对应实现） */
+.activity-pane {
+    -fx-background-color: #0B121C;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent transparent transparent #1D2C3E;
+    -fx-border-width: 0 0 0 1;
+    -fx-border-radius: 0;
+    -fx-padding: 0;
+}
+.activity-head {
+    -fx-background-color: linear-gradient(to bottom, #101B29, #0C141F);
+    -fx-border-color: transparent transparent #172536 transparent;
+    -fx-padding: 15 16 12 18;
+}
+.activity-title { -fx-text-fill: #EEF5FD; -fx-font-size: 14px; -fx-font-weight: bold; }
+.activity-close { -fx-background-color: transparent; -fx-text-fill: #8396AD; -fx-font-size: 20px; -fx-padding: 0 4 0 4; -fx-cursor: hand; }
+.activity-close:hover { -fx-text-fill: #EAF1F9; }
+.activity-sub { -fx-text-fill: #70839A; -fx-font-size: 11.5px; }
+.activity-filters { -fx-padding: 2 0 0 0; }
+.activity-filter {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: #7D90A7;
+    -fx-padding: 4 9 4 9;
+    -fx-background-radius: 7;
+    -fx-border-radius: 7;
+    -fx-font-size: 11.5px;
+    -fx-cursor: hand;
+}
+.activity-filter:hover { -fx-background-color: #142132; -fx-text-fill: #C6D3E3; }
+.activity-filter.active { -fx-background-color: #172638; -fx-border-color: #263B52; -fx-text-fill: #E7EFF8; }
+.activity-scroll, .activity-scroll > .viewport { -fx-background-color: #0B121C; }
+.activity-scroll { -fx-background-color: #0B121C; -fx-padding: 0; }
+.activity-list { -fx-padding: 12 12 10 12; -fx-background-color: #0B121C; }
+.activity-card {
+    -fx-background-color: #0F1824;
+    -fx-border-color: #1C2C3F;
+    -fx-border-radius: 11;
+    -fx-background-radius: 11;
+}
+.activity-card.running { -fx-background-color: #101C29; -fx-border-color: #233B4A; }
+.activity-card.failed { -fx-background-color: #17141C; -fx-border-color: #412A34; }
+.activity-card.open { -fx-border-color: #5C443B; }
+.activity-summary { -fx-background-color: transparent; -fx-padding: 0; -fx-cursor: hand; -fx-alignment: center-left; }
+.activity-summary:hover { -fx-background-color: rgba(255,255,255,0.025); }
+.activity-summary:focused { -fx-border-color: #FF8A65; -fx-border-width: 1; -fx-border-radius: 10; }
+.activity-no {
+    -fx-min-width: 24; -fx-min-height: 24; -fx-max-width: 24; -fx-max-height: 24;
+    -fx-alignment: center;
+    -fx-background-color: #172638; -fx-border-color: #26394F;
+    -fx-background-radius: 8; -fx-border-radius: 8;
+    -fx-text-fill: #9DB0C7; -fx-font-size: 11px; -fx-font-weight: bold;
+}
+.activity-no.running { -fx-background-color: #132A2C; -fx-border-color: #244247; -fx-text-fill: #86DFC0; }
+.activity-no.failed { -fx-background-color: #25171D; -fx-border-color: #4A2A35; -fx-text-fill: #E7979D; }
+.activity-item-title { -fx-text-fill: #D9E4F0; -fx-font-size: 12.5px; -fx-font-weight: bold; }
+.activity-item-desc { -fx-text-fill: #7589A1; -fx-font-size: 11px; }
+.activity-pill { -fx-font-size: 10.5px; -fx-padding: 2 7 2 7; -fx-background-radius: 999; }
+.activity-pill.running { -fx-text-fill: #6BD5B2; -fx-background-color: rgba(90,209,160,0.09); }
+.activity-pill.done { -fx-text-fill: #82B8DF; -fx-background-color: rgba(98,168,234,0.09); }
+.activity-pill.failed { -fx-text-fill: #E99499; -fx-background-color: rgba(240,113,120,0.1); }
+.activity-elapsed { -fx-text-fill: #71869E; -fx-font-family: "Consolas"; -fx-font-size: 11px; }
+.activity-chevron { -fx-text-fill: #62768E; -fx-font-size: 13px; }
+.activity-body {
+    -fx-background-color: #0B131D;
+    -fx-border-color: #192A3B transparent transparent transparent;
+    -fx-padding: 9 11 10 11;
+}
+.activity-body-label { -fx-text-fill: #60748B; -fx-font-size: 10.5px; }
+.activity-detail {
+    -fx-text-fill: #A9BDD1;
+    -fx-font-size: 11.5px;
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+    -fx-line-spacing: 3;
+}
+.activity-detail.failed { -fx-text-fill: #E3A1A6; }
+.activity-foot {
+    -fx-background-color: #0A111A;
+    -fx-border-color: #172536 transparent transparent transparent;
+    -fx-padding: 10 15 11 15;
+}
+.activity-foot-hint { -fx-text-fill: #5F738B; -fx-font-size: 11px; }
+.activity-legend { -fx-text-fill: #5F738B; -fx-font-size: 11px; }
+.activity-toggle {
+    -fx-background-color: #0E1723;
+    -fx-border-color: #1D2D40;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-text-fill: #AEBDD0;
+    -fx-padding: 4 10 4 10;
+    -fx-font-size: 12px;
+    -fx-cursor: hand;
+}
+.activity-toggle:hover { -fx-border-color: #344B63; -fx-background-color: #132032; -fx-text-fill: #E1EBF6; }
+.activity-toggle.open { -fx-border-color: #3A4F65; -fx-background-color: #142130; -fx-text-fill: #F0F6FD; }
+
 /* 键盘焦点可见性：图标/普通按钮与列表获得焦点时用 2px 描边，不用高成本阴影。 */
 .icon-btn:focused, .btn:focused, .btn-upload:focused, .chip-close:focused {
     -fx-border-color: #FF8A65;
