@@ -15,6 +15,26 @@ import java.util.List;
 public class SessionController implements AgentUi {
 
     private final EventList events = new EventList();
+    /** 子代理活动摘要（内存级、最多 100 条）：供活动面板只读展示，不写入主消息历史。 */
+    public static final class Activity {
+        public final int no;
+        public final String description;
+        public final long startedAt = System.currentTimeMillis();
+        public volatile long endedAt;
+        public volatile boolean done;
+        public volatile boolean failed;
+        public volatile String report;
+        Activity(int no, String description) { this.no = no; this.description = description; }
+    }
+    private final java.util.List<Activity> activities = new java.util.concurrent.CopyOnWriteArrayList<Activity>();
+    public java.util.List<Activity> activities() { return new java.util.ArrayList<Activity>(activities); }
+    private Activity activity(int no) {
+        for (Activity a : activities) if (a.no == no) return a;
+        Activity a = new Activity(no, "");
+        activities.add(a);
+        while (activities.size() > 100) activities.remove(0);
+        return a;
+    }
 
     /** AskUserQuestion 挂起状态回调（非 null=开始挂起并携带问题；null=回答完成），SessionManager 注入 */
     private volatile java.util.function.Consumer<String> askStateListener;
@@ -142,6 +162,10 @@ public class SessionController implements AgentUi {
     // ===== 子代理事件（带编号；思考/正文复用 THINKING/CONTENT kind，靠 subAgentId 区分渲染）=====
 
     @Override public void onSubAgentStart(int no, String description) {
+        Activity a = new Activity(no, description == null ? "" : description);
+        activities.removeIf(x -> x.no == no && x.done);
+        activities.add(a);
+        while (activities.size() > 100) activities.remove(0);
         events.add(new EventList.Ev(EventList.Kind.SUB_AGENT_START, description, null, no));
     }
     @Override public void onSubAgentThinking(int no, String delta) {
@@ -166,9 +190,16 @@ public class SessionController implements AgentUi {
                 callId, result != null && result.ok));
     }
     @Override public void onSubAgentDone(int no, String summary) {
+        Activity a = activity(no);
+        a.done = true; a.endedAt = System.currentTimeMillis(); a.report = summary;
         events.add(new EventList.Ev(EventList.Kind.SUB_AGENT_DONE, summary, null, no));
     }
     @Override public void onSubAgentNotice(int no, String message) {
+        Activity a = activity(no);
+        if (message != null && (message.contains("失败") || message.contains("错误")
+                || message.contains("异常") || message.contains("超时"))) {
+            a.failed = true; a.endedAt = System.currentTimeMillis(); a.report = message;
+        }
         // WARNING kind + subAgentId：渲染层按 id 显示【子代理N】，不驱动主代理错误横幅
         events.add(new EventList.Ev(EventList.Kind.WARNING, message, null, no));
     }

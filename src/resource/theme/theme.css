@@ -1041,6 +1041,12 @@
 .settings-hint { -fx-text-fill: #7E8CA1; -fx-font-size: 12px; -fx-padding: 0 0 4 168; }
 .archive-toggle { -fx-text-fill: #8B98AA; -fx-font-size: 12px; -fx-padding: 0 4 0 2; }
 .turn-fold-summary .log-body-sys { -fx-text-fill: #8798AE; -fx-font-size: 12px; -fx-cursor: hand; }
+.activity-pane { -fx-background-color: rgba(19,27,38,0.96); -fx-background-radius: 10; -fx-border-color: #2A3644; -fx-border-radius: 10; -fx-padding: 10; }
+.activity-toggle { -fx-background-color: transparent; -fx-text-fill: #AEBCCE; -fx-font-size: 12px; -fx-cursor: hand; }
+.activity-toggle:focused { -fx-border-color: #FF8A65; -fx-border-width: 2; -fx-border-radius: 6; }
+.activity-item { -fx-text-fill: #D8E2EF; -fx-font-size: 12px; -fx-padding: 4 0 4 0; }
+.activity-failed { -fx-text-fill: #F07178; }
+.activity-empty { -fx-text-fill: #7E8CA1; -fx-font-size: 12px; }
 
 /* 键盘焦点可见性：图标/普通按钮与列表获得焦点时用 2px 描边，不用高成本阴影。 */
 .icon-btn:focused, .btn:focused, .btn-upload:focused, .chip-close:focused {
