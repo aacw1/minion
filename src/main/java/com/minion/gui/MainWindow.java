@@ -387,6 +387,8 @@ public class MainWindow {
                         openedIds.add(h.id); // 打开过的会话才有页签（懒加载）；无标题会话以「(新会话)」占位建页签，标题生成后 updateTab 刷新
                         addTab(h);
                     }
+                    // 会话切换重新确定滚动归属；随后缓存视图/首次打开设置 vvalue 时会据此同步。
+                    policy.forceFollow();
                     selectTab(h);
                     if (chatView != null) chatView.rememberVvalue(chatScroll.getVvalue()); // 切走前记滚动位置
                     ChatView cached = viewCache.get(h.id);
@@ -668,8 +670,19 @@ public class MainWindow {
             }
             if (policy.shouldFollow()) requestAutoScroll();
         };
-        chatScroll.vvalueProperty().addListener((obs, ov, nv) ->
-                policy.sync(nv.doubleValue(), eps()));
+        chatScroll.vvalueProperty().addListener((obs, ov, nv) -> {
+            if (policy.isUserPaused()) {
+                if (nv.doubleValue() >= 0.999) policy.resumeFromUserAtBottom();
+            } else policy.sync(nv.doubleValue(), eps());
+        });
+        // 用户向上滚即暂停追尾；用显式意图状态替代“两屏容差猜用户是否在底部”。
+        chatScroll.addEventFilter(javafx.scene.input.ScrollEvent.SCROLL, e -> {
+            if (e.getDeltaY() > 0 && chatScroll.getContent() != null
+                    && chatScroll.getContent().getLayoutBounds().getHeight()
+                    > chatScroll.getViewportBounds().getHeight()) {
+                policy.pauseForUser();
+            }
+        });
         chatScroll.contentProperty().addListener((obs, ov, nv) -> {
             if (ov != null) ov.layoutBoundsProperty().removeListener(contentGrew);
             if (nv != null) nv.layoutBoundsProperty().addListener(contentGrew);

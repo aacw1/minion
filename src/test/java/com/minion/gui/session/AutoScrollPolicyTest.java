@@ -59,4 +59,15 @@ public class AutoScrollPolicyTest {
         p.sync(0.3, 0.5);
         assertFalse(p.shouldFollow());
     }
+
+    @Test public void userPausedStopsFollowEvenWithinLegacyTolerance() {
+        AutoScrollPolicy p = new AutoScrollPolicy();
+        p.pauseForUser();
+        p.sync(0.95, 0.5); // 旧策略会因在 2 屏容差内重新贴底
+        assertFalse(p.shouldFollow());
+        p.sync(1.0, 0.5); // 只有明确滚到底或 forceFollow 才恢复
+        assertFalse(p.shouldFollow());
+        p.resumeFromUserAtBottom();
+        assertTrue(p.shouldFollow());
+    }
 }
