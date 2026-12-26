@@ -42,6 +42,16 @@ public class WorkspaceListView extends ListView<String> {
             String name = getSelectionModel().getSelectedItem();
             if (name != null && e.getClickCount() == 1) manager.switchWorkspace(name);
         });
+        setOnKeyPressed(e -> {
+            if (e.getCode() == javafx.scene.input.KeyCode.ENTER
+                    || e.getCode() == javafx.scene.input.KeyCode.SPACE) {
+                String name = getSelectionModel().getSelectedItem();
+                if (name != null) {
+                    e.consume();
+                    manager.switchWorkspace(name);
+                }
+            }
+        });
         Platform.runLater(() -> refresh()); // 初始列表（loadWorkspaceContexts 无 Listener 通知）
     }
 

@@ -18,6 +18,8 @@ public final class DbExport {
 
     /** 导出阈值：单元格原始值（转义前）超过此长度即原样导出（与 DbExecutor.FULL_CELL_MAX 同口径） */
     public static final int EXPORT_MIN_CHARS = 20000;
+    /** 单个大字段进入内存的上限；超限截断并标注，防 CLOB/BLOB 整值 OOM。 */
+    public static final int MAX_LARGE_VALUE_CHARS = 1_000_000;
     /** 清单最多列出的条目数，超出折叠（防撑爆返回字符预算） */
     public static final int HINT_MAX_ITEMS = 5;
     /** 文件名中列名片段的长度上限（防超长列名撑爆文件名） */
@@ -57,12 +59,39 @@ public final class DbExport {
             try {
                 long len = c.length();
                 if (len <= 0) return "";   // 空 CLOB 的内容就是空串（比对象描述串更接近真实内容）
-                return c.getSubString(1, (int) Math.min((long) Integer.MAX_VALUE, len));
+                int take = (int) Math.min((long) MAX_LARGE_VALUE_CHARS, len);
+                String s = c.getSubString(1, take);
+                return len > take ? s + "\n…[CLOB 超长已截断，原长 " + len + " 字符]" : s;
             } catch (SQLException e) {
                 return String.valueOf(v);
             } catch (RuntimeException e) {
                 return String.valueOf(v);
             }
+        }
+        if (v instanceof java.sql.Blob) {
+            java.sql.Blob b = (java.sql.Blob) v;
+            try {
+                long len = b.length();
+                int take = (int) Math.min((long) MAX_LARGE_VALUE_CHARS, len);
+                byte[] bytes = take == 0 ? new byte[0] : b.getBytes(1, take);
+                String encoded = java.util.Base64.getEncoder().encodeToString(bytes);
+                return len > take
+                        ? "[BLOB 超长已截断，原长 " + len + " 字节，前 " + take + " 字节 Base64] " + encoded
+                        : "[BLOB " + len + " 字节 Base64] " + encoded;
+            } catch (SQLException e) {
+                return String.valueOf(v);
+            } catch (RuntimeException e) {
+                return String.valueOf(v);
+            }
+        }
+        if (v instanceof byte[]) {
+            byte[] all = (byte[]) v;
+            int take = Math.min(all.length, MAX_LARGE_VALUE_CHARS);
+            String encoded = java.util.Base64.getEncoder().encodeToString(
+                    java.util.Arrays.copyOf(all, take));
+            return all.length > take
+                    ? "[字节数组超长已截断，原长 " + all.length + " 字节 Base64] " + encoded
+                    : "[字节数组 " + all.length + " 字节 Base64] " + encoded;
         }
         return String.valueOf(v);
     }

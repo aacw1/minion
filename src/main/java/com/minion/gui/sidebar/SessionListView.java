@@ -60,6 +60,17 @@ public class SessionListView extends ListView<SessionHandle> {
             if (onSelected != null) onSelected.accept(h);
             manager.activateSession(h);
         });
+        setOnKeyPressed(e -> {
+            if (e.getCode() == javafx.scene.input.KeyCode.ENTER
+                    || e.getCode() == javafx.scene.input.KeyCode.SPACE) {
+                SessionHandle h = getSelectionModel().getSelectedItem();
+                if (h != null) {
+                    e.consume();
+                    if (onSelected != null) onSelected.accept(h);
+                    manager.activateSession(h);
+                }
+            }
+        });
         Platform.runLater(() -> refresh()); // 初始恢复列表（restoreSessions 无 Listener 通知）
     }
 
