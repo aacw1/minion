@@ -7,10 +7,13 @@ import com.minion.gui.session.SessionHandle;
 import com.minion.gui.session.SessionManager;
 import com.minion.gui.theme.Theme;
 import javafx.application.Platform;
+import javafx.animation.PauseTransition;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.Tooltip;
@@ -36,6 +39,11 @@ public class SessionListView extends ListView<SessionHandle> {
     private final Consumer<SessionHandle> onSelected;
     private String filterQuery = "";
     private boolean showArchived = false;
+    /** 删除缓冲：先从列表隐藏，5 秒后真正落盘删除；期间可从底部撤销条恢复。 */
+    private final java.util.Map<String, PauseTransition> pendingDeleteTimers =
+            new java.util.HashMap<String, PauseTransition>();
+    private final java.util.Set<String> pendingDeleteIds = new java.util.HashSet<String>();
+    private ContextMenu undoMenu;
 
     public SessionListView(final SessionManager manager, final Consumer<SessionHandle> onDeleted,
                            final Consumer<SessionHandle> onSelected) {
@@ -104,6 +112,7 @@ public class SessionListView extends ListView<SessionHandle> {
             java.util.List<SessionHandle> items = new ArrayList<SessionHandle>();
             String q = filterQuery == null ? "" : filterQuery.trim().toLowerCase();
             for (SessionHandle h : manager.sessions()) {
+                if (pendingDeleteIds.contains(h.id)) continue;
                 if (h.session.archived && !showArchived) continue;
                 if (q.isEmpty() || matches(h, q)) items.add(h);
             }
@@ -294,8 +303,43 @@ public class SessionListView extends ListView<SessionHandle> {
 
     /** 删除会话：点击 ✕ 直接删除，不再弹窗确认（需求变更） */
     private void doDelete(SessionHandle h) {
-        manager.deleteSession(h);
-        onDeleted.accept(h); // 页签联动清理（MainWindow.removeTabById）
+        final String id = h.id;
+        pendingDeleteIds.add(id);
+        if (undoMenu != null) undoMenu.hide();
+        final ContextMenu menu = new ContextMenu();
+        MenuItem undo = new MenuItem("已删除「" + (h.title == null ? "新会话" : h.title) + "」· 5 秒内点击撤销");
+        undo.setOnAction(e -> undoDelete(id));
+        menu.getItems().add(undo);
+        undoMenu = menu;
+        PauseTransition pt = new PauseTransition(javafx.util.Duration.seconds(5));
+        pt.setOnFinished(e -> finishDelete(id, h));
+        pendingDeleteTimers.put(id, pt);
+        refresh();
+        // 撤销条锚在列表底部；定时结束自动关闭。
+        if (getScene() != null && getScene().getWindow() != null) {
+            javafx.geometry.Bounds b = localToScreen(getBoundsInLocal());
+            if (b != null) menu.show(getScene().getWindow(), b.getMinX() + 14, b.getMaxY() - 44);
+        }
+        pt.playFromStart();
+    }
+
+    private void undoDelete(String id) {
+        PauseTransition pt = pendingDeleteTimers.remove(id);
+        if (pt != null) pt.stop();
+        pendingDeleteIds.remove(id);
+        if (undoMenu != null) undoMenu.hide();
+        refresh();
+    }
+
+    /** 缓冲期满：此时才真正销毁运行线程/落盘文件并联动清页签；若会话已被其它路径删除则只清理 UI。 */
+    private void finishDelete(String id, SessionHandle h) {
+        if (!pendingDeleteIds.remove(id)) return;
+        pendingDeleteTimers.remove(id);
+        if (undoMenu != null) undoMenu.hide();
+        if (!h.deleted) {
+            manager.deleteSession(h);
+            onDeleted.accept(h); // 页签联动清理（MainWindow.removeTabById）
+        }
         refresh();
     }
 
