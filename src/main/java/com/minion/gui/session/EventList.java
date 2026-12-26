@@ -35,16 +35,30 @@ public class EventList {
         public final Object data;
         /** 事件主人：0=主代理，>0=子代理编号（渲染层据此加【子代理N】前缀与独立流式缓冲） */
         public final int subAgentId;
+        /** 工具调用 id（仅 TOOL_CALL/TOOL_RESULT）；旧事件为 null，渲染层退回兼容配对。 */
+        public final String callId;
+        /** 工具结果状态（仅 TOOL_RESULT）：true 成功、false 失败、null 未知/旧数据。 */
+        public final Boolean toolOk;
 
         public Ev(Kind kind, String text, Object data) {
             this(kind, text, data, 0);
         }
 
         public Ev(Kind kind, String text, Object data, int subAgentId) {
+            this(kind, text, data, subAgentId, null, null);
+        }
+
+        public Ev(Kind kind, String text, Object data, int subAgentId, String callId) {
+            this(kind, text, data, subAgentId, callId, null);
+        }
+
+        public Ev(Kind kind, String text, Object data, int subAgentId, String callId, Boolean toolOk) {
             this.kind = kind;
             this.text = text;
             this.data = data;
             this.subAgentId = subAgentId;
+            this.callId = callId;
+            this.toolOk = toolOk;
         }
     }
 

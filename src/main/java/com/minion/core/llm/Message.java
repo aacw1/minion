@@ -16,6 +16,8 @@ public class Message {
     public List<ToolCall> toolCalls;  // 仅 assistant
     public String toolCallId;         // 仅 tool
     public String name;               // 仅 tool（工具名）
+    /** 工具结果成败（新会话持久化）；null = 旧会话/未知来源，不得伪装成功 */
+    public Boolean toolOk;
     public boolean summary;           // true = 压缩摘要消息，不再参与压缩
     /** true = 技能加载消息（<skill> 正文），上下文压缩豁免（常驻）。本地标记，toApiJson 不输出 */
     public boolean pinned;

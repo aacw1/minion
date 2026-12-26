@@ -62,7 +62,7 @@ final class ToolCallExecutor {
                         : (args.has("path") ? args.get("path").getAsString() : args.toString());
                 return ToolResult.error("用户拒绝了该操作（" + call.name + " → " + detail + "），请调整方案");
             }
-            ui.onToolCall(call.name, args);
+            ui.onToolCall(call.id, call.name, args);
             try {
                 return tool.execute(args);
             } catch (Exception e) {

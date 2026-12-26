@@ -22,6 +22,12 @@ final class SubAgentUi implements AgentUi {
     @Override public void onContent(String delta) { parent.onSubAgentDelta(no, delta); }
     @Override public void onToolCall(String name, JsonObject args) { parent.onSubAgentToolCall(no, name, args); }
     @Override public void onToolResult(String name, ToolResult result) { parent.onSubAgentToolResult(no, name, result); }
+    @Override public void onToolCall(String callId, String name, JsonObject args) {
+        parent.onSubAgentToolCall(no, callId, name, args);
+    }
+    @Override public void onToolResult(String callId, String name, ToolResult result) {
+        parent.onSubAgentToolResult(no, callId, name, result);
+    }
     @Override public void onWarning(String message) { parent.onSubAgentNotice(no, message); }
     @Override public void onError(String message) { parent.onSubAgentNotice(no, message); }
 

@@ -78,7 +78,7 @@ public class SessionController implements AgentUi {
                     for (ToolCall tc : m.toolCalls) {
                         if (tc == null) continue;
                         events.add(new EventList.Ev(EventList.Kind.TOOL_CALL, tc.name,
-                                tc.arguments == null ? "{}" : tc.arguments));
+                                tc.arguments == null ? "{}" : tc.arguments, 0, tc.id));
                     }
                 }
             } else if (m.role == Message.Role.TOOL && m.name != null) {
@@ -90,9 +90,16 @@ public class SessionController implements AgentUi {
                         && !m.content.startsWith(AskUserQuestionTool.INVALID_PREFIX)) {
                     events.add(new EventList.Ev(EventList.Kind.USER_SUPPLEMENT, m.content, null));
                 }
-                // 历史 TOOL 消息无成败标记（只存 output），统一按成功态重演，携带完整输出
-                String out = (m.content == null || m.content.trim().isEmpty()) ? "ok" : "ok\n" + m.content;
-                events.add(new EventList.Ev(EventList.Kind.TOOL_RESULT, m.name, out));
+                // 新数据有 toolOk；旧会话无成败标记时标记 unknown，不能伪装绿勾。
+                String out;
+                if (m.toolOk == null) {
+                    out = "unknown\n" + (m.content == null ? "" : m.content);
+                } else {
+                    out = m.toolOk ? "ok\n" + (m.content == null ? "" : m.content)
+                            : "error:" + (m.content == null ? "" : m.content);
+                }
+                events.add(new EventList.Ev(EventList.Kind.TOOL_RESULT, m.name, out,
+                        0, m.toolCallId, m.toolOk));
             }
         }
     }
@@ -110,8 +117,16 @@ public class SessionController implements AgentUi {
         events.add(new EventList.Ev(EventList.Kind.TOOL_CALL, name,
                 args == null ? "{}" : args.toString()));
     }
+    @Override public void onToolCall(String callId, String name, JsonObject args) {
+        events.add(new EventList.Ev(EventList.Kind.TOOL_CALL, name,
+                args == null ? "{}" : args.toString(), 0, callId));
+    }
     @Override public void onToolResult(String name, ToolResult result) {
         events.add(new EventList.Ev(EventList.Kind.TOOL_RESULT, name, resultData(result)));
+    }
+    @Override public void onToolResult(String callId, String name, ToolResult result) {
+        events.add(new EventList.Ev(EventList.Kind.TOOL_RESULT, name, resultData(result), 0,
+                callId, result != null && result.ok));
     }
 
     /** ToolResult → 事件 data（"ok"/"ok\n输出"/"error:原因"；null 降级为成功态空输出）；
@@ -137,8 +152,16 @@ public class SessionController implements AgentUi {
         events.add(new EventList.Ev(EventList.Kind.TOOL_CALL, name,
                 args == null ? "{}" : args.toString(), no));
     }
+    @Override public void onSubAgentToolCall(int no, String callId, String name, JsonObject args) {
+        events.add(new EventList.Ev(EventList.Kind.TOOL_CALL, name,
+                args == null ? "{}" : args.toString(), no, callId));
+    }
     @Override public void onSubAgentToolResult(int no, String name, ToolResult result) {
         events.add(new EventList.Ev(EventList.Kind.TOOL_RESULT, name, resultData(result), no));
+    }
+    @Override public void onSubAgentToolResult(int no, String callId, String name, ToolResult result) {
+        events.add(new EventList.Ev(EventList.Kind.TOOL_RESULT, name, resultData(result), no,
+                callId, result != null && result.ok));
     }
     @Override public void onSubAgentDone(int no, String summary) {
         events.add(new EventList.Ev(EventList.Kind.SUB_AGENT_DONE, summary, null, no));

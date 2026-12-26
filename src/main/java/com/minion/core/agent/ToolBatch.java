@@ -144,11 +144,13 @@ final class ToolBatch {
     private static void accept(ToolCall call, ToolResult result, Context ctx, Result r) {
         if (result.ok) r.consecutiveErrors = 0;
         else r.consecutiveErrors++;
-        ctx.messages().add(Message.toolResult(call.id, call.name,
+        Message msg = Message.toolResult(call.id, call.name,
                 ToolOutputGate.apply(call.name,
                         ToolResult.outputForApi(result.output, ctx.emptyOutputPlaceholder()),
-                        ctx.outputDir())));
-        ctx.ui().onToolResult(call.name, result);
+                        ctx.outputDir()));
+        msg.toolOk = result.ok;
+        ctx.messages().add(msg);
+        ctx.ui().onToolResult(call.id, call.name, result);
     }
 
     /** 连续失败达到阈值：注入系统提醒（user 消息，API 只接受首条 system）并重置计数。

@@ -6,6 +6,9 @@ public interface AgentUi {
     default void onContent(String delta) { }
     default void onToolCall(String name, com.google.gson.JsonObject args) { }
     default void onToolResult(String name, com.minion.core.tools.ToolResult result) { }
+    /** 带 tool_call id 的新通道；旧实现不覆盖时自动回退到无 id 方法。 */
+    default void onToolCall(String callId, String name, com.google.gson.JsonObject args) { onToolCall(name, args); }
+    default void onToolResult(String callId, String name, com.minion.core.tools.ToolResult result) { onToolResult(name, result); }
     default void onSubAgentStart(int no, String description) { }
     /** 子代理思考增量（渲染为【子代理N】思考段；与主代理 onThinking 分道，防串台） */
     default void onSubAgentThinking(int no, String delta) { }
@@ -13,6 +16,12 @@ public interface AgentUi {
     default void onSubAgentDelta(int no, String delta) { }
     default void onSubAgentToolCall(int no, String name, com.google.gson.JsonObject args) { }
     default void onSubAgentToolResult(int no, String name, com.minion.core.tools.ToolResult result) { }
+    default void onSubAgentToolCall(int no, String callId, String name, com.google.gson.JsonObject args) {
+        onSubAgentToolCall(no, name, args);
+    }
+    default void onSubAgentToolResult(int no, String callId, String name, com.minion.core.tools.ToolResult result) {
+        onSubAgentToolResult(no, name, result);
+    }
     default void onSubAgentDone(int no, String summary) { }
     /** 子代理运行提示（重试/中断/异常等；no 用于消息区【子代理N】标识，不驱动主代理重试指示器） */
     default void onSubAgentNotice(int no, String message) { }

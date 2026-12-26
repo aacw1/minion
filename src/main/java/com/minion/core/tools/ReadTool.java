@@ -133,6 +133,15 @@ public class ReadTool implements Tool {
         // 不再把 offset 精确续读提示换成通用分页提示）；默认模式仍是 MAX_OUTPUT_CHARS，行为逐字符不变。
         int budget = full ? maxChars - FULL_TAIL_RESERVE : MAX_OUTPUT_CHARS;
 
+        try {
+            if (Files.size(p) > 64L * 1024L * 1024L) {
+                return ToolResult.error("文件过大（>" + (64L * 1024L * 1024L) + " 字节），拒绝整文件读入；"
+                        + "请用 Bash 的 head/tail/分页工具或缩小范围后再读取");
+            }
+        } catch (IOException e) {
+            return ToolResult.error("读取文件大小失败: " + e.getMessage());
+        }
+
         // UTF-8 严格解码优先；非 UTF-8 文本（Windows 记事本 ANSI 保存的 GBK）自动
         // 降级 GBK 重读并首行标注转码（"Input length = N" 即 MalformedInputException 消息）
         TextFiles.Lines r;
@@ -142,6 +151,9 @@ public class ReadTool implements Tool {
             return ToolResult.error("文件解码失败（UTF-8 与 GBK 均失败，疑似二进制或未知编码）");
         }
         List<String> lines = r.lines;
+        if (offset > 0 && offset >= lines.size()) {
+            return ToolResult.error("offset 超出范围: " + offset + "，文件共 " + lines.size() + " 行");
+        }
         StringBuilder sb = new StringBuilder();
         if (r.gbk) sb.append("[GBK 编码文件，已自动转码显示]\n");
         int to = Math.min(lines.size(), offset + limit);

@@ -448,6 +448,8 @@ public class MainWindow {
             @Override public void onWorkspaceChanged() {
                 Platform.runLater(() -> {
                     clearChatPane();
+                    // 切空间/改名会清空消息区；清掉页签选中防止旧页签仍高亮且无法再次点击激活。
+                    if (tabs != null) tabs.getSelectionModel().clearSelection();
                     viewCache.clear(); // 工作空间切换：不跨空间残留缓存视图；openedIds 保留（页签与空间无关）
                     wsList.refresh();
                     sessionList.refresh();

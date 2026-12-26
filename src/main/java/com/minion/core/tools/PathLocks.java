@@ -43,6 +43,8 @@ public final class PathLocks {
      */
     public static ReentrantLock forPath(Path p) {
         String key = p.toAbsolutePath().normalize().toString();
+        // Windows 同一文件大小写/盘符大小写不同必须落到同一把锁，否则并发 Edit 仍会丢更新。
+        if (java.io.File.separatorChar == '\\') key = key.toLowerCase(java.util.Locale.ROOT);
         return LOCKS[(key.hashCode() & 0x7fffffff) % STRIPES];
     }
 }

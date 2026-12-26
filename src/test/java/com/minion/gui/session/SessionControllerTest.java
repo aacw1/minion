@@ -131,6 +131,7 @@ public class SessionControllerTest {
         List<Message> msgs = new ArrayList<Message>();
         Message withCall = Message.assistant(null);
         ToolCall tc = new ToolCall();
+        tc.id = "tc1";
         tc.name = "ReadTool";
         tc.arguments = "{\"path\":\"a.txt\"}";
         withCall.toolCalls = new ArrayList<ToolCall>();
@@ -145,7 +146,10 @@ public class SessionControllerTest {
         assertEquals("{\"path\":\"a.txt\"}", evs.get(0).data);
         assertEquals(EventList.Kind.TOOL_RESULT, evs.get(1).kind);
         assertEquals("ReadTool", evs.get(1).text);
-        assertEquals("ok\nfile content", evs.get(1).data);
+        assertEquals("unknown\nfile content", evs.get(1).data);
+        assertNull("旧会话无成败标记不得伪装成功", evs.get(1).toolOk);
+        assertEquals("tc1", evs.get(0).callId);
+        assertEquals("tc1", evs.get(1).callId);
     }
 
     @Test
@@ -278,7 +282,7 @@ public class SessionControllerTest {
         assertEquals(1, evs.size());
         assertEquals(EventList.Kind.TOOL_RESULT, evs.get(0).kind);
         assertEquals("Bash", evs.get(0).text);
-        assertEquals("ok\npwd 输出内容", evs.get(0).data);
+        assertEquals("unknown\npwd 输出内容", evs.get(0).data);
     }
 
     /** 历史 AskUserQuestion 回答：先重演回答行（USER_SUPPLEMENT）再 ✅ 行，✅ 行携带完整输出 */
@@ -289,7 +293,7 @@ public class SessionControllerTest {
         assertEquals(EventList.Kind.USER_SUPPLEMENT, evs.get(0).kind);
         assertEquals("用户回答文本", evs.get(0).text);
         assertEquals(EventList.Kind.TOOL_RESULT, evs.get(1).kind);
-        assertEquals("ok\n用户回答文本", evs.get(1).data);
+        assertEquals("unknown\n用户回答文本", evs.get(1).data);
     }
 
     /** 历史 AskUserQuestion 失败输出（空参数快速失败）不得被当成用户回答重演成【输入】行：
@@ -309,7 +313,7 @@ public class SessionControllerTest {
     public void replayHistory_toolMessage_emptyContent_okOnly() {
         List<Ev> evs = replay(Message.toolResult("id3", "Bash", ""));
         assertEquals(1, evs.size());
-        assertEquals("ok", evs.get(0).data);
+        assertEquals("unknown\n", evs.get(0).data);
     }
 
     /** 压缩状态回调：onCompressingChanged 转发到 compressingStateListener */

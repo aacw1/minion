@@ -735,7 +735,12 @@ public class SessionManager {
                 h.loop.setSessionStore(ctx.store);
             }
         }
-        if (oldName.equals(currentWorkspaceName)) currentWorkspaceName = newName;
+        if (oldName.equals(currentWorkspaceName)) {
+            currentWorkspaceName = newName;
+            // 改名会触发 UI 清空消息区；必须同时取消旧会话激活态，否则“currentSession==h”
+            // 的幂等守卫会让侧栏点击同一高亮会话永远无法重新打开。
+            if (currentSession != null) deactivateSession(currentSession);
+        }
         notifyWorkspaceChanged();
         return true;
     }

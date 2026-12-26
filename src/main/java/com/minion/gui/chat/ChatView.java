@@ -133,6 +133,7 @@ public class ChatView extends VBox {
         VBox card;              // tool-card 外层 VBox（失败态加 tool-card-error）
         String toolName;
         String toolArg;
+        String toolCallId;
         boolean toolPending;
         long toolStartedNanos;
 
@@ -587,6 +588,7 @@ public class ChatView extends VBox {
                             header, toolCallSections(e.text, e.data), id);
                     call.toolName = e.text == null ? "" : e.text;
                     call.toolArg = arg;
+                    call.toolCallId = e.callId;
                     call.toolPending = true;
                     call.toolStartedNanos = replayingEvents ? 0L : System.nanoTime();
                     pendingToolCalls.add(call);
@@ -595,18 +597,21 @@ public class ChatView extends VBox {
             }
             case TOOL_RESULT: {
                 String data = e.data == null ? "" : e.data.toString();
-                boolean ok = data.startsWith("ok");
-                Seg pending = takePendingToolCall(id, e.text);
+                boolean unknown = e.toolOk == null && data.startsWith("unknown");
+                boolean ok = e.toolOk != null ? e.toolOk : data.startsWith("ok");
+                int status = unknown ? -2 : (ok ? 1 : 0);
+                Seg pending = takePendingToolCall(id, e.callId, e.text);
                 if (pending != null) {
                     long elapsedMs = pending.toolStartedNanos > 0L
                             ? Math.max(1L, (System.nanoTime() - pending.toolStartedNanos) / 1000000L) : -1L;
-                    completeToolCall(pending, toolResultBody(e.text, data), ok, elapsedMs);
+                    completeToolCall(pending, toolResultBody(e.text, data), status, elapsedMs);
                 } else {
                     // 找不到配对调用（残缺历史/AskUserQuestion 成功态等）：保留原独立结果行行为
-                    appendToolSections(tagOf(id, ok ? "【工具】" : "【系统】"),
-                            ok ? "log-tool" : "log-error",
-                            withSubAgentBadge(statusSummary(ok ? IconFactory.success() : IconFactory.error(),
-                                    e.text + (ok ? " 成功" : " 失败")), id),
+                    appendToolSections(tagOf(id, status >= 0 ? "【工具】" : "【系统】"),
+                            status == 1 ? "log-tool" : (status == 0 ? "log-error" : "log-sys"),
+                            withSubAgentBadge(statusSummary(
+                                    status == -2 ? IconFactory.help() : (ok ? IconFactory.success() : IconFactory.error()),
+                                    e.text + (status == -2 ? " 历史结果（状态未知）" : (ok ? " 成功" : " 失败"))), id),
                             toolResultSections(toolResultBody(e.text, data)), id);
                 }
                 break;
@@ -738,8 +743,18 @@ public class ChatView extends VBox {
         return kind == EventList.Kind.TOOL_RESULT && "AskUserQuestion".equals(toolName);
     }
 
-    /** v3：按 (subAgentId, 工具名) 取最近等待结果的调用卡；不存在返回 null。 */
-    private Seg takePendingToolCall(int subAgentId, String toolName) {
+    /** 优先按 (subAgentId, callId) 精确配对；无 id 的旧事件/测试回退按工具名 LIFO。 */
+    private Seg takePendingToolCall(int subAgentId, String callId, String toolName) {
+        if (callId != null) {
+            for (int i = pendingToolCalls.size() - 1; i >= 0; i--) {
+                Seg s = pendingToolCalls.get(i);
+                if (s.subAgentId == subAgentId && s.toolPending && callId.equals(s.toolCallId)) {
+                    s.toolPending = false;
+                    pendingToolCalls.remove(i);
+                    return s;
+                }
+            }
+        }
         if (toolName == null) return null;
         for (int i = pendingToolCalls.size() - 1; i >= 0; i--) {
             Seg s = pendingToolCalls.get(i);
@@ -754,23 +769,24 @@ public class ChatView extends VBox {
 
     /** v3：工具结果到达后就地完成调用卡：只更新「结果」分区/头部、加失败态与耗时；
      *  入参/变更预览的文本、节点和选区保持不变（2026-12-19 修复入参被结果覆盖）。 */
-    private static void completeToolCall(Seg seg, String body, boolean ok, long elapsedMs) {
+    private static void completeToolCall(Seg seg, String body, int status, long elapsedMs) {
         if (seg == null || seg.collapsible == null) return;
-        seg.collapsible.setSectionText(TOOL_SECTION_RESULT, toolResultDisplay(body, ok));
-        seg.collapsible.setSummary(toolHeader(seg.toolName, seg.toolArg, ok ? 1 : 0));
+        seg.collapsible.setSectionText(TOOL_SECTION_RESULT, toolResultDisplay(body, status != 0));
+        seg.collapsible.setSummary(toolHeader(seg.toolName, seg.toolArg, status));
         if (elapsedMs >= 0L) {
             Label time = new Label(formatDurationMs(elapsedMs));
             time.getStyleClass().add("tool-time");
             seg.collapsible.setTrailing(time);
         }
-        if (!ok && seg.card != null && !seg.card.getStyleClass().contains("tool-card-error")) {
+        if (status == 0 && seg.card != null && !seg.card.getStyleClass().contains("tool-card-error")) {
             seg.card.getStyleClass().add("tool-card-error");
         }
     }
 
-    /** v3：工具卡结构化头部：[状态/工具图标] [工具名] [等宽参数]；status=-1 进行中，1 成功，0 失败。 */
+    /** 工具卡头部：status=-1 进行中，1 成功，0 失败，-2 历史结果状态未知。 */
     static Node toolHeader(String name, String arg, int status) {
-        SVGPath icon = status < 0 ? IconFactory.build() : (status == 1 ? IconFactory.success() : IconFactory.error());
+        SVGPath icon = status == -2 ? IconFactory.help()
+                : (status < 0 ? IconFactory.build() : (status == 1 ? IconFactory.success() : IconFactory.error()));
         IconFactory.size(icon, 14);
         icon.getStyleClass().add("tool-status-icon");
         Label nameLabel = new Label(name == null || name.isEmpty() ? "工具" : name);
@@ -1245,6 +1261,7 @@ public class ChatView extends VBox {
      *  旧格式裸 "ok"（无输出）返回空串（package-private 供单测） */
     static String toolResultBody(String data) {
         if (data == null) return "";
+        if (data.startsWith("unknown\n")) return data.substring("unknown\n".length());
         if (data.startsWith("ok\n")) return data.substring(3);
         if (data.startsWith("error:")) return data.substring("error:".length());
         return "";
