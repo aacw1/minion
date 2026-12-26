@@ -143,6 +143,11 @@
 - 初始化通知为保留“写完才回调”的既有握手语义，仍由 `notifyExecutor` 走同步直写（`executeDirect`）；`close()` 同步关闭 writer 线程。
 - MCP transport/protocol/AjMcpClient/McpManager 定向测试通过；真实大流量管道阻塞压力未做集成测试。
 
+**第十批（B-08 取消窗口）**
+
+- `ToolBatch.runPooled` 在 `inFlight` 锁内登记 future 后再次检查 stopped，若 `interrupt()` 恰好拿到旧快照导致漏取消，则立即 `cancel(true)`，堵住 submit 后/登记前的取消丢失窗口；随后 `Interruptible.await` 将取消解释为 interrupted 并走剩余结果补记。
+- 尚未完成：工具忽略中断时工作线程仍可能在 `finally` 清理 `inFlight` 后继续运行、未引入 draining 禁止下一轮；也未在取消后有限等待工具实际退出。ToolBatch/AgentLoop/SubAgentLoop 定向测试通过。
+
 ---
 
 ## 0. 一句话结论

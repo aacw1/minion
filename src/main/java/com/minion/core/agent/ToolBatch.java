@@ -75,9 +75,17 @@ final class ToolBatch {
                     }
                 });
                 futures.add(f);
+                boolean cancelLate = false;
                 if (tracked != null) {
-                    synchronized (tracked) { tracked.add(f); }
+                    synchronized (tracked) {
+                        tracked.add(f);
+                        // interrupt() 可能在 submit 后、登记前快照完 inFlight：锁内二次检查补取消，堵住丢失窗口
+                        if (ctx.stopped().getAsBoolean()) cancelLate = true;
+                    }
+                } else if (ctx.stopped().getAsBoolean()) {
+                    cancelLate = true;
                 }
+                if (cancelLate) f.cancel(true);
             }
             for (int i = 0; i < futures.size(); i++) {
                 ToolResult result;
