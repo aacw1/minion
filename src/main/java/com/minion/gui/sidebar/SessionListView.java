@@ -175,7 +175,7 @@ public class SessionListView extends ListView<SessionHandle> {
                 return;
             }
             String label = h.title == null ? "(新会话)" : h.title;
-            Circle dot = StatusDot.create(h.running, h.askPending);
+            Circle dot = StatusDot.create(h.running, h.askPending, h.failed, h.unreadDone);
             statusDot = dot;
             Label name = new Label(label);
             name.getStyleClass().add("cell-text"); // 显式上色：graphic 内 Label 不响应 .list-cell 的 -fx-text-fill
@@ -278,7 +278,7 @@ public class SessionListView extends ListView<SessionHandle> {
         private void refreshStatus() {
             SessionHandle h = getItem();
             if (statusDot == null || h == null) return;
-            StatusDot.update(statusDot, h.running, h.askPending);
+            StatusDot.update(statusDot, h.running, h.askPending, h.failed, h.unreadDone);
         }
     }
 

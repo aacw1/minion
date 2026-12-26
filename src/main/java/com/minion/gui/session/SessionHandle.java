@@ -67,6 +67,9 @@ public class SessionHandle {
     public volatile boolean compressing;
     /** 瞬时错误重试进度（会话级：attempt=0 表示非重试态；切换会话后按此恢复） */
     public volatile RetryProgress retryProgress = RetryProgress.none();
+    /** 最近一轮失败/完成未查看（侧栏状态点提示；打开会话或新一轮开始时清除）。 */
+    public volatile boolean failed;
+    public volatile boolean unreadDone;
     /** 侧栏摘要轻量缓存，按消息数量失效，避免每个 cell 刷新都拷贝整段历史。 */
     public volatile int sidebarSummarySize = -1;
     public volatile String sidebarSummary;

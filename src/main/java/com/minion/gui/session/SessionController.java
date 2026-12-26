@@ -30,6 +30,8 @@ public class SessionController implements AgentUi {
     private volatile java.util.function.Consumer<RetryProgress> retryStateListener;
 
     public void setRetryStateListener(java.util.function.Consumer<RetryProgress> l) { this.retryStateListener = l; }
+    private volatile Runnable errorListener;
+    public void setErrorListener(Runnable l) { this.errorListener = l; }
 
     /** 上下文统计回调（AgentLoop 关键节点推送），SessionManager 注入 */
     private volatile java.util.function.Consumer<ContextStat> contextStatsListener;
@@ -175,6 +177,8 @@ public class SessionController implements AgentUi {
     }
     @Override public void onError(String message) {
         events.add(new EventList.Ev(EventList.Kind.ERROR, message, null));
+        Runnable l = errorListener;
+        if (l != null) l.run();
     }
     @Override public void onWarning(String message) {
         events.add(new EventList.Ev(EventList.Kind.WARNING, message, null));

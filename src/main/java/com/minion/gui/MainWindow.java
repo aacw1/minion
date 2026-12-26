@@ -1077,11 +1077,11 @@ public class MainWindow {
         if (cachedDot instanceof Circle) {
             dot = (Circle) cachedDot;
         } else {
-            dot = StatusDot.create(h.running, h.askPending);
+            dot = StatusDot.create(h.running, h.askPending, h.failed, h.unreadDone);
             t.getProperties().put(TAB_DOT_KEY, dot);
             t.setGraphic(dot);
         }
-        StatusDot.update(dot, h.running, h.askPending);
+        StatusDot.update(dot, h.running, h.askPending, h.failed, h.unreadDone);
     }
 
     /** 页签回收：停止状态点呼吸动画（Timeline 强引用节点，节点离开场景图前必须停） */

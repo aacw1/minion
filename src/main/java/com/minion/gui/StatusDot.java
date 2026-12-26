@@ -23,15 +23,21 @@ public final class StatusDot {
     private static final double PERIOD_MS = 1200;
     private static final String STYLE_RUNNING = "status-dot-running";
     private static final String STYLE_ASKING = "status-dot-asking";
+    private static final String STYLE_FAILED = "status-dot-failed";
+    private static final String STYLE_UNREAD = "status-dot-unread";
 
     private StatusDot() {
     }
 
     /** 建状态点：运行中绿点、提问挂起黄点；空闲点透明但仍占 8px 布局位 */
     public static Circle create(boolean running, boolean askPending) {
+        return create(running, askPending, false, false);
+    }
+
+    public static Circle create(boolean running, boolean askPending, boolean failed, boolean unreadDone) {
         Circle dot = new Circle(4);
         dot.getStyleClass().add("status-dot");
-        update(dot, running, askPending);
+        update(dot, running, askPending, failed, unreadDone);
         return dot;
     }
 
@@ -41,9 +47,13 @@ public final class StatusDot {
      * 防上次呼吸停在低透明度、后续激活时出现无动画的暗点。
      */
     public static void update(Circle dot, boolean running, boolean askPending) {
+        update(dot, running, askPending, false, false);
+    }
+
+    public static void update(Circle dot, boolean running, boolean askPending, boolean failed, boolean unreadDone) {
         if (dot == null) return;
-        dot.getStyleClass().removeAll(STYLE_RUNNING, STYLE_ASKING);
-        String style = stateStyleClass(running, askPending);
+        dot.getStyleClass().removeAll(STYLE_RUNNING, STYLE_ASKING, STYLE_FAILED, STYLE_UNREAD);
+        String style = stateStyleClass(running, askPending, failed, unreadDone);
         if (style != null) dot.getStyleClass().add(style);
         if (animated(running, askPending)) {
             startPulse(dot);
@@ -55,8 +65,14 @@ public final class StatusDot {
 
     /** 状态 → 圆点样式类（纯函数，供单测）：等待回答优先于运行中，空闲无样式类 */
     static String stateStyleClass(boolean running, boolean askPending) {
+        return stateStyleClass(running, askPending, false, false);
+    }
+
+    static String stateStyleClass(boolean running, boolean askPending, boolean failed, boolean unreadDone) {
         if (askPending) return STYLE_ASKING;
         if (running) return STYLE_RUNNING;
+        if (failed) return STYLE_FAILED;
+        if (unreadDone) return STYLE_UNREAD;
         return null;
     }
 

@@ -525,6 +525,9 @@ public class SessionManager {
                 notifyAskChanged(h, question != null);
             }
         });
+        controller.setErrorListener(new Runnable() {
+            @Override public void run() { h.failed = true; }
+        });
         // 压缩状态接线：AgentLoop.onCompressingChanged → 控制器 → Listener（Task 4 MainWindow 显示指示器）
         controller.setCompressingStateListener(new java.util.function.Consumer<Boolean>() {
             @Override public void accept(Boolean compressing) {
@@ -692,6 +695,8 @@ public class SessionManager {
         if (currentSession == h) return; // 重复激活（页签选中/左侧点击重叠）幂等跳过，避免重放闪烁
         if (currentSession != null) currentSession.controller.eventList().setActive(false, null);
         currentSession = h;
+        h.failed = false;
+        h.unreadDone = false;
         h.controller.eventList().setActive(true, null);
         notifyActivated(h);
     }
@@ -894,6 +899,8 @@ public class SessionManager {
                     // 先写本轮开始时刻再置 running（volatile 写）：指示器切回本会话时按它续计已用时，不归零
                     h.runStartedAt = System.currentTimeMillis();
                     h.session.lastActivityAt = h.runStartedAt;
+                    h.failed = false;
+                    h.unreadDone = false;
                     h.running = true;
                     notifyRunningChanged(h, true);
                     try {
@@ -906,6 +913,9 @@ public class SessionManager {
                             catch (Exception e) { notifyError("删除会话文件失败: " + e.getMessage()); }
                         }
                         h.running = false;
+                        if (!h.deleted && h != currentSession) {
+                            if (h.failed) h.unreadDone = false; else h.unreadDone = true;
+                        }
                         h.stopRequested = false; // 运行结束：停止态复位（含中断/异常路径）
                         if (h.askPending) { // 中断路径 onAskUserDone 不回调，此处兜底复位
                             h.askPending = false;

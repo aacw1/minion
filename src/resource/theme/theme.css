@@ -768,6 +768,8 @@
 .status-dot-running { -fx-fill: #5AD1A0; }
 /* 等待回答：AskUserQuestion 挂起（黄点优先于运行中绿点） */
 .status-dot-asking { -fx-fill: #F2C46D; }
+.status-dot-failed { -fx-fill: #F07178; }
+.status-dot-unread { -fx-fill: #62A8EA; }
 .running-indicator {
     -fx-spacing: 8;
     -fx-padding: 5 12 5 12;
