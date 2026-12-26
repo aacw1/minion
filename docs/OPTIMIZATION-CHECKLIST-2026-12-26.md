@@ -1,4 +1,4 @@
-# minion 可优化清单（2026-12-26 代码 × DeepSeek Harness 对照审查）
+﻿# minion 可优化清单（2026-12-26 代码 × DeepSeek Harness 对照审查）
 
 > **审查基线**：`main` 的 `b40f058`（2026-12-26 13:08 +08:00）。
 > **审查日期**：2026-12-26。  
@@ -157,7 +157,7 @@
 
 **全量验证（含后台元数据持久化、活动面板实时刷新、B-08 draining）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped，无后台迟到异常**。
 
-**全量验证（含 C-10 子代理主线收口）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped**。
+**全量验证（含 C-10 子代理主线收口）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped**；活动日志展开后再次全量回归同样通过。
 
 **全量验证（含 C-10、B-07 写线程、B-08 取消窗口）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped**。
 
