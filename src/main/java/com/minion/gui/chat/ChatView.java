@@ -363,6 +363,8 @@ public class ChatView extends VBox {
     }
 
     private final List<Seg> segs = new ArrayList<Seg>();
+    /** 本轮用户输入前的 seg 索引；轮末把中间过程折叠为一条摘要。 */
+    private int turnStartSeg = -1;
     /** v3：主代理本轮是否已显示身份头（USER_MESSAGE/USER_SUPPLEMENT 后复位，下一段主代理输出前补一次） */
     private boolean mainHeadShown = false;
     /** v3：等待结果的工具调用卡（按 subAgentId + 工具名配对；结果到达后就地更新，不新增卡） */
@@ -500,6 +502,7 @@ public class ChatView extends VBox {
         flushPolicy.reset();
         getChildren().clear();
         segs.clear();
+        turnStartSeg = -1;
         pendingToolCalls.clear();
         pinnedAsk = null;
         mainHeadShown = false;
@@ -544,6 +547,7 @@ public class ChatView extends VBox {
         }
         switch (e.kind) {
             case USER_MESSAGE:
+                if (id == 0) turnStartSeg = segs.size();
                 if (id == 0) mainHeadShown = false;
                 append(tagOf(id, "【输入】"), "log-input", e.text, StreamKind.NONE, id);
                 if (scrollBottomRequest != null) scrollBottomRequest.run(); // 发送消息后强制滚动到底
@@ -624,7 +628,7 @@ public class ChatView extends VBox {
                 break;
             case ANSWER_FINAL:
                 // 仅历史重放（见 SessionController.replayHistory）：运行中由轮末 STATS 触发
-                if (id == 0) renderFinalAnswer(0);
+                if (id == 0) { renderFinalAnswer(0); foldCompletedTurn(); }
                 break;
             case STATS: {
                 // 统计行 "⏱ " 前缀由 GUI 剥离展示（core StatsLine 保持原样；不匹配则原样展示）
@@ -645,6 +649,7 @@ public class ChatView extends VBox {
                 // 轮末所有工具（含子代理）必已结束，统一清非主代理条目——成功态已被 DONE 提前回收，此处幂等
                 streams.clearSubAgents();
                 activeStreams.clearSubAgents();
+                if (id == 0) foldCompletedTurn();
                 break;
             }
             case SYSTEM: // 斜杠命令结果等 GUI 本地事件（不入 LLM 历史）
@@ -698,6 +703,47 @@ public class ChatView extends VBox {
         getChildren().add(head.row);
         keepPinnedAskLast(head);
         trimHead();
+    }
+
+    /** 轮末折叠本轮的工具/思考/子代理过程卡；最终回答、错误、警告、提问与系统统计永不隐藏。 */
+    private void foldCompletedTurn() {
+        if (turnStartSeg < 0 || turnStartSeg >= segs.size()) return;
+        final List<Seg> hidden = new ArrayList<Seg>();
+        for (int i = turnStartSeg; i < segs.size(); i++) {
+            Seg s = segs.get(i);
+            if (s.collapsible == null) continue;
+            if (s.tag.getStyleClass().contains("log-error")
+                    || s.tag.getStyleClass().contains("log-warn")
+                    || s.tag.getStyleClass().contains("log-sys")
+                    || s.tag.getStyleClass().contains("log-reply")
+                    || s.tag.getStyleClass().contains("log-input")) continue;
+            if (s.card != null && s.card.getStyleClass().contains("ask-card")) continue;
+            if (s.tag.getStyleClass().contains("log-tool")
+                    || s.tag.getStyleClass().contains("log-think")
+                    || s.tag.getStyleClass().contains("log-subagent")) hidden.add(s);
+        }
+        turnStartSeg = -1;
+        if (hidden.size() < 2) return;
+        int at = segs.indexOf(hidden.get(0));
+        if (at < 0) return;
+        final Seg summary = new Seg("【系统】", "log-sys", "", StreamKind.NONE, 0);
+        summary.row.getStyleClass().add("turn-fold-summary");
+        summary.row.setCursor(javafx.scene.Cursor.HAND);
+        attachFocusGovernance(summary);
+        summary.body.setText("▸ 工作过程 · " + hidden.size() + " 步（点击展开）");
+        final boolean[] expanded = new boolean[] { false };
+        summary.row.setOnMouseClicked(e -> {
+            expanded[0] = !expanded[0];
+            for (Seg h : hidden) {
+                h.row.setVisible(expanded[0]);
+                h.row.setManaged(expanded[0]);
+            }
+            summary.body.setText((expanded[0] ? "▾" : "▸") + " 工作过程 · " + hidden.size()
+                    + " 步（点击" + (expanded[0] ? "收起" : "展开") + "）");
+        });
+        for (Seg h : hidden) { h.row.setVisible(false); h.row.setManaged(false); }
+        segs.add(at, summary);
+        getChildren().add(at, summary.row);
     }
 
     /** 挂起提问卡置底：等待回答期间它始终是消息区最后一条（之后到达的其它消息都排到它上面） */
