@@ -62,6 +62,19 @@
 
 **第三批验证**：`mvn -o test -q` → 128 个测试类、1445 个测试全部通过（0 failures/errors/skipped）；`mvn -o package -DskipTests` 成功，`target/minion-0.1.0.jar` 为 36,755,381 字节。未提交 Git。
 
+**提交记录**：以上第一至第三批已由用户要求提交为 `73e74bc fix(core,tools,gui): 收敛权限设置并修复首批审查问题`（未包含此前已有的未跟踪 v4 UI 方案文件）。
+
+**第四批（提交后继续）**
+
+| 条目 | 状态 | 实施摘要 |
+|---|---|---|
+| `B-09` 子代理成败与策略 | 已完成 | `SubAgentLoop.runDetailed()` 返回 `ok/text` 结构，`TaskTool` 只有 DONE 才返回成功，失败/中断/轮数上限/异常均映射 `ToolResult.error`；`SUB_POLICY` 按 `Locale.ROOT` 小写比较，`Task/askuserquestion/Skill` 大小写变体不再绕过禁用。原 `run()` 保留为兼容文本接口。 |
+| `B-08` 停止/取消收尾 | 部分完成 | 用户停止一轮后手动 `/compact` 现在会重置本次操作的停止标志，不再立即静默空转；登记前停止竞态与取消后工具未等待仍需专项改造。 |
+
+**仍未实施（下一批起点）**：`B-05`（工具事件 callId/status 全链路）、`B-07`（MCP epoch/写线程）、`B-08` 剩余部分、`B-11`～`B-14`、`C-03`～`C-10` 未排除项、`D-01`～`D-04`/`D-09`。
+
+**第四批验证**：`mvn -o test -q` → 1445 个测试全部通过（0 failures/errors/skipped）；`mvn -o package -DskipTests` 成功，`target/minion-0.1.0.jar` 为 36,757,039 字节。第四批改动（B-09、B-08 部分、清单状态）位于提交 `73e74bc` 之后，尚未单独提交。
+
 ---
 
 ## 0. 一句话结论

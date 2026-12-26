@@ -32,7 +32,7 @@ public class TaskTool implements Tool {
     @Override
     public ToolResult execute(JsonObject args) {
         if (!args.has("description")) return ToolResult.error("缺少 description 参数");
-        String result = loop.runSubAgent(args);
-        return ToolResult.success(result);
+        AgentLoop.SubAgentOutcome result = loop.runSubAgentOutcome(args);
+        return result.ok ? ToolResult.success(result.text) : ToolResult.error(result.text);
     }
 }

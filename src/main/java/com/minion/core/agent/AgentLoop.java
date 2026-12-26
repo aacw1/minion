@@ -53,7 +53,13 @@ public class AgentLoop {
     /** 待注入的技能加载队列（FX 线程 /skill 与工具线程 Skill 工具入队；主循环检查点 drain 后注入历史）。
      *  队列级去重：同名已在队列 → 跳过（同轮防重复插入）；历史级幂等由 Skill 工具报告、模型判断 */
     private final List<SkillLoad> pendingSkillLoads = new ArrayList<SkillLoad>();
-    private java.util.function.Function<JsonObject, String> subAgentRunner; // Task 15 注入
+    private java.util.function.Function<JsonObject, SubAgentOutcome> subAgentRunner; // Task 15 注入
+    /** task 工具结果：ok 决定 ToolResult 成败，非成功子代理才进入连续失败止损。 */
+    public static final class SubAgentOutcome {
+        public final boolean ok;
+        public final String text;
+        public SubAgentOutcome(boolean ok, String text) { this.ok = ok; this.text = text; }
+    }
     /** 会话临时目录（jarDir/.session/tmp/<会话id>；子代理报告落盘位置；null=测试/未接线不落盘） */
     private volatile String sessionTmpDir;
 
@@ -107,7 +113,7 @@ public class AgentLoop {
         // （创建会话时的旧客户端引用），导致 setLlm 切模型后主 agent 用新模型、子 agent 仍用旧模型
         // （事故：选 qwen 却由子 agent 烧光 deepseek 额度并报 402 余额不足）。
         // 必须显式 this.llm 读 volatile 字段，才与主循环请求路径（456/485 行）同源。
-        setSubAgentRunner(args -> {
+        subAgentRunner = args -> {
             String desc = args.has("description") ? args.get("description").getAsString() : "无描述";
             int no = nextSubAgentNo(); // 会话内持久递增（重启续编不复用）；与网关子代理 session-id 后缀同源
             ui.onSubAgentStart(no, desc);
@@ -122,8 +128,9 @@ public class AgentLoop {
             sub.contextManager = buildSubContextManager(subLlm); // 子代理压缩接线（同用子代理 session-id）
             sub.roundLimit = roundLimit; // 与主代理同一预算（P2-3：子代理不再无上限）
             sub.stuckThreshold = ToolBatch.STUCK_THRESHOLD; // 与其他止损同阈值
-            return sub.run();
-        });
+            SubAgentLoop.Result r = sub.runDetailed();
+            return new SubAgentOutcome(r.ok, r.text);
+        };
     }
 
     /** 运行时切换模型（GUI 弹窗切换模型时调用；下轮请求生效） */
@@ -243,7 +250,8 @@ public class AgentLoop {
     }
 
     public void setSubAgentRunner(java.util.function.Function<JsonObject, String> runner) {
-        this.subAgentRunner = runner;
+        // 兼容旧测试/外部注入：只有文本时按成功处理；生产构造器使用 runDetailed 的成败。
+        this.subAgentRunner = args -> new SubAgentOutcome(true, runner.apply(args));
     }
 
     /** 会话临时目录注入（SessionManager 创建/恢复会话时调用；子代理报告落盘位置） */
@@ -422,6 +430,9 @@ public class AgentLoop {
             ui.onWarning("未启用上下文压缩");
             return;
         }
+        // 上一轮“停止”留下的标志不能当成这次手动压缩的取消；新操作重新建立本次停止窗口，
+        // 压缩期间用户再次点停止仍会置 true 并中止。 
+        interrupted = false;
         ui.onCompressingChanged(true);
         CompressOutcome outcome;
         try {
@@ -758,9 +769,11 @@ public class AgentLoop {
 
     /** 派发子 agent（Task 15 由 TaskTool 调用） */
     public String runSubAgent(JsonObject args) {
-        if (subAgentRunner == null) {
-            return "子 agent 不可用";
-        }
+        return runSubAgentOutcome(args).text;
+    }
+
+    public SubAgentOutcome runSubAgentOutcome(JsonObject args) {
+        if (subAgentRunner == null) return new SubAgentOutcome(false, "子 agent 不可用");
         return subAgentRunner.apply(args);
     }
 }
