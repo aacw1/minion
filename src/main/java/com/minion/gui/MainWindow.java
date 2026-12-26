@@ -213,6 +213,7 @@ public class MainWindow {
         IconFactory.size(searchIcon, 14);
         sessionSearchBtn.setGraphic(searchIcon);
         sessionSearchBtn.getStyleClass().add("sb-tool");
+        sessionSearchBtn.setFocusTraversable(false); // 仅指针交互：否则进入软件时首焦点落此按钮，:focused 画橙色红框
         sessionSearchBtn.setTooltip(new Tooltip("搜索会话"));
         sessionSearchBtn.setAccessibleText("搜索会话");
         Button sessionViewBtn = new Button();
@@ -220,6 +221,7 @@ public class MainWindow {
         IconFactory.size(viewIcon, 14);
         sessionViewBtn.setGraphic(viewIcon);
         sessionViewBtn.getStyleClass().add("sb-tool");
+        sessionViewBtn.setFocusTraversable(false); // 仅指针交互：同搜索按钮，避免点击/重排后残留焦点框
         Tooltip viewTip = new Tooltip("点击显示归档");
         sessionViewBtn.setTooltip(viewTip);
         sessionViewBtn.setAccessibleText("点击显示归档");
@@ -228,6 +230,7 @@ public class MainWindow {
         newSessionBtn = new Button();
         newSessionBtn.setGraphic(newSessionIcon);
         newSessionBtn.getStyleClass().add("sb-add");
+        newSessionBtn.setFocusTraversable(false); // 仅指针交互：同侧栏工具按钮，避免焦点框残留
         newSessionBtn.setTooltip(new Tooltip("新建会话"));
         newSessionBtn.setOnAction(e -> onNewSession());
         HBox sessionHeader = new HBox(5, sessionTitle, sessionSearch, sessionSpacer,
@@ -303,6 +306,7 @@ public class MainWindow {
         Button newWs = new Button();
         newWs.setGraphic(newWsIcon);
         newWs.getStyleClass().add("sb-add");
+        newWs.setFocusTraversable(false); // 仅指针交互：同新建会话按钮，避免焦点框残留
         newWs.setTooltip(new Tooltip("新建工作空间"));
         newWs.setOnAction(e -> onNewWorkspace(wsList));
         HBox wsHeader = new HBox(7, wsTitle, wsSpacer, newWs);
@@ -631,6 +635,11 @@ public class MainWindow {
         restoreErrorShown = false;
         applyWorkspaceAvailability(); // 首屏：无工作空间时直接进入空状态（不建默认空间）
         stage.show();
+        // 首屏焦点显式给输入框（输入区可见时）：侧栏工具按钮已设不可聚焦，列表/页签等仍可能抢到首焦，
+        // 统一落到输入框，进入软件即可直接打字；空状态（无工作空间）下输入区隐藏，不做处理
+        Platform.runLater(() -> {
+            if (inputView != null && inputView.isVisible()) inputView.focusInput();
+        });
 
         // 历史会话后台恢复（P1，2026-10-31）：恢复成本随会话数线性增长（JSON + AgentLoop + 事件重放），
         // 不再压在首屏之前——窗口先可用，侧栏随后经 onSessionsRestored 填充。
