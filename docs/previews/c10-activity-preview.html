@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>C-10 子代理活动面板 · minion HTML 预览</title>
+<style>
+  :root {
+    --desk: #05080d;
+    --app: #080c12;
+    --sidebar: #0b1018;
+    --panel: #0d141e;
+    --panel-2: #111b28;
+    --panel-3: #0f1824;
+    --line: #1a2635;
+    --line-strong: #27384c;
+    --text: #e6edf6;
+    --soft: #aab8ca;
+    --muted: #7f90a6;
+    --faint: #56677c;
+    --orange: #ff8a65;
+    --orange-soft: rgba(255, 138, 101, .12);
+    --green: #5ad1a0;
+    --green-soft: rgba(90, 209, 160, .11);
+    --red: #f07178;
+    --red-soft: rgba(240, 113, 120, .1);
+    --blue: #62a8ea;
+    --blue-soft: rgba(98, 168, 234, .12);
+    --amber: #f2c46d;
+    --radius: 12px;
+    --ui: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    --mono: "Cascadia Mono", "Consolas", "SFMono-Regular", ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(1100px 720px at 16% -10%, #18263a 0%, transparent 58%),
+      radial-gradient(900px 680px at 92% 104%, #172331 0%, transparent 62%),
+      var(--desk);
+    color: var(--text);
+    font-family: var(--ui);
+    font-size: 14px;
+    line-height: 1.55;
+    padding: 28px;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+  }
+  button, input { font: inherit; }
+  button { color: inherit; }
+  button:focus-visible, summary:focus-visible, a:focus-visible, input:focus-visible {
+    outline: 2px solid var(--orange);
+    outline-offset: 2px;
+  }
+
+  .stage { width: min(1420px, 100%); }
+  .app {
+    height: min(890px, calc(100vh - 84px));
+    min-height: 680px;
+    background: var(--app);
+    border: 1px solid #1b2939;
+    border-radius: 18px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .015) inset;
+    position: relative;
+  }
+
+  /* ---------- window chrome ---------- */
+  .titlebar {
+    height: 43px;
+    flex: 0 0 43px;
+    background: #090e15;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    padding: 0 12px 0 16px;
+    gap: 12px;
+    user-select: none;
+  }
+  .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .2px; }
+  .brand-mark {
+    width: 23px; height: 23px; border-radius: 7px;
+    background: linear-gradient(145deg, #ffac8a, #ff7f5a);
+    display: grid; place-items: center; color: #1a0c07; font-weight: 900; font-size: 13px;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.15) inset;
+  }
+  .title-divider { width: 1px; height: 15px; background: var(--line-strong); }
+  .title-sub { color: var(--muted); font-size: 12px; }
+  .titlebar .spacer { flex: 1; }
+  .connection { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; margin-right: 8px; }
+  .connection .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(90,209,160,.09); }
+  .win-btn {
+    border: 0; background: transparent; width: 27px; height: 27px; border-radius: 6px;
+    color: #8595a9; display: grid; place-items: center; cursor: pointer;
+  }
+  .win-btn:hover { background: #131d2a; color: var(--text); }
+
+  /* ---------- workspace ---------- */
+  .workspace { flex: 1; min-height: 0; display: flex; }
+  .sidebar {
+    width: 286px; flex: 0 0 286px; background: var(--sidebar);
+    border-right: 1px solid var(--line);
+    padding: 18px 14px 13px;
+    display: flex; flex-direction: column; gap: 12px; min-height: 0;
+  }
+  .side-head { display: flex; align-items: center; justify-content: space-between; padding: 0 5px; }
+  .side-head h1 { font-size: 16px; margin: 0; letter-spacing: .4px; font-weight: 650; }
+  .side-head p { margin: 1px 0 0; font-size: 11.5px; color: var(--faint); }
+  .new-chat {
+    border: 1px solid #263649; background: linear-gradient(180deg, #182333, #121c28);
+    border-radius: 9px; height: 37px; color: var(--text); cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    box-shadow: 0 1px 0 rgba(255,255,255,.035) inset;
+  }
+  .new-chat:hover { border-color: #3a4e67; background: #192638; }
+  .new-chat .plus { color: var(--orange); font-size: 18px; line-height: 1; margin-top: -1px; }
+  .search {
+    height: 34px; border-radius: 8px; border: 1px solid #1a2838; background: #0d141e;
+    display: flex; align-items: center; padding: 0 10px; gap: 7px; color: var(--faint);
+  }
+  .search input { border: 0; outline: 0; background: transparent; color: var(--text); width: 100%; font-size: 12.5px; }
+  .search input::placeholder { color: #5f7187; }
+  .side-label { display: flex; justify-content: space-between; align-items: center; padding: 3px 5px 0; }
+  .side-label span:first-child { font-size: 11.5px; font-weight: 700; letter-spacing: .8px; color: #6f8198; }
+  .side-label span:last-child { color: #536479; font-size: 11px; }
+  .session-list { display: flex; flex-direction: column; gap: 4px; overflow: auto; min-height: 0; padding-bottom: 4px; }
+  .session {
+    border: 1px solid transparent; border-radius: 9px; padding: 9px 9px 9px 10px;
+    display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 9px; align-items: start;
+    cursor: pointer; background: transparent; position: relative; text-align: left; width: 100%;
+  }
+  .session:hover { background: #0f1824; }
+  .session.active { background: #111d2b; border-color: #22354a; }
+  .session.active::before {
+    content: ""; position: absolute; left: -1px; top: 11px; bottom: 11px; width: 2px; border-radius: 2px; background: var(--orange);
+  }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 6px; background: transparent; }
+  .status-dot.running { background: var(--green); box-shadow: 0 0 0 3px rgba(90,209,160,.08); animation: breathe 1.8s ease-in-out infinite; }
+  .status-dot.failed { background: var(--red); }
+  .status-dot.unread { background: var(--blue); }
+  .session-title { color: #d4dfec; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+  .session.active .session-title { color: #f0f5fc; font-weight: 600; }
+  .session-summary { color: #61748a; font-size: 11.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .session-time { color: #586b82; font-size: 11px; margin-top: 2px; white-space: nowrap; }
+  .pin { color: #7e91a8; font-size: 11px; }
+  .session-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+  .side-foot { margin-top: auto; padding-top: 11px; border-top: 1px solid #182433; }
+  .side-foot-label { font-size: 11px; letter-spacing: .7px; color: #5e7188; font-weight: 700; padding: 0 5px 6px; }
+  .workspace-row { display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 7px 8px; background: #0f1823; border: 1px solid #1b2a3a; color: #b2c0d0; font-size: 12.5px; }
+  .workspace-row .folder { color: #8ca0b9; }
+  .workspace-row .more { margin-left: auto; color: #667990; }
+
+  /* ---------- main ---------- */
+  .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--app); }
+  .main-bar {
+    height: 45px; flex: 0 0 45px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 4px; padding: 0 14px; background: #090e15; min-width: 0;
+  }
+  .tabs { display: flex; align-items: center; gap: 3px; min-width: 0; flex: 1; overflow: hidden; }
+  .tab {
+    height: 31px; max-width: 270px; display: inline-flex; align-items: center; gap: 7px;
+    border-radius: 7px 7px 0 0; padding: 0 10px; color: #8192a8; font-size: 12.5px;
+    border: 1px solid transparent; border-bottom: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .tab.active { color: #e8eff8; background: #0f1721; border-color: #1c2b3c; position: relative; top: 1px; }
+  .tab .close-tab { color: #60728a; font-size: 15px; margin-left: 3px; line-height: 1; }
+  .tab-add { border: 0; background: transparent; color: #7b8da5; font-size: 18px; padding: 0 8px; cursor: pointer; border-radius: 6px; }
+  .tab-add:hover { background: #131d2a; color: #d9e3ef; }
+  .activity-toggle {
+    border: 1px solid #1d2d40; background: #0e1723; border-radius: 8px; height: 29px;
+    padding: 0 10px; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; color: #aebdd0; font-size: 12px; white-space: nowrap;
+  }
+  .activity-toggle:hover { border-color: #344b63; background: #132032; color: #e1ebf6; }
+  .activity-toggle.open { border-color: #3a4f65; background: #142130; color: #f0f6fd; }
+  .activity-toggle .mini-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(90,209,160,.08); animation: breathe 1.8s ease-in-out infinite; }
+  .activity-toggle .count {
+    min-width: 18px; height: 18px; border-radius: 9px; background: rgba(255,138,101,.15); color: #ffad90;
+    display: grid; place-items: center; font-size: 11px; font-weight: 700; padding: 0 5px;
+  }
+  .crumb { color: #63768c; font-size: 11.5px; margin-left: 8px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+  .crumb b { color: #8fa0b5; font-weight: 500; }
+
+  .main-content { flex: 1; min-height: 0; display: flex; }
+  .chat-column { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--app); transition: all .18s ease; }
+  .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #223247 transparent; }
+  .chat-inner { width: min(760px, calc(100% - 48px)); margin: 0 auto; padding: 28px 0 34px; }
+  .turn-meta { display: flex; justify-content: flex-end; margin-bottom: 18px; }
+  .user-bubble {
+    max-width: 76%; background: #152131; border: 1px solid #25364a; border-radius: 13px 13px 4px 13px;
+    padding: 11px 14px; color: #e6eef8; line-height: 1.7; font-size: 13.5px;
+  }
+  .assistant-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: #b5c2d4; font-size: 12.5px; font-weight: 600; }
+  .ai-avatar { width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(145deg, #26364a, #172332); border: 1px solid #33465e; display: grid; place-items: center; color: var(--orange); font-size: 11px; }
+  .assistant-text { color: #d7e1ed; line-height: 1.85; font-size: 14px; margin: 0 0 18px 30px; }
+  .assistant-text strong { color: #f3f7fc; font-weight: 600; }
+  .inline-activities { margin: 0 0 20px 30px; border: 1px solid #1a293a; background: #0b121c; border-radius: 11px; overflow: hidden; }
+  .inline-title { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; border-bottom: 1px solid #172435; color: #8799af; font-size: 11.5px; }
+  .inline-title .hint { color: #566a82; font-size: 11px; }
+  .inline-row { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid rgba(23,36,53,.68); font-size: 12.5px; cursor: pointer; width: 100%; background: transparent; border-left: 0; border-right: 0; border-top: 0; text-align: left; }
+  .inline-row:last-child { border-bottom: 0; }
+  .inline-row:hover { background: #101b29; }
+  .inline-icon { width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center; font-size: 10px; }
+  .inline-icon.ok { color: var(--green); background: var(--green-soft); }
+  .inline-icon.fail { color: var(--red); background: var(--red-soft); }
+  .inline-icon.run { color: var(--green); background: var(--green-soft); }
+  .inline-row .name { color: #b8c7d9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inline-row .name b { color: #e0e9f4; font-weight: 500; }
+  .inline-row .state { font-size: 11.5px; color: #74879e; white-space: nowrap; }
+  .inline-row .state.ok { color: #6bcda8; }
+  .inline-row .state.fail { color: #e28b91; }
+  .inline-row .state.run { color: #6bcda8; }
+  .typing { display: inline-flex; align-items: center; gap: 7px; color: #73869f; font-size: 12.5px; margin-left: 30px; }
+  .typing .dots { display: inline-flex; gap: 3px; }
+  .typing .dots i { width: 4px; height: 4px; border-radius: 50%; background: #6c819c; animation: bounce 1.2s infinite; }
+  .typing .dots i:nth-child(2) { animation-delay: .15s; }
+  .typing .dots i:nth-child(3) { animation-delay: .3s; }
+  .composer-wrap { flex: 0 0 auto; padding: 0 24px 18px; background: linear-gradient(180deg, transparent, var(--app) 35%); }
+  .composer {
+    width: min(760px, 100%); margin: 0 auto; min-height: 58px; border-radius: 13px; border: 1px solid #233449; background: #0e1621;
+    box-shadow: 0 10px 25px rgba(0,0,0,.18), 0 1px 0 rgba(255,255,255,.025) inset;
+    display: flex; align-items: center; gap: 10px; padding: 0 10px 0 16px;
+  }
+  .composer .attach { color: #8194ac; font-size: 18px; transform: rotate(-40deg); }
+  .composer .placeholder { color: #667a92; flex: 1; font-size: 13px; }
+  .composer .send-btn { width: 30px; height: 30px; border-radius: 8px; border: 0; background: var(--orange); color: #24130d; font-weight: 800; cursor: pointer; }
+  .composer .send-btn:hover { filter: brightness(1.07); }
+  .composer-note { text-align: center; color: #4c5e73; font-size: 10.5px; margin-top: 7px; }
+
+  /* ---------- C-10 activity drawer ---------- */
+  .drawer {
+    width: 388px; flex: 0 0 388px; min-height: 0; background: #0b121c; border-left: 1px solid #1d2c3e;
+    display: flex; flex-direction: column; position: relative; transition: flex-basis .18s ease, width .18s ease;
+  }
+  .app.drawer-closed .drawer { display: none; }
+  .drawer::before { content: ""; position: absolute; left: -1px; top: 0; bottom: 0; width: 1px; background: linear-gradient(180deg, rgba(255,138,101,.35), transparent 42%); pointer-events: none; }
+  .drawer-head { padding: 17px 16px 13px 18px; border-bottom: 1px solid #172536; background: linear-gradient(180deg, #101b29 0%, #0c141f 100%); }
+  .drawer-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .drawer-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; color: #eef5fd; letter-spacing: .1px; }
+  .drawer-title .pulse-ring { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px rgba(90,209,160,.1); animation: breathe 1.8s ease-in-out infinite; }
+  .drawer-close { border: 0; background: transparent; color: #8396ad; font-size: 20px; width: 26px; height: 26px; border-radius: 6px; cursor: pointer; line-height: 1; }
+  .drawer-close:hover { background: #1a293b; color: #eaf1f9; }
+  .drawer-sub { color: #70839a; font-size: 11.5px; margin: 5px 0 12px; }
+  .filters { display: flex; gap: 5px; flex-wrap: wrap; }
+  .filter { border: 1px solid transparent; background: transparent; color: #7d90a7; padding: 4px 9px; height: 26px; border-radius: 7px; cursor: pointer; font-size: 11.5px; display: inline-flex; align-items: center; gap: 5px; }
+  .filter:hover { background: #142132; color: #c6d3e3; }
+  .filter.active { background: #172638; color: #e7eff8; border-color: #263b52; }
+  .filter .n { color: #8ea0b7; font-size: 10.5px; }
+  .filter.active .n { color: #ffb097; }
+  .drawer-list { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 12px 10px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: #24364b transparent; }
+  .activity {
+    border: 1px solid #1c2c3f; border-radius: 11px; background: #0f1824; overflow: hidden;
+    box-shadow: 0 1px 0 rgba(255,255,255,.02) inset;
+  }
+  .activity[data-state="running"] { border-color: #233b4a; background: linear-gradient(135deg, #101c29, #0e1722); }
+  .activity[data-state="failed"] { border-color: #412a34; background: linear-gradient(135deg, #17141c, #11131c); }
+  .activity.open { box-shadow: 0 0 0 1px rgba(255,138,101,.18) inset; }
+  .act-summary { width: 100%; border: 0; background: transparent; padding: 10px 10px 9px 11px; display: grid; grid-template-columns: 24px minmax(0,1fr) auto; gap: 8px; align-items: start; cursor: pointer; text-align: left; }
+  .act-summary:hover { background: rgba(255,255,255,.025); }
+  .act-no { width: 24px; height: 24px; border-radius: 8px; background: #172638; border: 1px solid #26394f; display: grid; place-items: center; color: #9db0c7; font: 700 11px var(--mono); margin-top: 1px; }
+  .activity[data-state="failed"] .act-no { background: #25171d; border-color: #4a2a35; color: #e7979d; }
+  .activity[data-state="running"] .act-no { background: #132a2c; border-color: #244247; color: #86dfc0; }
+  .act-main { min-width: 0; }
+  .act-title { color: #d9e4f0; font-size: 12.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .act-desc { color: #7589a1; font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .act-side { display: flex; align-items: center; gap: 6px; margin-top: 1px; white-space: nowrap; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; border-radius: 999px; padding: 2px 7px; border: 1px solid transparent; }
+  .pill .d { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .pill.run { color: #6bd5b2; background: rgba(90,209,160,.08); border-color: rgba(90,209,160,.16); }
+  .pill.done { color: #82b8df; background: rgba(98,168,234,.08); border-color: rgba(98,168,234,.16); }
+  .pill.fail { color: #e99499; background: rgba(240,113,120,.09); border-color: rgba(240,113,120,.18); }
+  .elapsed { color: #71869e; font: 11px var(--mono); min-width: 37px; text-align: right; }
+  .chev { color: #62768e; font-size: 12px; width: 12px; text-align: center; transition: transform .16s ease; display: inline-block; }
+  .activity.open .chev { transform: rotate(90deg); color: #e8a58d; }
+  .act-body { display: none; border-top: 1px solid #192a3b; padding: 9px 11px 10px; background: #0b131d; }
+  .activity.open .act-body { display: block; }
+  .body-label { display: flex; align-items: center; justify-content: space-between; color: #60748b; font-size: 10.5px; margin-bottom: 7px; }
+  .body-label .live { color: #62b999; display: inline-flex; align-items: center; gap: 5px; }
+  .body-label .live::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px rgba(90,209,160,.1); }
+  .log { margin: 0; font-family: var(--ui); font-size: 11.5px; line-height: 1.65; color: #97aabd; overflow-wrap: anywhere; max-height: 198px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #2a3c50 transparent; }
+  .log .line { display: grid; grid-template-columns: 57px 1fr; gap: 8px; }
+  .log time { color: #536980; font: 10.5px var(--mono); padding-top: 2px; }
+  .log .think { color: #8c9fb7; }
+  .log .tool { color: #c0a37c; }
+  .log .ok { color: #7dbfaa; }
+  .log .err { color: #e38b91; }
+  .log .report { color: #ccd9e8; }
+  .log .cursor { display: inline-block; width: 5px; height: 12px; background: #6cc9ab; vertical-align: -2px; animation: blink 1.1s steps(1) infinite; margin-left: 2px; }
+  .error-box { border: 1px solid #442c37; background: #21151c; color: #e3a1a6; border-radius: 7px; padding: 8px 9px; font-size: 11.5px; line-height: 1.65; }
+  .error-box b { color: #ffc2c5; font-weight: 600; }
+  .report-box { color: #b9c9da; font-size: 11.5px; line-height: 1.7; }
+  .report-box b { color: #ecf2f9; font-weight: 600; }
+  .drawer-foot { border-top: 1px solid #172536; padding: 10px 15px 11px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #5f738b; font-size: 11px; background: #0a111a; }
+  .drawer-foot .foot-hint { display: inline-flex; align-items: center; gap: 5px; }
+  .drawer-foot .legend { display: inline-flex; align-items: center; gap: 9px; }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .legend i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; }
+  .legend .g { background: var(--green); } .legend .b { background: var(--blue); } .legend .r { background: var(--red); }
+  .empty-state { display: none; color: #70849b; font-size: 12px; text-align: center; padding: 32px 12px; }
+  .drawer-list.empty .empty-state { display: block; }
+  .drawer-list.empty .activity { display: none; }
+
+  .preview-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 8px 0; color: #73859a; font-size: 11.5px; }
+  .preview-note .tag { color: #af8375; border: 1px solid #3b2923; background: #1a1210; padding: 3px 8px; border-radius: 6px; margin-right: 8px; }
+  .preview-note .keys { color: #576b82; }
+
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .42; } }
+  @keyframes bounce { 0%,80%,100% { transform: translateY(0); opacity: .45; } 40% { transform: translateY(-3px); opacity: .95; } }
+  @keyframes blink { 0%,48% { opacity: 1; } 49%,100% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+  @media (max-width: 1120px) {
+    body { padding: 12px; }
+    .sidebar { width: 240px; flex-basis: 240px; }
+    .drawer { width: 342px; flex-basis: 342px; }
+    .crumb { display: none; }
+  }
+  @media (max-width: 860px) {
+    body { padding: 0; display: block; }
+    .app { border-radius: 0; border: 0; height: 100vh; min-height: 640px; }
+    .sidebar { display: none; }
+    .drawer { position: absolute; z-index: 5; top: 45px; right: 0; bottom: 0; width: min(388px, 94vw); flex-basis: auto; box-shadow: -18px 0 50px rgba(0,0,0,.4); }
+    .chat-inner { width: calc(100% - 36px); padding-top: 22px; }
+    .activity-toggle .toggle-text { display: none; }
+    .mainbar .crumb { display: none; }
+    .preview-note { padding: 10px 8px; display: block; }
+    .preview-note .keys { margin-top: 5px; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="app" id="app">
+    <div class="titlebar" aria-label="窗口标题栏">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">m</span>minion</span>
+      <span class="title-divider"></span>
+      <span class="title-sub">代码开发助手</span>
+      <span class="spacer"></span>
+      <span class="connection"><i class="dot"></i>DeepSeek · 已连接</span>
+      <button class="win-btn" title="最小化" aria-label="最小化">─</button>
+      <button class="win-btn" title="最大化" aria-label="最大化">□</button>
+      <button class="win-btn" title="关闭" aria-label="关闭">×</button>
+    </div>
+
+    <div class="workspace">
+      <aside class="sidebar" aria-label="会话侧栏">
+        <div class="side-head">
+          <div><h1>会话</h1><p>当前工作空间 · main</p></div>
+          <button class="win-btn" title="设置" aria-label="设置">⚙</button>
+        </div>
+        <button class="new-chat"><span class="plus">＋</span>新建会话</button>
+        <label class="search">
+          <span aria-hidden="true">⌕</span>
+          <input type="search" placeholder="搜索会话…" aria-label="搜索会话">
+        </label>
+        <div class="side-label"><span>会话</span><span>6 个 · 按最近活跃</span></div>
+        <div class="session-list">
+          <button class="session active" aria-current="true">
+            <span class="status-dot running" aria-label="运行中"></span>
+            <span><span class="session-title">重构 MCP 连接管理 <span class="pin">★</span></span><span class="session-summary">并行核查 MCP 重连与写线程</span></span>
+            <span class="session-side"><span class="session-time">刚刚</span></span>
+          </button>
+          <button class="session">
+            <span class="status-dot failed" aria-label="失败"></span>
+            <span><span class="session-title">检查 SQL 导出工具</span><span class="session-summary">导出大字段被截断的边界</span></span>
+            <span class="session-side"><span class="session-time">12m</span></span>
+          </button>
+          <button class="session">
+            <span class="status-dot unread" aria-label="完成未读"></span>
+            <span><span class="session-title">优化工作空间设置页</span><span class="session-summary">设置项分组与恢复占位</span></span>
+            <span class="session-side"><span class="session-time">1h</span></span>
+          </button>
+          <button class="session">
+            <span class="status-dot"></span>
+            <span><span class="session-title">权限设置语义重写</span><span class="session-summary">移除确认白名单与旧配置键</span></span>
+            <span class="session-side"><span class="session-time">2h</span></span>
+          </button>
+          <button class="session">
+            <span class="status-dot"></span>
+            <span><span class="session-title">Excel 公式安全校验</span><span class="session-summary">纯计算函数白名单与写入上限</span></span>
+            <span class="session-side"><span class="session-time">昨天</span></span>
+          </button>
+          <button class="session">
+            <span class="status-dot"></span>
+            <span><span class="session-title">修复登录会话恢复</span><span class="session-summary">会话重命名后落盘旧目录</span></span>
+            <span class="session-side"><span class="session-time">周一</span></span>
+          </button>
+        </div>
+        <div class="side-foot">
+          <div class="side-foot-label">工作空间</div>
+          <div class="workspace-row"><span class="folder">▱</span><span>minion</span><span class="more">⌄</span></div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="main-bar">
+          <div class="tabs" role="tablist" aria-label="打开的会话">
+            <span class="tab active" role="tab" aria-selected="true"><i class="status-dot running" style="margin-top:0;width:6px;height:6px"></i>重构 MCP 连接管理<span class="close-tab">×</span></span>
+            <button class="tab-add" aria-label="新建会话">＋</button>
+          </div>
+          <button class="activity-toggle open" id="activityToggle" aria-expanded="true" aria-controls="activityDrawer" title="显示/隐藏子代理活动">
+            <span class="mini-dot" aria-hidden="true"></span><span class="toggle-text">子代理活动</span><span class="count">4</span>
+          </button>
+          <span class="crumb"><span>▱</span><b>minion</b> / main</span>
+        </div>
+
+        <div class="main-content">
+          <section class="chat-column" aria-label="聊天">
+            <div class="chat-scroll">
+              <div class="chat-inner">
+                <div class="turn-meta">
+                  <div class="user-bubble">并行看一下 MCP 重连、工作空间初始化、数据库导出和会话状态这几个方向，有结论直接告诉我。</div>
+                </div>
+                <div class="assistant-head"><span class="ai-avatar" aria-hidden="true">✦</span>minion</div>
+                <p class="assistant-text">我把四条线拆给子代理并行处理。目前已有结论，数据库导出审计还在跑，最后会一起汇总。</p>
+
+                <div class="inline-activities" aria-label="本轮子代理摘要">
+                  <div class="inline-title"><span>本轮子代理 · 4 个</span><span class="hint">详情在右侧活动面板</span></div>
+                  <button class="inline-row" data-open-activity="1">
+                    <span class="inline-icon ok">✓</span><span class="name"><b>子代理 1</b>　MCP 重连与取消路径</span><span class="state ok">完成 · 18s</span>
+                  </button>
+                  <button class="inline-row" data-open-activity="2">
+                    <span class="inline-icon fail">×</span><span class="name"><b>子代理 2</b>　工作空间初始化检查</span><span class="state fail">失败 · 6s</span>
+                  </button>
+                  <button class="inline-row" data-open-activity="3">
+                    <span class="inline-icon run">●</span><span class="name"><b>子代理 3</b>　数据库导出工具审计</span><span class="state run" data-summary-elapsed="3">运行中 · 00:42</span>
+                  </button>
+                  <button class="inline-row" data-open-activity="4">
+                    <span class="inline-icon ok">✓</span><span class="name"><b>子代理 4</b>　会话状态与清理</span><span class="state ok">完成 · 11s</span>
+                  </button>
+                </div>
+
+                <div class="typing"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>等待剩余子代理，收齐后生成最终回答</div>
+              </div>
+            </div>
+            <div class="composer-wrap">
+              <div class="composer">
+                <span class="attach" aria-hidden="true">⌕</span>
+                <span class="placeholder">给 minion 发消息…</span>
+                <button class="send-btn" aria-label="发送">↑</button>
+              </div>
+              <div class="composer-note">Enter 发送 · Ctrl+Enter 换行</div>
+            </div>
+          </section>
+
+          <aside class="drawer" id="activityDrawer" aria-label="子代理活动面板">
+            <div class="drawer-head">
+              <div class="drawer-title-row">
+                <div class="drawer-title"><span class="pulse-ring" aria-hidden="true"></span>子代理活动</div>
+                <button class="drawer-close" id="drawerClose" aria-label="关闭活动面板" title="关闭">×</button>
+              </div>
+              <div class="drawer-sub" id="drawerSub">2 个运行中 · 1 个完成 · 1 个失败</div>
+              <div class="filters" role="group" aria-label="筛选活动">
+                <button class="filter active" data-filter="all">全部 <span class="n">4</span></button>
+                <button class="filter" data-filter="running">运行中 <span class="n">2</span></button>
+                <button class="filter" data-filter="done">完成 <span class="n">1</span></button>
+                <button class="filter" data-filter="failed">失败 <span class="n">1</span></button>
+              </div>
+            </div>
+
+            <div class="drawer-list" id="drawerList">
+              <div class="empty-state">当前筛选下没有子代理活动</div>
+
+              <article class="activity open" data-state="running" data-filter-item="running" data-elapsed-sec="42">
+                <button class="act-summary" aria-expanded="true">
+                  <span class="act-no">1</span>
+                  <span class="act-main">
+                    <span class="act-title">MCP 重连与取消路径</span>
+                    <span class="act-desc">检查旧连接 epoch 与取消窗口</span>
+                  </span>
+                  <span class="act-side"><span class="pill run"><i class="d"></i>运行中</span><span class="elapsed" data-elapsed>00:42</span><span class="chev">›</span></span>
+                </button>
+                <div class="act-body">
+                  <div class="body-label"><span>最近日志</span><span class="live">实时更新</span></div>
+                  <div class="log" aria-label="子代理 1 日志">
+                    <div class="line"><time>18:42:07</time><span class="think">开始检查 stdio 写线程与取消窗口</span></div>
+                    <div class="line"><time>18:42:12</time><span class="tool">ReadTool · McpManager.java</span></div>
+                    <div class="line"><time>18:42:18</time><span class="think">发现旧连接 epoch 在 disconnect 后仍可能写回</span></div>
+                    <div class="line"><time>18:42:26</time><span class="tool">BashTool · 运行 MCP 相关测试</span></div>
+                    <div class="line"><time>18:42:31</time><span class="ok">测试结果：14 项通过</span></div>
+                    <div class="line"><time>18:42:36</time><span class="think">正在复核写线程队列满载后的超时路径<span class="cursor" aria-hidden="true"></span></span></div>
+                  </div>
+                </div>
+              </article>
+
+              <article class="activity" data-state="failed" data-filter-item="failed">
+                <button class="act-summary" aria-expanded="false">
+                  <span class="act-no">2</span>
+                  <span class="act-main">
+                    <span class="act-title">工作空间初始化检查</span>
+                    <span class="act-desc">核对配置缺失时的启动路径</span>
+                  </span>
+                  <span class="act-side"><span class="pill fail"><i class="d"></i>失败</span><span class="elapsed">6s</span><span class="chev">›</span></span>
+                </button>
+                <div class="act-body">
+                  <div class="body-label"><span>失败详情</span><span>已结束</span></div>
+                  <div class="error-box"><b>执行失败</b>：无法读取 workspace.json 的 workDir 字段。子代理已停止，错误已记录，主线不受影响。</div>
+                </div>
+              </article>
+
+              <article class="activity" data-state="running" data-filter-item="running" data-elapsed-sec="42">
+                <button class="act-summary" aria-expanded="false">
+                  <span class="act-no">3</span>
+                  <span class="act-main">
+                    <span class="act-title">数据库导出工具审计</span>
+                    <span class="act-desc">检查大字段、BLOB 与超限截断</span>
+                  </span>
+                  <span class="act-side"><span class="pill run"><i class="d"></i>运行中</span><span class="elapsed" data-elapsed>00:42</span><span class="chev">›</span></span>
+                </button>
+                <div class="act-body">
+                  <div class="body-label"><span>最近日志</span><span class="live">实时更新</span></div>
+                  <div class="log">
+                    <div class="line"><time>18:42:08</time><span class="think">定位 DbExport 的 CLOB / BLOB 分支</span></div>
+                    <div class="line"><time>18:42:16</time><span class="tool">GrepTool · getSubString / getBytes</span></div>
+                    <div class="line"><time>18:42:29</time><span class="ok">已确认超限字段带上截断标记</span></div>
+                    <div class="line"><time>18:42:39</time><span class="think">继续核对异常降级后的可读性<span class="cursor" aria-hidden="true"></span></span></div>
+                  </div>
+                </div>
+              </article>
+
+              <article class="activity" data-state="done" data-filter-item="done">
+                <button class="act-summary" aria-expanded="false">
+                  <span class="act-no">4</span>
+                  <span class="act-main">
+                    <span class="act-title">会话状态与清理</span>
+                    <span class="act-desc">验证失败/未读状态点与归档排序</span>
+                  </span>
+                  <span class="act-side"><span class="pill done"><i class="d"></i>完成</span><span class="elapsed">11s</span><span class="chev">›</span></span>
+                </button>
+                <div class="act-body">
+                  <div class="body-label"><span>最终报告</span><span>已结束</span></div>
+                  <div class="report-box"><b>结论</b>：错误事件会置红色失败点，非激活会话在轮末置蓝色未读；打开会话或开启新回合后清除。没有发现工具消息配对异常。</div>
+                </div>
+              </article>
+            </div>
+
+            <div class="drawer-foot">
+              <span class="foot-hint">点击条目展开 / 收起日志</span>
+              <span class="legend"><span><i class="g"></i>运行</span><span><i class="b"></i>完成</span><span><i class="r"></i>失败</span></span>
+            </div>
+          </aside>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="preview-note">
+    <span><span class="tag">HTML 预览 · C-10</span>右侧活动面板：主线只保留摘要，细节按需展开，子代理互不淹没。</span>
+    <span class="keys">操作：右上角「子代理活动」开关 · 点击条目展开日志 · 筛选状态 · Esc 关闭</span>
+  </div>
+</div>
+
+<script>
+(function () {
+  var app = document.getElementById('app');
+  var toggle = document.getElementById('activityToggle');
+  var closeBtn = document.getElementById('drawerClose');
+  var list = document.getElementById('drawerList');
+  var filters = Array.prototype.slice.call(document.querySelectorAll('.filter'));
+  var items = Array.prototype.slice.call(document.querySelectorAll('.activity'));
+
+  function setDrawer(open) {
+    app.classList.toggle('drawer-closed', !open);
+    toggle.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) refreshCounts();
+  }
+
+  toggle.addEventListener('click', function () {
+    setDrawer(app.classList.contains('drawer-closed'));
+  });
+  closeBtn.addEventListener('click', function () { setDrawer(false); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') setDrawer(false);
+  });
+
+  // 点击摘要行展开/收起，只影响当前条目。
+  document.querySelectorAll('.act-summary').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var card = btn.closest('.activity');
+      var open = !card.classList.contains('open');
+      card.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', String(open));
+    });
+  });
+
+  // 主线中的摘要行点击 = 打开活动面板并聚焦对应条目（再次点击摘要行可收起）。
+  document.querySelectorAll('[data-open-activity]').forEach(function (row) {
+    row.addEventListener('click', function () {
+      setDrawer(true);
+      var card = list.querySelector('.activity[data-filter-item]');
+      var idx = parseInt(row.getAttribute('data-open-activity'), 10) - 1;
+      var all = Array.prototype.slice.call(document.querySelectorAll('.activity'));
+      var target = all[idx];
+      if (target) {
+        // 清除筛选，确保目标可见，然后高亮一下。
+        setFilter('all');
+        target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        target.animate([{ boxShadow: '0 0 0 2px rgba(255,138,101,.55)' }, { boxShadow: '0 0 0 0 rgba(255,138,101,0)' }], { duration: 650 });
+      }
+    });
+  });
+
+  var currentFilter = 'all';
+  function setFilter(name) {
+    currentFilter = name;
+    filters.forEach(function (f) { f.classList.toggle('active', f.getAttribute('data-filter') === name); });
+    var visible = 0;
+    items.forEach(function (item) {
+      var show = name === 'all' || item.getAttribute('data-filter-item') === name;
+      item.style.display = show ? '' : 'none';
+      if (show) visible++;
+    });
+    list.classList.toggle('empty', visible === 0);
+  }
+  filters.forEach(function (f) {
+    f.addEventListener('click', function () { setFilter(f.getAttribute('data-filter')); });
+  });
+
+  function refreshCounts() {
+    // Counts are fixed in this static preview.
+  }
+
+  // 运行中的耗时每秒递增，模拟真实活动面板的实时刷新。
+  var running = items.filter(function (i) { return i.getAttribute('data-state') === 'running'; });
+  setInterval(function () {
+    if (app.classList.contains('drawer-closed')) return;
+    running.forEach(function (card) {
+      var sec = parseInt(card.getAttribute('data-elapsed-sec'), 10) + 1;
+      card.setAttribute('data-elapsed-sec', String(sec));
+      var text = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+      var el = card.querySelector('[data-elapsed]');
+      if (el) el.textContent = text;
+    });
+  }, 1000);
+})();
+</script>
+</body>
+</html>
