@@ -4,6 +4,7 @@ import com.minion.core.agent.TodoList;
 import com.minion.gui.icon.IconFactory;
 import com.minion.gui.session.SessionHandle;
 import com.minion.gui.session.SessionManager;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.control.Label;
@@ -28,11 +29,22 @@ public final class TodoProgressPane extends VBox {
     private boolean expanded;
     private String currentSessionId;
     private String lastSignature = "";
+    private final VBox card = new VBox();
 
     public TodoProgressPane(SessionManager manager) {
         this.manager = manager;
         getStyleClass().add("todo-pane");
-        setFillWidth(true);
+        setPadding(new Insets(8, 0, 0, 0)); // 与上方正文留白；下方 InputView 自带 10px 上间距
+        card.getStyleClass().add("todo-card");
+        card.setMinWidth(0);
+        card.setPrefWidth(740);
+        card.setMaxWidth(740);
+        card.setFillWidth(true);
+        HBox row = new HBox(card);
+        row.setAlignment(Pos.CENTER);
+        row.setPadding(new Insets(0, 24, 0, 24)); // 与 InputView 的 740px 内容列 + 24px 呼吸边一致
+        HBox.setHgrow(card, Priority.ALWAYS);
+        getChildren().add(row);
         setVisible(false);
         setManaged(false);
     }
@@ -60,7 +72,8 @@ public final class TodoProgressPane extends VBox {
         String signature = sig.toString();
         if (signature.equals(lastSignature) && isVisible()) return;
         lastSignature = signature;
-        getChildren().clear();
+        card.getChildren().clear();
+        card.getStyleClass().remove("expanded");
 
         int done = 0;
         String current = null;
@@ -102,7 +115,7 @@ public final class TodoProgressPane extends VBox {
                 toggleExpanded();
             }
         });
-        getChildren().add(summary);
+        card.getChildren().add(summary);
 
         if (expanded) {
             VBox list = new VBox(4);
@@ -136,7 +149,8 @@ public final class TodoProgressPane extends VBox {
             double wanted = Math.min(188, 18 + items.size() * 28);
             scroll.setPrefHeight(wanted);
             scroll.setMaxHeight(188);
-            getChildren().add(scroll);
+            card.getChildren().add(scroll);
+            card.getStyleClass().add("expanded");
         }
         setVisible(true);
         setManaged(true);
@@ -151,7 +165,8 @@ public final class TodoProgressPane extends VBox {
         currentSessionId = sid;
         expanded = false;
         lastSignature = "";
-        getChildren().clear();
+        card.getChildren().clear();
+        card.getStyleClass().remove("expanded");
         setVisible(false);
         setManaged(false);
     }

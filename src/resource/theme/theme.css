@@ -1172,12 +1172,19 @@
 
 /* 正文下方任务进度栏（DSH 风格）：折叠一行，展开占用自身高度，上方正文随之收窄 */
 .todo-pane {
-    -fx-background-color: #0B121C;
-    -fx-border-color: #1A293A transparent #1A293A transparent;
-    -fx-border-width: 1 0 1 0;
-    -fx-padding: 0;
+    -fx-background-color: transparent;
 }
-.todo-summary { -fx-padding: 8 24 8 24; -fx-background-color: transparent; }
+.todo-card {
+    -fx-background-color: #0B121C;
+    -fx-border-color: #1B2C3F;
+    -fx-border-width: 1;
+    -fx-border-radius: 12;
+    -fx-background-radius: 12;
+    -fx-padding: 0;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.28), 14, 0.15, 0, 6);
+}
+.todo-summary { -fx-padding: 7 12 7 12; -fx-background-color: transparent; -fx-background-radius: 11; }
+.todo-card.expanded .todo-summary { -fx-background-radius: 11 11 0 0; }
 .todo-summary:hover { -fx-background-color: rgba(255,255,255,0.025); }
 .todo-summary:focused { -fx-border-color: #FF8A65; -fx-border-width: 1; -fx-border-radius: 6; }
 .todo-title { -fx-text-fill: #E4EDF8; -fx-font-size: 12.5px; -fx-font-weight: bold; }
@@ -1188,7 +1195,7 @@
 .todo-current { -fx-text-fill: #8EA2B9; -fx-font-size: 12px; }
 .todo-toggle { -fx-text-fill: #FFB49D; -fx-font-size: 11.5px; }
 .todo-list-scroll, .todo-list-scroll > .viewport { -fx-background-color: #0B121C; }
-.todo-list-scroll { -fx-background-color: #0B121C; -fx-padding: 0 20 8 24; }
+.todo-list-scroll { -fx-background-color: #0B121C; -fx-padding: 0 10 8 12; -fx-background-radius: 0 0 12 12; }
 .todo-list { -fx-padding: 0 4 2 0; }
 .todo-item { -fx-padding: 4 4 4 4; -fx-background-radius: 5; }
 .todo-item.current { -fx-background-color: rgba(255,138,101,0.07); }
