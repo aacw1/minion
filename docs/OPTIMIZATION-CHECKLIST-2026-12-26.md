@@ -148,6 +148,8 @@
 - `ToolBatch.runPooled` 在 `inFlight` 锁内登记 future 后再次检查 stopped，若 `interrupt()` 恰好拿到旧快照导致漏取消，则立即 `cancel(true)`，堵住 submit 后/登记前的取消丢失窗口；随后 `Interruptible.await` 将取消解释为 interrupted 并走剩余结果补记。
 - 尚未完成：工具忽略中断时工作线程仍可能在 `finally` 清理 `inFlight` 后继续运行、未引入 draining 禁止下一轮；也未在取消后有限等待工具实际退出。ToolBatch/AgentLoop/SubAgentLoop 定向测试通过。
 
+**全量验证（含 C-10、B-07 写线程、B-08 取消窗口）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped**。
+
 ---
 
 ## 0. 一句话结论
