@@ -156,6 +156,8 @@
 
 **全量验证（含后台元数据持久化、活动面板实时刷新、B-08 draining）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped，无后台迟到异常**。
 
+**全量验证（含 C-10 子代理主线收口）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped**。
+
 **全量验证（含 C-10、B-07 写线程、B-08 取消窗口）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped**。
 
 ---
