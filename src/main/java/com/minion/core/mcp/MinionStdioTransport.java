@@ -96,6 +96,17 @@ public class MinionStdioTransport extends McpTransport {
             return t;
         }
     });
+    /** 所有普通请求/响应共用的唯一写线程 + 有界队列；写管道阻塞时调用方只等 future 超时，不再卡在 write。 */
+    private final java.util.concurrent.ThreadPoolExecutor writerExecutor = new java.util.concurrent.ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS,
+            new java.util.concurrent.ArrayBlockingQueue<Runnable>(256),
+            new ThreadFactory() {
+                @Override public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "mcp-stdio-writer");
+                    t.setDaemon(true);
+                    return t;
+                }
+            }, new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
 
     MinionStdioTransport(List<String> command, Map<String, String> environment, boolean logEvents) {
         this.command = command == null ? new ArrayList<String>() : new ArrayList<String>(command);
@@ -224,6 +235,7 @@ public class MinionStdioTransport extends McpTransport {
             failPendingRequests(new IOException("MCP stdio 连接已关闭"));
         } catch (RuntimeException ignored) { }
         notifyExecutor.shutdownNow();
+        writerExecutor.shutdownNow();
     }
 
     @Override
@@ -250,7 +262,7 @@ public class MinionStdioTransport extends McpTransport {
                             try {
                                 checkProtocolVersion(node);
                                 // 通知发送失败（服务器响应后旋即退出）不影响握手结论：后续请求会以连接层错误暴露
-                                CompletableFuture<JsonNode> notified = execute(JsonUtils.toJson(new InitializationNotification()), null);
+                                CompletableFuture<JsonNode> notified = executeDirect(JsonUtils.toJson(new InitializationNotification()), null);
                                 if (notified.isCompletedExceptionally()) {
                                     log.warn("MCP initialized 通知未送达（进程可能已退出），握手仍视为成功");
                                 }
@@ -295,10 +307,55 @@ public class MinionStdioTransport extends McpTransport {
         }
         if (id != null) saveRequest(id, future);
         try {
+            writerExecutor.execute(() -> writeNow(json, id, future));
+        } catch (RejectedExecutionException e) {
+            failPendingRequests(new IOException("MCP stdio 写队列已满或连接已关闭"));
+            future.completeExceptionally(e);
+        }
+        return future;
+    }
+
+    /** 唯一写线程上落一帧；失败仅影响本帧与全部 pending（连接级故障）。 */
+    private void writeNow(String json, Long id, CompletableFuture<JsonNode> future) {
+        Process p = process;
+        PrintStream o = out;
+        if (closed || p == null || o == null || !p.isAlive()) {
+            future.completeExceptionally(new IOException("MCP stdio 进程未运行" + diagnosticSuffix()));
+            return;
+        }
+        try {
             if (logEvents) log.info("MCP stdio -> {}", abbreviate(json));
             // 规范：消息以单个 LF 分隔（PrintStream.println 用平台行尾，Windows 会发 CRLF）
             synchronized (o) {
                 // 整帧原子写：防止同轮并行 callTool 的三步调用交错成粘帧。
+                o.print(json);
+                o.write('\n');
+                o.flush();
+            }
+            if (o.checkError() || !p.isAlive()) {
+                IOException failure = new IOException("写入 MCP 服务器 stdin 失败（进程已退出）" + diagnosticSuffix());
+                failPendingRequests(failure);
+                future.completeExceptionally(failure);
+                return;
+            }
+            if (id == null) future.complete(null);
+        } catch (RuntimeException e) {
+            future.completeExceptionally(e);
+        }
+    }
+
+    /** 仅用于初始化通知：保留原有“写完后才回调”语义，由 notifyExecutor 串行调用。 */
+    private CompletableFuture<JsonNode> executeDirect(String json, Long id) {
+        CompletableFuture<JsonNode> future = new CompletableFuture<JsonNode>();
+        Process p = process;
+        PrintStream o = out;
+        if (closed || p == null || o == null || !p.isAlive()) {
+            future.completeExceptionally(new IOException("MCP stdio 进程未运行" + diagnosticSuffix()));
+            return future;
+        }
+        if (id != null) saveRequest(id, future);
+        try {
+            synchronized (o) {
                 o.print(json);
                 o.write('\n');
                 o.flush();
