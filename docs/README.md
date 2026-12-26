@@ -10,6 +10,7 @@
 | 代码风格、并发/API/持久化契约、验证规约 | [CONVENTIONS.md](CONVENTIONS.md) |
 | 当前已完成与剩余待优化项 | [OPTIMIZATION-CHECKLIST-2026-12-26.md](OPTIMIZATION-CHECKLIST-2026-12-26.md) |
 | C-10 活动面板 HTML 交互预览（历史设计输入） | [previews/c10-activity-preview.html](previews/c10-activity-preview.html) |
+| TodoWrite 任务进度栏 HTML 交互预览（折叠/展开 + 正文区收窄） | [previews/todo-progress-preview.html](previews/todo-progress-preview.html) |
 | 旧审查完整底稿（已归档，不应作为待办） | [archive/optimization/2026-12-26-full-audit.md](archive/optimization/2026-12-26-full-audit.md) |
 | 2026-10-30 旧 backlog（历史快照） | [archive/optimization/2026-10-30-backlog.md](archive/optimization/2026-10-30-backlog.md) |
 | 历史设计 specs | [superpowers/specs/](superpowers/specs/) |
