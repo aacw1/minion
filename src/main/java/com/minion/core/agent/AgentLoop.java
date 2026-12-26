@@ -79,6 +79,9 @@ public class AgentLoop {
     private final com.minion.core.tools.AskUserQuestionTool askUserTool;
     /** 进行中的工具 future（供 interrupt() 取消） */
     private final List<Future<ToolResult>> inFlight = new ArrayList<Future<ToolResult>>();
+    /** 真正仍在执行的工具任务计数（Future.cancel 返回后仍可能忽略中断继续跑）；用于新回合 draining 闸门。 */
+    private final java.util.concurrent.atomic.AtomicInteger activeTools =
+            new java.util.concurrent.atomic.AtomicInteger();
 
     public AgentLoop(LlmClient llm, ToolRegistry registry,
                      SystemPromptBuilder promptBuilder, ConfirmGate confirmGate, AgentUi ui,
@@ -607,6 +610,16 @@ public class AgentLoop {
 
     public void runUserTurn(String input, List<ImagePart> images) {
         interrupted = false;
+        // 上一轮已取消但忽略中断的工具仍在写工作区：有限等待；超时则拒绝开始新回合，防新旧工具并行互相破坏。
+        long drainDeadline = System.currentTimeMillis() + 5000;
+        while (activeTools.get() > 0 && System.currentTimeMillis() < drainDeadline) {
+            try { Thread.sleep(50); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+        }
+        if (activeTools.get() > 0) {
+            ui.onError("上一轮已取消的工具仍在运行，本轮未开始；请稍后重试（工具完成后即可继续）");
+            return;
+        }
         long start = System.currentTimeMillis(); // 统计行：轮次耗时
         // 上次回合遗留的挂起补充先入历史（模型提问自然收尾/中断遗留），与本次输入拼接发送
         drainSupplements();
@@ -775,6 +788,8 @@ public class AgentLoop {
         @Override public ToolCallExecutor.Policy policy() { return ToolCallExecutor.ALLOW_ALL; }
         @Override public List<Message> messages() { return session.messages; }
         @Override public boolean emptyOutputPlaceholder() { return emptyOutputPlaceholder; }
+        @Override public void toolStarted() { activeTools.incrementAndGet(); }
+        @Override public void toolFinished() { activeTools.decrementAndGet(); }
     }
 
     /** 派发子 agent（Task 15 由 TaskTool 调用） */

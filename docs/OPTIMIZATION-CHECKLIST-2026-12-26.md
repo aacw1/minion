@@ -151,6 +151,7 @@
 
 - `ToolBatch.runPooled` 在 `inFlight` 锁内登记 future 后再次检查 stopped，若 `interrupt()` 恰好拿到旧快照导致漏取消，则立即 `cancel(true)`，堵住 submit 后/登记前的取消丢失窗口；随后 `Interruptible.await` 将取消解释为 interrupted 并走剩余结果补记。
 - 尚未完成：工具忽略中断时工作线程仍可能在 `finally` 清理 `inFlight` 后继续运行、未引入 draining 禁止下一轮；也未在取消后有限等待工具实际退出。ToolBatch/AgentLoop/SubAgentLoop 定向测试通过。
+- **B-08（draining 收尾）**：`ToolBatch.Context` 增加 `toolStarted/toolFinished` 钩子，主代理工具任务在线程池 Callable 的 finally 中真实计数；新用户回合开始前最多等待 5 秒让忽略中断的上一轮工具退出，超时则通过 `ui.onError` 明确拒绝本轮（不追加用户消息、不发模型请求），请用户稍后重试。ToolBatch/AgentLoop/SubAgentLoop 定向测试通过；该闸门仅覆盖主代理池，子代理工具不经过此计数。
 
 **全量验证（含 C-10、B-07 写线程、B-08 取消窗口）**：`mvn -o test -q` → **128 suites / 1446 tests，0 failures/errors/skipped**。
 

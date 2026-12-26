@@ -40,6 +40,8 @@ final class ToolBatch {
         ToolCallExecutor.Policy policy();
         List<Message> messages();
         boolean emptyOutputPlaceholder();
+        default void toolStarted() { }
+        default void toolFinished() { }
     }
 
     static final class Result {
@@ -70,8 +72,13 @@ final class ToolBatch {
                 if (ctx.stopped().getAsBoolean()) break;
                 Future<ToolResult> f = pool.submit(new java.util.concurrent.Callable<ToolResult>() {
                     @Override public ToolResult call() {
-                        return ToolCallExecutor.run(call, ctx.registry(), ctx.confirmGate(),
-                                ctx.ui(), ctx.policy());
+                        ctx.toolStarted();
+                        try {
+                            return ToolCallExecutor.run(call, ctx.registry(), ctx.confirmGate(),
+                                    ctx.ui(), ctx.policy());
+                        } finally {
+                            ctx.toolFinished();
+                        }
                     }
                 });
                 futures.add(f);
