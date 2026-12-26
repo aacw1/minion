@@ -50,6 +50,8 @@ public class AgentLoop {
      *  供下次启动重新加载并继续；用户主动停止/删除会话不置位，提问照旧清洗 */
     private volatile boolean closing = false;
     private List<Skill> allSkills = new ArrayList<Skill>();
+    /** 稳态缓存：系统提示只随技能快照变化，不必每个模型回合重建/读项目文件。 */
+    private volatile String cachedSystemPrompt;
     /** 待注入的技能加载队列（FX 线程 /skill 与工具线程 Skill 工具入队；主循环检查点 drain 后注入历史）。
      *  队列级去重：同名已在队列 → 跳过（同轮防重复插入）；历史级幂等由 Skill 工具报告、模型判断 */
     private final List<SkillLoad> pendingSkillLoads = new ArrayList<SkillLoad>();
@@ -143,7 +145,10 @@ public class AgentLoop {
     public List<Message> messages() { return session.messages; }
     public UsageTracker usage() { return session.usage; }
     public List<Skill> allSkills() { return allSkills; }
-    public void setAllSkills(List<Skill> skills) { this.allSkills = skills; }
+    public void setAllSkills(List<Skill> skills) {
+        this.allSkills = skills;
+        this.cachedSystemPrompt = null;
+    }
 
     /** 技能加载入队（手动 /skill 与 Skill 工具共用）；同名已在队列 → 跳过（同轮防重复插入） */
     public void offerSkillLoad(Skill skill) { offerSkillLoad(skill, null); }
@@ -230,7 +235,12 @@ public class AgentLoop {
 
     /** 当前系统提示（含已加载技能），子 agent 复用 */
     public String buildSystemPrompt() {
-        return promptBuilder.build(allSkills);
+        String p = cachedSystemPrompt;
+        if (p == null) {
+            p = promptBuilder.build(allSkills);
+            cachedSystemPrompt = p;
+        }
+        return p;
     }
 
     /** 子代理上下文压缩器（无参重载=用主客户端，既有白盒测试/旧调用）：委托带 scoped 客户端版本。 */
@@ -711,7 +721,7 @@ public class AgentLoop {
         @Override public void replaceMessages(List<Message> after) { session.messages = after; }
         @Override public List<Message> baseRequest() {
             List<Message> request = new ArrayList<Message>();
-            request.add(Message.system(promptBuilder.build(allSkills)));
+            request.add(Message.system(buildSystemPrompt()));
             request.addAll(session.messages);
             return request;
         }
