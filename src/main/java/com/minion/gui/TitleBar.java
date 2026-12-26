@@ -69,24 +69,28 @@ public class TitleBar extends HBox {
         gear.setGraphic(sized(IconFactory.settings()));
         gear.getStyleClass().add("icon-btn");
         gear.setTooltip(new Tooltip("设置"));
+        gear.setAccessibleText("设置");
         gear.setOnAction(e -> openSettings.run());
 
         Button min = new Button();
         min.setGraphic(sized(IconFactory.remove()));
         min.getStyleClass().add("icon-btn");
         min.setTooltip(new Tooltip("最小化"));
+        min.setAccessibleText("最小化");
         min.setOnAction(e -> stage.setIconified(true));
 
         max = new Button();
         max.setGraphic(maximizeIcon(maxed));
         max.getStyleClass().add("icon-btn");
         max.setTooltip(new Tooltip("最大化"));
+        max.setAccessibleText("最大化");
         max.setOnAction(e -> toggleMaximize()); // 手动最大化（不挡任务栏）
 
         Button close = new Button();
         close.setGraphic(sized(IconFactory.close()));
         close.getStyleClass().addAll("icon-btn", "close");
         close.setTooltip(new Tooltip("关闭"));
+        close.setAccessibleText("关闭");
         close.setOnAction(e -> confirmClose.run());
 
         getChildren().addAll(brand, spacer, modelPill, gear, min, max, close);
@@ -143,6 +147,7 @@ public class TitleBar extends HBox {
         maxed = !maxed;
         max.setGraphic(maximizeIcon(maxed));
         max.setTooltip(new Tooltip(maxed ? "还原" : "最大化"));
+        max.setAccessibleText(maxed ? "还原" : "最大化");
     }
 
     /** 模型标签（MainWindow 设置窗关闭后刷新顶部模型名用） */

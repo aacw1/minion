@@ -141,6 +141,7 @@ public class InputView extends VBox {
         uploadButton.setPrefSize(30, 30);
         uploadButton.getStyleClass().add("btn-upload");
         uploadButton.setTooltip(new Tooltip("上传图片 (最多" + ImagePart.MAX_IMAGES + "张, 每张≤" + (ImagePart.MAX_FILE_BYTES / 1024 / 1024) + "MB)"));
+        uploadButton.setAccessibleText("上传图片");
         uploadButton.setOnAction(e -> chooseImages());
 
         sendButton.setMinSize(40, 40);
@@ -825,6 +826,7 @@ public class InputView extends VBox {
         sendButton.getStyleClass().add(styleClass);
         sendButton.setOpacity(opacity);
         sendButton.setTooltip(new Tooltip(tip));
+        sendButton.setAccessibleText(tip);
     }
 
     /**

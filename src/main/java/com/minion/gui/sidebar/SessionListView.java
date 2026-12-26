@@ -180,6 +180,7 @@ public class SessionListView extends ListView<SessionHandle> {
             renameBtn.setGraphic(renameIcon);
             renameBtn.getStyleClass().add("btn-cell");
             renameBtn.setTooltip(new Tooltip("重命名"));
+            renameBtn.setAccessibleText("重命名");
             renameBtn.setOnAction(e -> doRename(h));
             SVGPath delIcon = IconFactory.delete();
             IconFactory.size(delIcon, 13);
@@ -187,6 +188,7 @@ public class SessionListView extends ListView<SessionHandle> {
             delBtn.setGraphic(delIcon);
             delBtn.getStyleClass().add("btn-cell");
             delBtn.setTooltip(new Tooltip("删除"));
+            delBtn.setAccessibleText("删除");
             delBtn.setOnAction(e -> doDelete(h));
             renameBtn.setVisible(false);
             renameBtn.setManaged(false);
