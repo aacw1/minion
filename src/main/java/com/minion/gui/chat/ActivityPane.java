@@ -43,10 +43,12 @@ public final class ActivityPane extends VBox {
 
     public void setToggleButton(Button b) {
         this.toggleButton = b;
-        syncToggle();
+        syncAvailability();
     }
 
     public void show() {
+        SessionHandle current = manager.currentSession();
+        if (current == null || current.controller.activities().isEmpty()) return;
         refresh();
         setVisible(true);
         setManaged(true);
@@ -63,6 +65,26 @@ public final class ActivityPane extends VBox {
 
     public void toggle() {
         if (isVisible()) hide(); else show();
+    }
+
+    /** 只有当前会话实际使用过子代理（内存中登记过 Activity）时才显示“子代理活动”入口。 */
+    public void syncAvailability() {
+        SessionHandle current = manager.currentSession();
+        int n = current == null || current.controller == null
+                ? 0 : current.controller.activities().size();
+        if (toggleButton != null) {
+            updateToggle(n);
+        }
+        if (n == 0 && isVisible()) hide();
+    }
+
+    private void updateToggle(int n) {
+        if (toggleButton == null) return;
+        boolean show = n > 0;
+        toggleButton.setVisible(show);
+        toggleButton.setManaged(show);
+        toggleButton.setText("子代理活动 " + n);
+        toggleButton.setAccessibleText((isVisible() ? "隐藏" : "显示") + "子代理活动，共 " + n + " 个");
     }
 
     private void syncToggle() {
@@ -88,10 +110,7 @@ public final class ActivityPane extends VBox {
             else if (a.done) done++;
             else running++;
         }
-        if (toggleButton != null) {
-            toggleButton.setText("子代理活动 " + all.size());
-            toggleButton.setAccessibleText((isVisible() ? "隐藏" : "显示") + "子代理活动，共 " + all.size() + " 个");
-        }
+        updateToggle(all.size());
 
         // header
         Label title = new Label("●  子代理活动");

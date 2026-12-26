@@ -5,6 +5,7 @@ import com.minion.core.config.ModelConfig;
 import com.minion.core.config.WorkspaceConfig;
 import com.minion.gui.chat.ChatView;
 import com.minion.gui.chat.ActivityPane;
+import com.minion.gui.chat.TodoProgressPane;
 import com.minion.gui.dialog.ConfirmSheet;
 import com.minion.gui.dialog.SettingsDialog;
 import com.minion.gui.dialog.WorkspaceFormDialog;
@@ -103,6 +104,7 @@ public class MainWindow {
     /** 运行状态指示器（v3：正文列左缘底部 Dock 胶囊 + 已用时；仅当前激活会话运行时显示） */
     private RunningIndicator runningIndicator;
     private ActivityPane activityPane;
+    private TodoProgressPane todoPane;
     private Button activityButton;
     private Button jumpBottomButton;
     /** 指示器当前归属的会话（FX 线程）：用户点选会话后立即切换，不等 ChatView 异步绑定完成。
@@ -218,8 +220,9 @@ public class MainWindow {
         IconFactory.size(viewIcon, 14);
         sessionViewBtn.setGraphic(viewIcon);
         sessionViewBtn.getStyleClass().add("sb-tool");
-        sessionViewBtn.setTooltip(new Tooltip("会话视图选项"));
-        sessionViewBtn.setAccessibleText("会话视图选项");
+        Tooltip viewTip = new Tooltip("点击显示归档");
+        sessionViewBtn.setTooltip(viewTip);
+        sessionViewBtn.setAccessibleText("点击显示归档");
         SVGPath newSessionIcon = IconFactory.plus();
         IconFactory.size(newSessionIcon, 14);
         newSessionBtn = new Button();
@@ -278,18 +281,16 @@ public class MainWindow {
         sessionSearch.focusedProperty().addListener((obs, was, focused) -> {
             if (!focused && sessionSearch.getText().trim().isEmpty()) closeSessionSearch.run();
         });
-        javafx.scene.control.ContextMenu sessionViewMenu = new javafx.scene.control.ContextMenu();
-        javafx.scene.control.CheckMenuItem showArchivedItem =
-                new javafx.scene.control.CheckMenuItem("显示归档");
-        showArchivedItem.setSelected(false);
-        showArchivedItem.selectedProperty().addListener((obs, ov, nv) -> {
-            if (sessionList != null) sessionList.setShowArchived(nv);
+        sessionViewBtn.setOnAction(e -> {
+            if (sessionList == null) return;
+            boolean show = !sessionList.isShowArchived();
+            sessionList.setShowArchived(show);
             sessionViewBtn.getStyleClass().remove("active");
-            if (nv) sessionViewBtn.getStyleClass().add("active");
+            if (show) sessionViewBtn.getStyleClass().add("active");
+            String text = show ? "点击隐藏归档" : "点击显示归档";
+            viewTip.setText(text);
+            sessionViewBtn.setAccessibleText(text);
         });
-        sessionViewMenu.getItems().add(showArchivedItem);
-        sessionViewBtn.setOnAction(e -> sessionViewMenu.show(sessionViewBtn,
-                javafx.geometry.Side.BOTTOM, -66, 4));
         VBox sessionBox = new VBox(6, sessionHeader, sessionStack);
         VBox.setVgrow(sessionBox, Priority.ALWAYS);
         wsList = new WorkspaceListView(manager);
@@ -346,9 +347,14 @@ public class MainWindow {
         runningIndicator = new RunningIndicator();
         StackPane chatHost = new StackPane(chatScroll);
         activityPane = new ActivityPane(manager);
+        todoPane = new TodoProgressPane(manager);
         javafx.animation.Timeline activityClock = new javafx.animation.Timeline(
                 new javafx.animation.KeyFrame(javafx.util.Duration.seconds(1), e -> {
-                    if (activityPane != null && activityPane.isVisible()) activityPane.refresh();
+                    if (activityPane != null) {
+                        if (activityPane.isVisible()) activityPane.refresh();
+                        else activityPane.syncAvailability();
+                    }
+                    if (todoPane != null) todoPane.refresh();
                 }));
         activityClock.setCycleCount(javafx.animation.Animation.INDEFINITE);
         activityClock.play();
@@ -408,7 +414,7 @@ public class MainWindow {
         StackPane.setAlignment(chatHost, Pos.CENTER_LEFT);
         HBox contentRow = new HBox(chatHost, activityPane);
         VBox.setVgrow(contentRow, Priority.ALWAYS);
-        right.getChildren().setAll(tabsBar, contentRow, inputView);
+        right.getChildren().setAll(tabsBar, contentRow, todoPane, inputView);
 
         // 右侧面板外包 StackPane：ConfirmSheet 遮罩与卡片挂其顶层（遮罩范围即右侧，不越分隔线）
         StackPane rightStack = new StackPane(right);
@@ -496,6 +502,7 @@ public class MainWindow {
                     // 过期任务若继续 selectTab(旧h)，会触发 Tab 选中监听器把旧会话重新激活，两个过期任务交替
                     // 排队会把“旧→新→旧→新…”变成永久循环。只允许当前会话的任务更新视图和页签。
                     if (requiresAbortStaleActivation(manager.currentSession(), h)) return;
+                    if (todoPane != null) todoPane.refresh();
                     // 跨工作空间切换会先经 onWorkspaceChanged→clearChatPane 清空指示器归属，
                     // 本激活任务排队在后；若当前选中仍是 h，重新绑定，避免 B 运行态被清掉后不再恢复
                     if (manager.currentSession() == h) bindIndicator(h);
@@ -900,7 +907,10 @@ public class MainWindow {
     }
 
     private void hideActivityPane() {
-        if (activityPane != null) activityPane.hide();
+        if (activityPane != null) {
+            activityPane.hide();
+            activityPane.syncAvailability();
+        }
     }
 
     private void onNewSession() {

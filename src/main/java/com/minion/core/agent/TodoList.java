@@ -21,11 +21,11 @@ public class TodoList {
     public final List<TodoItem> items = new ArrayList<TodoItem>();
 
     /** 清空全部任务（原地清理：/new 复用实例，工具持有的引用保持有效） */
-    public void clear() {
+    public synchronized void clear() {
         items.clear();
     }
 
-    public void replace(List<TodoItem> newItems) {
+    public synchronized void replace(List<TodoItem> newItems) {
         if (newItems == null) {
             items.clear();
             return;
@@ -37,13 +37,13 @@ public class TodoList {
         items.addAll(copy);
     }
 
-    public boolean markDone(int index) {
+    public synchronized boolean markDone(int index) {
         if (index < 0 || index >= items.size()) return false;
         items.get(index).done = true;
         return true;
     }
 
-    public String render() {
+    public synchronized String render() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < items.size(); i++) {
             TodoItem item = items.get(i);
@@ -51,5 +51,10 @@ public class TodoList {
               .append(' ').append(item.text).append('\n');
         }
         return sb.toString();
+    }
+
+    /** FX 线程安全读取任务快照，避免与工具线程的 replace/markDone 并发遍历同一个 ArrayList。 */
+    public synchronized List<TodoItem> snapshot() {
+        return new ArrayList<TodoItem>(items);
     }
 }

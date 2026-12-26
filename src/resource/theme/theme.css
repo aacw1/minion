@@ -1170,6 +1170,34 @@
 .activity-toggle:hover { -fx-border-color: #344B63; -fx-background-color: #132032; -fx-text-fill: #E1EBF6; }
 .activity-toggle.open { -fx-border-color: #3A4F65; -fx-background-color: #142130; -fx-text-fill: #F0F6FD; }
 
+/* 正文下方任务进度栏（DSH 风格）：折叠一行，展开占用自身高度，上方正文随之收窄 */
+.todo-pane {
+    -fx-background-color: #0B121C;
+    -fx-border-color: #1A293A transparent #1A293A transparent;
+    -fx-border-width: 1 0 1 0;
+    -fx-padding: 0;
+}
+.todo-summary { -fx-padding: 8 24 8 24; -fx-background-color: transparent; }
+.todo-summary:hover { -fx-background-color: rgba(255,255,255,0.025); }
+.todo-summary:focused { -fx-border-color: #FF8A65; -fx-border-width: 1; -fx-border-radius: 6; }
+.todo-title { -fx-text-fill: #E4EDF8; -fx-font-size: 12.5px; -fx-font-weight: bold; }
+.todo-progress-bar { -fx-pref-height: 5px; -fx-min-height: 5px; -fx-max-height: 5px; -fx-padding: 0; }
+.todo-progress-bar .track { -fx-background-color: #1D2C3E; -fx-background-radius: 3; -fx-background-insets: 0; }
+.todo-progress-bar .bar { -fx-background-color: linear-gradient(to right, #FF8A65, #FFB49D); -fx-background-radius: 3; -fx-background-insets: 0; -fx-padding: 1; }
+.todo-count { -fx-text-fill: #9FB2C9; -fx-font-family: "Consolas"; -fx-font-size: 11.5px; }
+.todo-current { -fx-text-fill: #8EA2B9; -fx-font-size: 12px; }
+.todo-toggle { -fx-text-fill: #FFB49D; -fx-font-size: 11.5px; }
+.todo-list-scroll, .todo-list-scroll > .viewport { -fx-background-color: #0B121C; }
+.todo-list-scroll { -fx-background-color: #0B121C; -fx-padding: 0 20 8 24; }
+.todo-list { -fx-padding: 0 4 2 0; }
+.todo-item { -fx-padding: 4 4 4 4; -fx-background-radius: 5; }
+.todo-item.current { -fx-background-color: rgba(255,138,101,0.07); }
+.todo-text { -fx-text-fill: #AEBED2; -fx-font-size: 12px; }
+.todo-item.current .todo-text { -fx-text-fill: #F0F5FB; }
+.todo-item.done .todo-text { -fx-text-fill: #6F849C; }
+.todo-icon-done { -fx-fill: #5AD1A0; }
+.todo-icon-pending { -fx-fill: #667C95; }
+
 /* 键盘焦点可见性：图标/普通按钮与列表获得焦点时用 2px 描边，不用高成本阴影。 */
 .icon-btn:focused, .btn:focused, .btn-upload:focused, .chip-close:focused {
     -fx-border-color: #FF8A65;

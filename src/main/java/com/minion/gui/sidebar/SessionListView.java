@@ -133,6 +133,8 @@ public class SessionListView extends ListView<SessionHandle> {
         refresh();
     }
 
+    public boolean isShowArchived() { return showArchived; }
+
     private boolean matches(SessionHandle h, String q) {
         if (h.id != null && h.id.toLowerCase().contains(q)) return true;
         if (h.title != null && h.title.toLowerCase().contains(q)) return true;

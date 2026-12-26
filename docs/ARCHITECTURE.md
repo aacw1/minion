@@ -13,7 +13,7 @@ com.minion
 │   ├── MinionApp        Application 启动；静态注入 Config/WorkspaceManager/ModelManager/SessionManager
 │   ├── TitleBar/ResizeHelper/RunningIndicator/StatusDot/EmptyWorkspaceView
 │   ├── sidebar/         SessionListView、WorkspaceListView、WorkspaceSidebarMetrics
-│   ├── chat/            ChatView、ActivityPane、MarkdownRenderer、MarkdownAnswerView、CollapsibleText、MessageTextArea 等
+│   ├── chat/            ChatView、ActivityPane、TodoProgressPane、MarkdownRenderer、MarkdownAnswerView、CollapsibleText、MessageTextArea 等
 │   ├── input/           InputView、InputChip、SuggestionPopup、CompletionParser、文件引用补全/图片块
 │   ├── command/         CommandDispatcher（本地斜杠命令）
 │   ├── dialog/          SettingsDialog、WorkspaceFormDialog；旧 ConfirmSheet 仅兼容保留
@@ -92,6 +92,8 @@ com.minion
 
 - **C-09 过程折叠**：轮末 `ChatView.foldCompletedTurn` 将本轮≥2 张 log-tool/log-think/log-subagent 可折叠段隐藏，在原位置插入一个普通 Seg 摘要（纳入 `segs` 与 `getChildren` 同步、200 段截断、焦点治理）；重放 `ANSWER_FINAL` 同样尝试；最终回答/log-error/log-warn/系统统计/提问永不隐藏。折叠固定开启，无配置开关。中间主代理文字回复仍保留主线。
 - **C-10**：`SessionController.Activity` 由 onSubAgentStart/Thinking/Delta/ToolCall/ToolResult/Done/Notice 更新；`ActivityPane` 显示统计、筛选、卡片与日志；`ChatView.onEventFx` 过滤 `subAgentId>0` 的 THINKING/CONTENT/TOOL_RESULT 及普通 TOOL_CALL，只保留开始/完成摘要以及警告/错误/AskUserQuestion。每会话活动仅内存，面板可关闭/切会话收起。
+- **Todo 进度栏**：`TodoProgressPane` 位于 `contentRow` 与输入框之间；每秒从 `Session.todos.snapshot()`（TodoList 读写同步）取快照，空则隐藏。折叠一行显示 `ProgressBar` 完成比、当前未完成任务与展开控件；点击/Enter/Space 展开任务列表（ScrollPane 最大高188px），占据高度使上方 `contentRow` 收缩。用 sessionId+展开态+任务文本指纹避免重复重建，切会话自动折叠。
+- **会话顶部工具按钮**：搜索按钮切换标题与内联 TextField；视图按钮直接切换 `SessionListView.showArchived`，tooltip/accessibleText 随状态在“点击显示归档/点击隐藏归档”间切换。“子代理活动 N”按钮只在当前会话有内存 Activity 时可见（定时/激活时同步）。
 - **滚动**：`AutoScrollPolicy` 的 userPaused 状态与 vvalue 监听解耦；上滚暂停追尾，vvalue≥0.999 或“回到底部”按钮/新一轮发送重置。Dock 是运行指示器和回到底部按钮。
 - **输入**：`InputView` 草稿按 sessionId 独立保存（文本、光标、chips、粘贴/占位状态），bindSession 切换保存/恢复，发送同步异常回滚；图片编码后台线程，回来校验当前会话及数量；基础设置与模型切换即时生效。基础设置只保留技能目录、发送键两行（技能/发送键提示保留），不再有分组标题、显示开关或访问策略说明。
 
