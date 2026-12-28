@@ -74,16 +74,50 @@ public class SystemPromptBuilderTest {
         assertTrue(p, p.contains("文件工具的 path 可写绝对路径或相对路径"));
     }
 
-    /** 空输出占位开关：开启时追加第 9 条规则（占位含义说明），关闭时不追加 */
+    /** 规则6/7：执行纪律（禁止只说不做/等确认；继续=授权）与 TodoWrite 提示；旧审查/确认/编译规则已删除 */
+    @Test
+    public void build_executionDisciplineAndTodoWriteRules() {
+        String p = new SystemPromptBuilder("nonexistent.md", "C:/work", "C:/tmp")
+                .build(Collections.emptyList());
+        // 已删除的旧规则不得残留
+        assertFalse(p, p.contains("等待用户确认（系统会拦截）"));
+        assertFalse(p, p.contains("任何代码修改都需要检查"));
+        assertFalse(p, p.contains("完成需要用户审查的产出"));
+        assertFalse(p, p.contains("未获批准不得继续下一步"));
+        // 删除规则3 后，原规则4～8 顺延为 3～7；规则2 结尾补换行，保证每条规则独立成行
+        assertTrue(p, p.contains("其他请补充。\n3.使用工具前先想清楚目标"));
+        assertTrue(p, p.contains("3.使用工具前先想清楚目标，避免无谓调用；Bash 命令在会话当前目录下执行"));
+        assertTrue(p, p.contains("4.修改文件前先 Read 确认当前内容"));
+        assertTrue(p, p.contains("5.复杂任务可用 task 工具派发子 agent 并行处理"));
+        // 规则6：执行纪律
+        assertTrue(p, p.contains("6.任务未完成前必须持续调用工具推进，不能只输出计划、承诺或进度说明就结束回复"));
+        assertTrue(p, p.contains("“接下来/我将/现在开始/下一步……”等后续动作必须在同一条回复里立即调用工具执行"));
+        assertTrue(p, p.contains("工具调用不会弹出确认框，删除、覆盖等操作也一样，直接执行，不要等待或请求用户确认"));
+        assertTrue(p, p.contains("需要用户决策、补充信息，或用户明确要求先审查时，调用 AskUserQuestion 工具，不能只用正文提问后结束回复"));
+        assertFalse(p, p.contains("按规则 2/3"));
+        assertTrue(p, p.contains("技能中要求等待用户回复/审查/批准的步骤也必须实际调用 AskUserQuestion 工具"));
+        assertTrue(p, p.contains("用户发送“继续/继续执行”视为授权继续当前任务：直接执行剩余步骤，不要复述计划或再次请求确认"));
+        // 规则7：TodoWrite 提示，且排在规则6之后
+        assertTrue(p, p.contains("7.处理需要多个步骤的任务时，优先用 TodoWrite 工具维护任务清单"));
+        assertTrue(p, p.contains("开始时用 items 列出具体步骤"));
+        assertTrue(p, p.contains("action=mark（index 从 0 开始）"));
+        assertTrue(p, p.contains("action=create/update"));
+        assertTrue(p, p.contains("简单单步操作不必使用"));
+        assertTrue(p.indexOf("6.任务未完成前") < p.indexOf("7.处理需要多个步骤"));
+    }
+
+    /** 空输出占位开关：开启时追加第 8 条规则（占位含义说明），关闭时不追加 */
     @Test
     public void build_emptyOutputPlaceholder_togglesRule() {
         String on = new SystemPromptBuilder("nonexistent.md", "C:/work", "C:/tmp", true)
                 .build(Collections.emptyList());
+        assertTrue(on.contains("8.工具执行成功但无输出时"));
         assertTrue(on.contains("「输出内容为空」"));
         assertTrue(on.contains("不要视为失败或重复调用同一工具"));
 
         String off = new SystemPromptBuilder("nonexistent.md", "C:/work", "C:/tmp", false)
                 .build(Collections.emptyList());
+        assertFalse(off.contains("8.工具执行成功但无输出时"));
         assertFalse(off.contains("「输出内容为空」"));
 
         // 旧 3 参构造默认关闭（无该配置行为一致）
