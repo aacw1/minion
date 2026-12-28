@@ -1029,6 +1029,7 @@ public class SessionManager {
         }
         String result = dispatcher.dispatch(h, text);
         if (result == null) { send(h, text); return; }
+        if (h != null) h.session.todos.dismissCompleted(); // 本地命令也是用户的新输入：已完成的进度栏收起
         h.controller.onUserMessage(text); // 仅展示回显，不注入 LLM 历史
         h.controller.onSystem(result);
     }

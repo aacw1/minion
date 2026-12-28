@@ -3,6 +3,7 @@ package com.minion.gui.session;
 import com.google.gson.JsonObject;
 import com.minion.core.agent.RetryProgress;
 import com.minion.core.agent.Session;
+import com.minion.core.agent.TodoList;
 import com.minion.core.agent.TitleGenerator;
 import com.minion.core.config.Config;
 import com.minion.core.config.ModelConfig;
@@ -772,6 +773,17 @@ public class SessionManagerTest {
         List<EventList.Ev> evs = h.controller.eventList().snapshot();
         assertEquals(1, evs.size());
         assertEquals(EventList.Kind.USER_SUPPLEMENT, evs.get(0).kind);
+    }
+
+    /** 本地斜杠命令也属于用户的新输入：已完成任务清单应收起（不进入 LLM 回合也要处理）。 */
+    @Test
+    public void localCommand_dismissesCompletedTodos() throws Exception {
+        SessionManager m = newManager();
+        SessionHandle h = m.createSession(null);
+        h.session.todos.replace(java.util.Collections.singletonList(
+                new TodoList.TodoItem("A", true)));
+        m.dispatchCommand(h, "/help");
+        assertTrue(h.session.todos.isDismissed());
     }
 
     /** 带图发送：入历史 user 消息 images 保留（FakeLlmClient 单回合；SpyManager 模式同 sendAnswer 测试） */

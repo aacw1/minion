@@ -801,6 +801,71 @@ public class AgentLoopTest {
         assertEquals("写文档", loop.session().todos.items.get(0).text);
     }
 
+    /** 已完成的任务清单属于上一回合：用户再发消息进入新回合时收起，但保留任务数据。 */
+    @Test
+    public void nextUserTurn_dismissesCompletedTodos_keepsData() {
+        AgentLoop loop = newLoop();
+        loop.session().todos.replace(Arrays.asList(
+                new TodoList.TodoItem("A", true), new TodoList.TodoItem("B", true)));
+        llm.addTurn("收到");
+        loop.runUserTurn("做下一件事");
+        assertTrue(loop.session().todos.isDismissed());
+        assertEquals(2, loop.session().todos.items.size());
+    }
+
+    /** 未完成任务在用户继续发消息后仍应显示，避免中断中的任务丢失进度。 */
+    @Test
+    public void nextUserTurn_keepsIncompleteTodosVisible() {
+        AgentLoop loop = newLoop();
+        loop.session().todos.replace(Arrays.asList(
+                new TodoList.TodoItem("A", true), new TodoList.TodoItem("B", false)));
+        llm.addTurn("继续");
+        loop.runUserTurn("继续处理");
+        assertFalse(loop.session().todos.isDismissed());
+    }
+
+    /** 新回合中 TodoWrite 再次写入（含 mark 产生实际进度）应解除收起态，重新显示进度栏。 */
+    @Test
+    public void todoWriteInNewTurn_reopensDismissedList() {
+        AgentLoop loop = newLoop();
+        loop.session().todos.replace(Collections.singletonList(
+                new TodoList.TodoItem("A", true)));
+        llm.addTurn("收到");
+        loop.runUserTurn("新任务");
+        assertTrue(loop.session().todos.isDismissed());
+
+        com.minion.core.tools.TodoWriteTool tool =
+                new com.minion.core.tools.TodoWriteTool(loop.session().todos);
+        tool.execute(JsonParser.parseString(
+                "{\"action\":\"update\",\"items\":[{\"text\":\"新任务B\",\"done\":false}]}")
+                .getAsJsonObject());
+        assertFalse(loop.session().todos.isDismissed());
+        assertEquals("新任务B", loop.session().todos.items.get(0).text);
+    }
+
+    /** 运行中补充也是用户的新输入：已完成的清单同样收起（未完成的不受影响由 dismissCompleted 判断）。 */
+    @Test
+    public void supplement_dismissesCompletedTodos() {
+        AgentLoop loop = newLoop();
+        loop.session().todos.replace(Collections.singletonList(
+                new TodoList.TodoItem("A", true)));
+        loop.offerSupplement("补充一句");
+        assertTrue(loop.session().todos.isDismissed());
+    }
+
+    /** 收起态随会话恢复：生产路径 session == saved，restoreSession 不能用 replace 重置 dismissed。 */
+    @Test
+    public void restoreSession_preservesDismissedTodos() {
+        Session saved = Session.create(tmp.getRoot().getPath(), "test-model");
+        saved.todos.replace(Collections.singletonList(new TodoList.TodoItem("A", true)));
+        saved.todos.dismissCompleted();
+        assertTrue(saved.todos.isDismissed());
+        AgentLoop loop = newLoop();
+        loop.restoreSession(saved);
+        assertTrue(loop.session().todos.isDismissed());
+        assertEquals(1, loop.session().todos.items.size());
+    }
+
     /** T4：restoreSession 恢复会话 cwd（有效路径 → workspace 跟随） */
     @Test
     public void restoreSession_restoresCwd() throws Exception {

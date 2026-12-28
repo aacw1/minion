@@ -281,6 +281,7 @@ public class AgentLoop {
 
     /** 回答 AskUserQuestion（SessionManager.sendAnswer 转发）；无挂起时忽略 */
     public boolean answerAskUser(String answer) {
+        session.todos.dismissCompleted(); // 用户回答也是继续输入：上一回合已完成的进度栏不再显示
         return askUserTool.complete(answer);
     }
 
@@ -360,6 +361,7 @@ public class AgentLoop {
     /** 运行中补充（带图）：文本与图片同步入挂起队列（随会话落盘） */
     public void offerSupplement(String text, List<ImagePart> images) {
         if (text == null || text.trim().isEmpty()) return;
+        session.todos.dismissCompleted(); // 补充是用户的新输入：已完成的清单先收起，TodoWrite 后续可重新写入
         synchronized (session.pendingSupplements) {
             session.pendingSupplements.add(text);
             session.pendingSupplementImages.add(images == null
@@ -487,7 +489,8 @@ public class AgentLoop {
         // 恢复历史：普通半轮残留照旧清洗；未回答的 AskUserQuestion 保留（提问记录 + 待回答状态），
         // 其余未执行完的调用从 assistant.toolCalls 中剔除，保证历史里只剩「待回答提问」这一处缺配对
         scrubHalfTurn(true);
-        if (s.todos != null) session.todos.replace(s.todos.items); // 原地装载（replace 内部 clear+addAll）
+        // 原地整体装载：items 与 dismissed 一起恢复；生产路径 session == saved，不能再用 replace 重置收起态
+        if (s.todos != null) session.todos.restoreFrom(s.todos);
         if (s.usage != null) session.usage.restore(s.usage);
         workspace.restore(s.cwd);
         // 挂起补充随会话恢复（旧文件缺字段时 Gson 初始化器已兜底，此处再防御一次）
@@ -620,6 +623,8 @@ public class AgentLoop {
             ui.onError("上一轮已取消的工具仍在运行，本轮未开始；请稍后重试（工具完成后即可继续）");
             return;
         }
+        // 新一轮用户输入开始：收起上一回合已完成的清单（未完成进度保留；TodoWrite 再写入会重新显示）
+        session.todos.dismissCompleted();
         long start = System.currentTimeMillis(); // 统计行：轮次耗时
         // 上次回合遗留的挂起补充先入历史（模型提问自然收尾/中断遗留），与本次输入拼接发送
         drainSupplements();
@@ -641,6 +646,7 @@ public class AgentLoop {
     public boolean resumePendingAsk(String answer) {
         PendingAsk pending = pendingAsk();
         if (pending == null) return false;
+        session.todos.dismissCompleted(); // 用户回答也是继续输入：上一回合已完成的进度栏不再显示
         // 先整形（幂等）：保留待回答提问与已配对结果、剔除同批未执行的普通调用；再补回答结果。
         // 恢复路径已完成清洗，这里兜住「直接调用 resumePendingAsk 且历史未清洗」的边界
         scrubHalfTurn(true);

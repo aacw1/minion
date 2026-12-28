@@ -104,4 +104,17 @@ public class TodoWriteToolTest {
         assertTrue(props.getAsJsonObject("items").get("description").getAsString().contains("create/update"));
         assertTrue(props.getAsJsonObject("items").get("description").getAsString().contains("清空"));
     }
+
+    @Test
+    public void writeAfterDismiss_reopensList() {
+        tool.execute(args("{\"action\":\"update\",\"items\":[{\"text\":\"任务A\",\"done\":true}]}"));
+        assertTrue(list.dismissCompleted()); // 模拟用户继续发消息收起已完成清单
+        assertTrue(list.isDismissed());
+
+        ToolResult r = tool.execute(args("{\"action\":\"update\",\"items\":[{\"text\":\"任务B\",\"done\":false}]}"));
+        assertTrue(r.ok);
+        assertFalse("TodoWrite 再次写入必须重新显示进度栏", list.isDismissed());
+        assertEquals(1, list.items.size());
+        assertEquals("任务B", list.items.get(0).text);
+    }
 }

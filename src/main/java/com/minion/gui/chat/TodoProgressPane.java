@@ -20,7 +20,7 @@ import javafx.scene.shape.SVGPath;
 import java.util.List;
 
 /**
- * 正文下方的任务进度栏（DSH 风格）：使用过 TodoWrite 且当前有任务时显示一行进度摘要；
+ * 正文下方的任务进度栏（DSH 风格）：使用过 TodoWrite 且当前有未收起任务时显示一行进度摘要；
  * 点击展开查看完整任务清单，展开高度由自身占用，上方正文区域随之收窄、不覆盖正文。
  */
 public final class TodoProgressPane extends VBox {
@@ -57,7 +57,7 @@ public final class TodoProgressPane extends VBox {
             return;
         }
         List<TodoList.TodoItem> items = h.session.todos.snapshot();
-        if (items.isEmpty()) {
+        if (!shouldShow(items, h.session.todos.isDismissed())) {
             reset(h.id);
             return;
         }
@@ -154,6 +154,11 @@ public final class TodoProgressPane extends VBox {
         }
         setVisible(true);
         setManaged(true);
+    }
+
+    /** 进度栏显示条件：任务清单非空且未被用户后续消息收起。纯函数，便于单测。 */
+    static boolean shouldShow(List<TodoList.TodoItem> items, boolean dismissed) {
+        return !dismissed && items != null && !items.isEmpty();
     }
 
     private void toggleExpanded() {
