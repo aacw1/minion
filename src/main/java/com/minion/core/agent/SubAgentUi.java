@@ -30,6 +30,11 @@ final class SubAgentUi implements AgentUi {
     }
     @Override public void onWarning(String message) { parent.onSubAgentNotice(no, message); }
     @Override public void onError(String message) { parent.onSubAgentNotice(no, message); }
+    @Override public void onSubAgentDone(int no, String summary) { parent.onSubAgentDone(no, summary); }
+    @Override public void onSubAgentDone(int no, String report, String summary) {
+        parent.onSubAgentDone(no, report, summary);
+    }
+    @Override public void onSubAgentFailed(int no, String message) { parent.onSubAgentFailed(no, message); }
 
     @Override public void onRetryProgress(RetryProgress p) {
         if (p.attempt <= 0) { retryNotified = false; return; }

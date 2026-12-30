@@ -81,4 +81,27 @@ public class TodoListTest {
         assertFalse(todos.isDismissed());
         assertEquals(0, todos.items.size());
     }
+
+    @Test
+    public void emptyReplaceAfterCompleted_isDeferredUntilUserMessage() {
+        TodoList todos = new TodoList();
+        todos.replace(Arrays.asList(new TodoList.TodoItem("A", true)));
+        todos.replace(java.util.Collections.<TodoList.TodoItem>emptyList()); // 模拟模型收尾时清空
+        assertEquals("用户未发新消息时不得因模型清空而丢掉已完成清单", 1, todos.items.size());
+        assertTrue(todos.items.get(0).done);
+        assertFalse(todos.isDismissed());
+
+        assertTrue(todos.dismissCompleted()); // 用户下一条消息：收起
+        todos.replace(java.util.Collections.<TodoList.TodoItem>emptyList());
+        assertEquals("收起后允许真正清空", 0, todos.items.size());
+    }
+
+    @Test
+    public void emptyReplaceAfterIncomplete_stillClears() {
+        TodoList todos = new TodoList();
+        todos.replace(Arrays.asList(new TodoList.TodoItem("A", false)));
+        todos.replace(java.util.Collections.<TodoList.TodoItem>emptyList());
+        assertEquals(0, todos.items.size());
+        assertFalse(todos.isDismissed());
+    }
 }

@@ -6,6 +6,8 @@ public class ModelConfig {
     public String displayName;
     public String url;
     public String apiKey;
+    /** 云桌面编号：非空时随该模型的请求发送 agile-user-id 请求头（旧配置缺省为 null，按未配置处理） */
+    public String agileUserId;
     public String modelName;
     public String provider;
     public boolean thinking;
@@ -20,6 +22,7 @@ public class ModelConfig {
         c.displayName = displayName;
         c.url = url;
         c.apiKey = apiKey;
+        c.agileUserId = agileUserId;
         c.modelName = modelName;
         c.provider = provider;
         c.thinking = thinking;

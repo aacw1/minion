@@ -47,6 +47,8 @@ public class DeepSeekClient implements LlmClient {
 
     private final String url;
     private final String apiKey;
+    /** 云桌面编号（agile-user-id 请求头）；null/空白不发送 */
+    private final String agileUserId;
     private final String model;
     private final boolean thinking;
     private final String reasoningEffort;
@@ -73,8 +75,15 @@ public class DeepSeekClient implements LlmClient {
 
     public DeepSeekClient(String url, String apiKey, String model,
                           boolean thinking, String reasoningEffort, String provider) {
+        this(url, apiKey, model, thinking, reasoningEffort, provider, null);
+    }
+
+    public DeepSeekClient(String url, String apiKey, String model,
+                          boolean thinking, String reasoningEffort, String provider,
+                          String agileUserId) {
         this.url = url;
         this.apiKey = apiKey;
+        this.agileUserId = agileUserId;
         this.model = model;
         this.thinking = thinking;
         this.reasoningEffort = reasoningEffort;
@@ -135,6 +144,10 @@ public class DeepSeekClient implements LlmClient {
         // 网关缓存用会话标识：主代理=会话 UUID、子代理=UUID-sub-N、压缩同各自来源；空值不发送
         if (sessionId != null && !sessionId.trim().isEmpty()) {
             rb.header("session-id", sessionId);
+        }
+        // 云桌面编号：模型配置里的 agile-user-id 非空时随所有模型请求统一发送（主/子代理、压缩均走本方法）
+        if (agileUserId != null && !agileUserId.trim().isEmpty()) {
+            rb.header("agile-user-id", agileUserId.trim());
         }
         return rb.build();
     }

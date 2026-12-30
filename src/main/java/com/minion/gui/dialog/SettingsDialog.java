@@ -68,22 +68,21 @@ public class SettingsDialog {
         d.initOwner(owner);
         d.setTitle("设置");
         final BasicPane basic = new BasicPane(config, owner);
-        // 按钮栏「关闭」「应用」相邻，调换为关闭在左、应用在右：
-        // ButtonData 按 type 分区排列（LEFT 区 < OTHER 区 < RIGHT 区）。APPLY 属 BUTTON_LEFT
-        // （应用落最左区，与关闭不相邻/相邻但在前）；改为 OK_DONE 进 OTHER 区，其字符 O 在
-        // CLOSE 的字符 C 之后（Win 顺序串 L_E+U+FBIX_NCYOA_R_G_）→ [关闭][应用]。
+        // 按钮栏「关闭」「保存」相邻，关闭在左、保存在右：
+        // ButtonData 按 type 分区排列（LEFT 区 < OTHER 区 < RIGHT 区）。OK_DONE 进 OTHER 区，
+        // 其字符 O 在 CLOSE 的字符 C 之后（Win 顺序串 L_E+U+FBIX_NCYOA_R_G_）→ [关闭][保存]。
         // 注：DialogPane.getButtonBar()/setButtonOrder（8u60+）在本 jfxrt 不可用，仅靠 ButtonData 归区
-        ButtonType applyType = new ButtonType("应用", ButtonBar.ButtonData.OK_DONE);
-        d.getDialogPane().getButtonTypes().addAll(applyType, ButtonType.CLOSE);
-        // DialogPane 对任意按钮点击都触发关窗（impl_setResultAndClose）；应用=保存不关窗，须用捕获阶段 filter 先 consume
-        ((Button) d.getDialogPane().lookupButton(applyType)).addEventFilter(ActionEvent.ACTION, e -> {
-            if (!basic.apply()) {
-                Alert a = new Alert(Alert.AlertType.ERROR,
-                        "配置写入失败，已保留原配置。请检查配置文件是否可写以及磁盘空间。", ButtonType.OK);
-                a.initOwner(d.getDialogPane().getScene().getWindow());
-                Theme.style(a);
-                a.showAndWait();
-            }
+        ButtonType saveType = new ButtonType("保存", ButtonBar.ButtonData.OK_DONE);
+        d.getDialogPane().getButtonTypes().addAll(saveType, ButtonType.CLOSE);
+        // 点击「保存」先写基础页配置（技能目录）：成功时交给 DialogPane 默认处理关闭窗口；
+        // 失败时弹错误并 consume 点击事件，窗口保持打开。DialogPane 对任意按钮点击都会默认关窗。
+        ((Button) d.getDialogPane().lookupButton(saveType)).addEventFilter(ActionEvent.ACTION, e -> {
+            if (basic.apply()) return;
+            Alert a = new Alert(Alert.AlertType.ERROR,
+                    "配置写入失败，已保留原配置。请检查配置文件是否可写以及磁盘空间。", ButtonType.OK);
+            a.initOwner(d.getDialogPane().getScene().getWindow());
+            Theme.style(a);
+            a.showAndWait();
             e.consume();
         });
         Theme.style(d);
@@ -240,6 +239,8 @@ public class SettingsDialog {
         TextField url = new TextField(mc == null ? "https://api.deepseek.com/v1/chat/completions" : mc.url);
         TextField apiKey = new TextField(mc == null ? "" : mc.apiKey);
         apiKey.setPromptText("sk-...");
+        TextField agileUserId = new TextField(mc == null || mc.agileUserId == null ? "" : mc.agileUserId);
+        agileUserId.setPromptText("云桌面编号");
         TextField modelName = new TextField(mc == null ? "" : mc.modelName);
         ComboBox<String> provider = new ComboBox<String>();
         provider.getItems().addAll("qwen", "deepseek");
@@ -260,15 +261,26 @@ public class SettingsDialog {
         effort.getItems().addAll("low", "medium", "high", "xhigh", "max");
         effort.setValue(mc == null ? "max" : mc.reasoningEffort);
         TextField maxCtx = new TextField(mc == null ? "200000" : String.valueOf(mc.maxContextTokens));
+        // 模型编辑弹窗放大：加宽输入列并给表单留出更高空间（新增 agile-user-id 一行后仍不显拥挤）
+        displayName.setPrefWidth(320);
+        url.setPrefWidth(320);
+        apiKey.setPrefWidth(320);
+        agileUserId.setPrefWidth(320);
+        modelName.setPrefWidth(320);
+        provider.setPrefWidth(320);
+        effort.setPrefWidth(320);
+        maxCtx.setPrefWidth(320);
+        grid.setPrefSize(560, 420);
 
         grid.addRow(0, new Label("标识名:"), displayName);
         grid.addRow(1, new Label("URL:"), url);
         grid.addRow(2, new Label("API Key:"), apiKey);
-        grid.addRow(3, new Label("模型名:"), modelName);
-        grid.addRow(4, new Label("provider:"), provider);
-        grid.addRow(5, new Label("思考:"), thinking);
-        grid.addRow(6, new Label("effort:"), effort);
-        grid.addRow(7, new Label("maxContextTokens:"), maxCtx);
+        grid.addRow(3, new Label("agile-user-id(云桌面编号):"), agileUserId);
+        grid.addRow(4, new Label("模型名:"), modelName);
+        grid.addRow(5, new Label("provider:"), provider);
+        grid.addRow(6, new Label("思考:"), thinking);
+        grid.addRow(7, new Label("effort:"), effort);
+        grid.addRow(8, new Label("maxContextTokens:"), maxCtx);
         d.getDialogPane().setContent(grid);
 
         d.setResultConverter(bt -> {
@@ -277,6 +289,7 @@ public class SettingsDialog {
             out.displayName = displayName.getText().trim();
             out.url = url.getText().trim();
             out.apiKey = apiKey.getText().trim();
+            out.agileUserId = agileUserId.getText().trim();
             out.modelName = modelName.getText().trim();
             out.provider = provider.getValue() == null ? "deepseek" : provider.getValue();
             out.thinking = thinking.isSelected();
@@ -647,7 +660,7 @@ public class SettingsDialog {
 
     // ===== 基础设置页 =====
 
-    /** 基础设置页：控件 + 保存逻辑（按钮栏「应用」接线用） */
+    /** 基础设置页：控件 + 保存逻辑（按钮栏「保存」接线用） */
     private static class BasicPane {
         final Node root;
         private final Config config;
@@ -674,13 +687,13 @@ public class SettingsDialog {
             skillsBox.getChildren().addAll(skillsDir, browse);
             enterSends = new CheckBox("Enter 发送消息（Ctrl+Enter 换行）");
             enterSends.setSelected(config.enterSends());
-            // 勾选立即生效：直接写回 Config（内存+落盘），InputView 按键时读取 → 下次按键即新键位；无需点「应用」
+            // 勾选立即生效：直接写回 Config（内存+落盘），InputView 按键时读取 → 下次按键即新键位；无需点「保存」
             enterSends.selectedProperty().addListener((obs, ov, nv) ->
                     config.set("input.enterSends", String.valueOf(nv)));
             VBox rows = new VBox(10);
             rows.getChildren().addAll(
                     row("技能目录 skills.dir:", skillsBox),
-                    hintLabel("技能目录在新建会话时扫描生效；使用「应用」保存。目录可留空使用内置技能。"),
+                    hintLabel("技能目录在新建会话时扫描生效；使用「保存」保存并关闭。目录可留空使用内置技能。"),
                     row("发送键:", enterSends),
                     hintLabel("发送键切换立即生效；Ctrl+Enter 可作为互补键换行/发送。"));
 
@@ -692,7 +705,7 @@ public class SettingsDialog {
             this.root = contentBox;
         }
 
-        /** 「应用」按钮：写入基础页保留的可配置项（技能目录），窗口不关闭。 */
+        /** 「保存」按钮：写入基础页保留的可配置项（技能目录）；成功由 DialogPane 默认处理关闭窗口。 */
         boolean apply() {
             return config.set("skills.dir", skillsDir.getText().trim());
         }

@@ -31,6 +31,7 @@ public class ModelManagerTest {
         assertEquals("deepseek", c.displayName);
         assertEquals(200000, c.maxContextTokens);
         assertEquals("", c.apiKey);
+        assertEquals("", c.agileUserId);
         assertEquals("max", c.reasoningEffort);
         ModelConfig q = m.get("qwen");
         assertNotNull(q);
@@ -41,6 +42,7 @@ public class ModelManagerTest {
         assertEquals("xhigh", q.reasoningEffort);
         assertEquals(200000, q.maxContextTokens);
         assertEquals("", q.apiKey);
+        assertEquals("", q.agileUserId);
         assertTrue(Files.exists(dir.resolve("model.json")));
     }
 
@@ -132,6 +134,7 @@ public class ModelManagerTest {
         assertEquals("custom-deepseek", c.displayName);
         assertEquals("http://custom", c.url);
         assertEquals("sk-x", c.apiKey);
+        assertNull("旧配置缺 agileUserId 按未配置处理", c.agileUserId);
         assertFalse(c.thinking);
         assertEquals(64000, c.maxContextTokens);
         assertFalse(Files.exists(dir.resolve("model.json.bak")));
@@ -151,6 +154,23 @@ public class ModelManagerTest {
         assertEquals("max", m.get("d").reasoningEffort);
     }
 
+    /** agileUserId：copy/update/落盘/重载全链路同步，旧条目缺失时保持 null（不发送请求头）。 */
+    @Test
+    public void agileUserId_copiedUpdatedPersistedAndReloaded() throws IOException {
+        Path dir = jarDir();
+        ModelManager m = ModelManager.load(dir);
+        ModelConfig edit = m.get("qwen").copy();
+        edit.agileUserId = "desk-001";
+        m.update(edit);
+        ModelManager reload = ModelManager.load(dir);
+        assertEquals("desk-001", reload.get("qwen").agileUserId);
+        ModelConfig copy = reload.get("qwen").copy();
+        assertEquals("desk-001", copy.agileUserId);
+        copy.agileUserId = "desk-002";
+        reload.update(copy);
+        assertEquals("desk-002", ModelManager.load(dir).get("qwen").agileUserId);
+    }
+
     /** 原子写：save 后无 .tmp 残留，文件内容可被 Gson 重新解析 */
     @Test
     public void save_atomicWriteNoTmpAndReparsable() throws IOException {
@@ -167,4 +187,3 @@ public class ModelManagerTest {
         assertEquals(3, models.size());
     }
 }
-

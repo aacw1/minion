@@ -442,6 +442,42 @@ public class SubAgentLoopTest {
                 && ui.thinking.isEmpty() && ui.contentParts.isEmpty());
     }
 
+    /** 子 agent 不得写主会话共享的 TodoList：schema 剔除，违规调用返回错误，主进度不被覆盖/清空。 */
+    @Test
+    public void subAgent_excludesTodoWrite_doesNotTouchMainTodos() throws Exception {
+        Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient llm = new FakeLlmClient();
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new com.minion.core.tools.example.ExampleTool());
+        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
+        RecordingUi ui = new RecordingUi();
+        AgentLoop loop = new AgentLoop(llm, registry,
+                new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
+                confirm, ui, null,
+                new Workspace(tmp.getRoot().getPath()),
+                Session.create(tmp.getRoot().getPath(), "test-model"));
+        loop.session().todos.replace(Collections.singletonList(new TodoList.TodoItem("主任务", true)));
+
+        com.minion.core.llm.ToolCall tc = new com.minion.core.llm.ToolCall();
+        tc.id = "s1";
+        tc.name = "TodoWrite";
+        tc.arguments = "{\"action\":\"update\",\"items\":[]}";
+        llm.addTurnWithTools(java.util.Collections.singletonList(tc), null);
+        llm.addTurn("子任务完成");
+
+        SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
+                tmp.getRoot().getPath(), llm, registry, confirm, ui, null, 1);
+        sub.run();
+        for (com.google.gson.JsonObject s : llm.requests.get(0).tools) {
+            String name = s.getAsJsonObject("function").get("name").getAsString();
+            assertFalse("子 agent 不得暴露 TodoWrite", "TodoWrite".equals(name));
+        }
+        assertTrue(ui.subToolResults.contains("1:TodoWrite"));
+        assertEquals("主任务清单不得被子代理清空/覆盖", 1, loop.session().todos.items.size());
+        assertEquals("主任务", loop.session().todos.items.get(0).text);
+        assertFalse(loop.session().todos.isDismissed());
+    }
+
     /**
      * 回归：模型热切换后子 agent 必须与主 agent 用同一客户端。
      * 根因——默认 subAgentRunner 的 lambda 写在构造器内，简单名 llm 捕获的是构造器形参
@@ -509,6 +545,8 @@ public class SubAgentLoopTest {
         // 进入重试只提示一条 notice（恢复静默；长重试不逐次刷屏）
         assertTrue("仅一条进入重试提示: " + ui.subNotices,
                 ui.subNotices.size() == 1 && ui.subNotices.get(0).contains("自动重试"));
+        assertTrue("重试提示不是失败终态: " + ui.subFails, ui.subFails.isEmpty());
+        assertEquals("重试成功后只发一次完成事件", 1, ui.subDones.size());
         assertTrue("主通道零调用", ui.errors.isEmpty() && ui.retryProgress.isEmpty() && ui.toolCalls.isEmpty()
                 && ui.thinking.isEmpty() && ui.contentParts.isEmpty());
     }
@@ -871,6 +909,10 @@ public class SubAgentLoopTest {
         assertFalse("第 8001 字符不应返回", result.startsWith(big.substring(0, 8001)));
         assertTrue("应说明完整长度: " + result.substring(7990, 8100),
                 result.contains("完整报告 9000 字符已落盘："));
+        assertEquals("活动面板收到未截断完整报告", 1, ui.subFullReports.size());
+        assertEquals("1:" + big.toString(), ui.subFullReports.get(0));
+        assertTrue("消息区仍使用带落盘路径的摘要",
+                ui.subDones.get(0).contains("完整报告 9000 字符已落盘："));
     }
 
     /** 落盘失败（报告目录指向一个已存在的普通文件 → createDirectories 必失败）：
@@ -955,6 +997,8 @@ public class SubAgentLoopTest {
         assertTrue("应提示灵豆限额: " + ui.subNotices,
                 ui.subNotices.contains("灵豆达到限额"));
         assertTrue("限额不得发 DONE: " + ui.subDones, ui.subDones.isEmpty());
+        assertEquals("限额失败必须显式进入失败终态", 1, ui.subFails.size());
+        assertEquals("2:" + result, ui.subFails.get(0));
         assertEquals("首次 + 2 次继续", 3, llm.requests.size());
         try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.list(reportDir)) {
             assertFalse("失败不得落盘报告", s.findAny().isPresent());
@@ -981,6 +1025,8 @@ public class SubAgentLoopTest {
             Thread.interrupted(); // 清理中断标志，避免污染后续测试（surefire 同线程复用）
         }
         assertTrue("中断文案: " + result, result.contains("已中断"));
+        assertEquals("中断必须显式进入失败终态", 1, ui.subFails.size());
+        assertEquals("1:子 agent 已中断", ui.subFails.get(0));
         try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.list(reportDir)) {
             assertFalse("中断不落盘", s.findAny().isPresent());
         }

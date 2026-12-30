@@ -413,12 +413,16 @@ public class MainWindow {
         // 启动时无页签（懒加载）；注册监听后立即同步一次初始可见性
         tabsBar.setVisible(!tabs.getTabs().isEmpty());
         tabsBar.setManaged(!tabs.getTabs().isEmpty());
-        // C-10：活动面板停靠在正文右侧，打开时让聊天区收窄，不再浮层遮挡聊天内容。
+        // C-10：活动面板停靠在右侧整列（页签栏下方到窗口底部）；正文、任务进度条、输入框同属左侧聊天列。
+        // 打开活动面板时只收窄聊天列，三者仍沿同一条内容列对齐，输入框/进度条不会落到活动面板下方。
         HBox.setHgrow(chatHost, Priority.ALWAYS);
         StackPane.setAlignment(chatHost, Pos.CENTER_LEFT);
-        HBox contentRow = new HBox(chatHost, activityPane);
+        VBox chatColumn = new VBox(0, chatHost, todoPane, inputView);
+        chatColumn.setMinWidth(0);
+        HBox.setHgrow(chatColumn, Priority.ALWAYS);
+        HBox contentRow = new HBox(chatColumn, activityPane);
         VBox.setVgrow(contentRow, Priority.ALWAYS);
-        right.getChildren().setAll(tabsBar, contentRow, todoPane, inputView);
+        right.getChildren().setAll(tabsBar, contentRow);
 
         // 右侧面板外包 StackPane：ConfirmSheet 遮罩与卡片挂其顶层（遮罩范围即右侧，不越分隔线）
         StackPane rightStack = new StackPane(right);

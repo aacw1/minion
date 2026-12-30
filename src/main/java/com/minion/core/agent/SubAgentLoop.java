@@ -17,7 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.function.BooleanSupplier;
 
-/** 子 agent：独立消息数组 + 完整工具集（无 task），无轮数上限，返回最终文本。
+/** 子 agent：独立消息数组 + 主工具集（无 task/AskUserQuestion/Skill/TodoWrite），返回最终文本。
  *  与主循环共用 {@link ModelTurnRunner}（长重试/零增量闸门/数据异常继续）、
  *  {@link ToolBatch}（工具执行/取消/止损）与 {@link CompressionCheckpoint}（压缩/硬闸），
  *  机制层不再有第二套实现；差异仅剩系统提示、消息归属、UI 出口、工具白名单与报告落盘。 */
@@ -29,17 +29,21 @@ public class SubAgentLoop {
     /** 报告返回上限（字符）：超长报告只把头部返回主代理，完整内容落盘（硬编码常量，不进配置） */
     static final int REPORT_MAX_CHARS = 8000;
 
-    /** 子代理禁用工具策略：不派生子代理、不询问用户、不加载技能（正文会污染主会话队列） */
+    /** 子代理禁用工具策略：不派生子代理、不询问用户、不加载技能（正文会污染主会话队列）、
+     *  不写 TodoWrite（与主代理共享同一个 Session.todos，会覆盖主会话进度栏）；
+     *  子代理另有独立消息历史，没有自己的 todo UI。 */
     private static final ToolCallExecutor.Policy SUB_POLICY = new ToolCallExecutor.Policy() {
         @Override public boolean allow(String name) {
             String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
-            return !"task".equals(n) && !"askuserquestion".equals(n) && !"skill".equals(n);
+            return !"task".equals(n) && !"askuserquestion".equals(n)
+                    && !"skill".equals(n) && !"todowrite".equals(n);
         }
         @Override public String denyMessage(String name) {
             String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
             if ("task".equals(n)) return "子 agent 不可再派发子 agent（task 工具已禁用）";
             if ("askuserquestion".equals(n)) return "子 agent 不可询问用户（AskUserQuestion 工具已禁用）";
             if ("skill".equals(n)) return "子 agent 不可加载技能（Skill 工具已禁用）";
+            if ("todowrite".equals(n)) return "子 agent 不可修改主会话任务清单（TodoWrite 工具已禁用）";
             return "工具不可用: " + name;
         }
     };
@@ -127,31 +131,40 @@ public class SubAgentLoop {
             // 回合循环/压缩/长重试/数据异常继续/工具批次统一由 TurnEngine 驱动（与主代理同一实现）
             out = new TurnEngine(new SubTurnHost()).run();
         } catch (Exception e) {
+            String msg = "子代理异常: " + e.getMessage();
             ui.onSubAgentNotice(no, "运行异常：" + e.getMessage());
-            return new Result(false, "子代理异常: " + e.getMessage());
+            ui.onSubAgentFailed(no, msg);
+            return new Result(false, msg);
         }
         if (out.status == TurnEngine.Status.DONE) {
             String ret = persistReport(out.content);
-            ui.onSubAgentDone(no, ret);
+            // 活动面板展示完整原始报告；回传主代理/消息区的 ret 可能为 8000 字截断 + 落盘路径
+            ui.onSubAgentDone(no, out.content == null ? "" : out.content, ret);
             return new Result(true, ret);
         }
         if (out.status == TurnEngine.Status.INTERRUPTED) {
+            String msg = "子 agent 已中断";
             ui.onSubAgentNotice(no, "已中断");
-            return new Result(false, "子 agent 已中断");
+            ui.onSubAgentFailed(no, msg);
+            return new Result(false, msg);
         }
         if (out.status == TurnEngine.Status.ROUND_LIMIT) {
             String msg = "子代理失败: 达到工具轮数上限(" + roundLimit + ")";
             ui.onSubAgentNotice(no, msg);
+            ui.onSubAgentFailed(no, msg);
             return new Result(false, msg);
         }
         if (out.status == TurnEngine.Status.ABNORMAL) {
             String msg = ModelTurnRunner.withRawResponse("子代理失败: 模型回复数据异常（连续 "
                     + ModelTurnRunner.MAX_ABNORMAL_REPLIES + " 次无正文输出）", out.rawResponse);
             ui.onSubAgentNotice(no, msg);
+            ui.onSubAgentFailed(no, msg);
             return new Result(false, msg);
         }
         // ERROR：错误已由 TurnEngine/压缩检查点经 subUi 输出，这里只拼返回文本
-        return new Result(false, "子代理失败: " + (out.errorMessage == null ? "请求失败" : out.errorMessage));
+        String msg = "子代理失败: " + (out.errorMessage == null ? "请求失败" : out.errorMessage);
+        ui.onSubAgentFailed(no, msg);
+        return new Result(false, msg);
     }
 
     /** 报告落盘并返回给主代理的文本：报告一律先落盘（主代理按路径 Read 细节，避免重复落盘浪费一轮上下文）；
@@ -183,7 +196,7 @@ public class SubAgentLoop {
         return head + "\n\n（" + note + dumped.toAbsolutePath() + "，可用 Read 查看）";
     }
 
-    /** 子 agent 工具集 = registry 全部工具 schema，剔除 task / AskUserQuestion / Skill */
+    /** 子 agent 工具集 = registry 全部工具 schema，剔除 task / AskUserQuestion / Skill / TodoWrite */
     private List<JsonObject> subAgentTools() {
         List<JsonObject> list = new ArrayList<JsonObject>();
         for (JsonObject s : registry.schemas()) {

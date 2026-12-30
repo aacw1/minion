@@ -75,6 +75,10 @@ public class RecordingUi implements AgentUi {
     public final List<String> subToolCalls = new ArrayList<String>();  // "编号:工具名"
     public final List<String> subToolResults = new ArrayList<String>();
     public final List<String> subDones = new ArrayList<String>();
+    /** 子代理完成时同步送达活动面板的未截断完整报告（"编号:报告全文"） */
+    public final List<String> subFullReports = new ArrayList<String>();
+    /** 子代理失败终态（与运行中的 subNotices 过程提示分开） */
+    public final List<String> subFails = new ArrayList<String>();
     public final List<String> subNotices = new ArrayList<String>();
 
     @Override public synchronized void onSubAgentStart(int no, String d) { subStarts.add(no + ":" + d); }
@@ -82,6 +86,16 @@ public class RecordingUi implements AgentUi {
     @Override public synchronized void onSubAgentDelta(int no, String d) { subDeltas.add(d); }
     @Override public synchronized void onSubAgentToolCall(int no, String n, JsonObject a) { subToolCalls.add(no + ":" + n); }
     @Override public synchronized void onSubAgentToolResult(int no, String n, ToolResult r) { subToolResults.add(no + ":" + n); }
-    @Override public synchronized void onSubAgentDone(int no, String s) { subDones.add(no + ":" + s); }
+    @Override public synchronized void onSubAgentDone(int no, String s) {
+        subDones.add(no + ":" + s);
+        subFullReports.add(no + ":" + s);
+    }
+    @Override public synchronized void onSubAgentDone(int no, String report, String summary) {
+        subDones.add(no + ":" + summary);
+        subFullReports.add(no + ":" + report);
+    }
+    @Override public synchronized void onSubAgentFailed(int no, String message) {
+        subFails.add(no + ":" + message);
+    }
     @Override public synchronized void onSubAgentNotice(int no, String m) { subNotices.add(m); }
 }

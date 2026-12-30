@@ -1065,15 +1065,7 @@
 .sb-tool.active .icon-view { -fx-fill: #FFB49D; }
 .sb-tool:focused { -fx-border-color: #FF8A65; -fx-border-width: 2; -fx-border-radius: 6; }
 .turn-fold-summary .log-body-sys { -fx-text-fill: #8798AE; -fx-font-size: 12px; -fx-cursor: hand; }
-.activity-pane { -fx-background-color: rgba(19,27,38,0.96); -fx-background-radius: 10; -fx-border-color: #2A3644; -fx-border-radius: 10; -fx-padding: 10; }
-.activity-toggle { -fx-background-color: transparent; -fx-text-fill: #AEBCCE; -fx-font-size: 12px; -fx-cursor: hand; }
-.activity-toggle:focused { -fx-border-color: #FF8A65; -fx-border-width: 2; -fx-border-radius: 6; }
-.activity-item { -fx-text-fill: #D8E2EF; -fx-font-size: 12px; -fx-padding: 4 0 4 0; }
-.activity-failed { -fx-text-fill: #F07178; }
-.activity-empty { -fx-text-fill: #7E8CA1; -fx-font-size: 12px; }
-.activity-detail { -fx-text-fill: #AEBCCE; -fx-font-size: 11px; -fx-background-color: #0F151E; -fx-background-radius: 6; -fx-padding: 6; }
-
-/* C-10 右侧停靠活动面板（HTML 预览对应实现） */
+/* C-10 右侧停靠活动面板（对齐 docs/previews/c10-activity-preview.html） */
 .activity-pane {
     -fx-background-color: #0B121C;
     -fx-background-radius: 0;
@@ -1088,34 +1080,52 @@
     -fx-padding: 15 16 12 18;
 }
 .activity-title { -fx-text-fill: #EEF5FD; -fx-font-size: 14px; -fx-font-weight: bold; }
-.activity-close { -fx-background-color: transparent; -fx-text-fill: #8396AD; -fx-font-size: 20px; -fx-padding: 0 4 0 4; -fx-cursor: hand; }
-.activity-close:hover { -fx-text-fill: #EAF1F9; }
+.activity-pulse { -fx-fill: #5AD1A0; }
+.activity-close {
+    -fx-background-color: transparent;
+    -fx-text-fill: #8396AD;
+    -fx-font-size: 20px;
+    -fx-padding: 0 4 0 4;
+    -fx-cursor: hand;
+    -fx-min-width: 26;
+    -fx-min-height: 26;
+    -fx-background-radius: 6;
+}
+.activity-close:hover { -fx-background-color: #1A293B; -fx-text-fill: #EAF1F9; }
 .activity-sub { -fx-text-fill: #70839A; -fx-font-size: 11.5px; }
 .activity-filters { -fx-padding: 2 0 0 0; }
 .activity-filter {
     -fx-background-color: transparent;
     -fx-border-color: transparent;
-    -fx-text-fill: #7D90A7;
     -fx-padding: 4 9 4 9;
     -fx-background-radius: 7;
     -fx-border-radius: 7;
-    -fx-font-size: 11.5px;
     -fx-cursor: hand;
 }
-.activity-filter:hover { -fx-background-color: #142132; -fx-text-fill: #C6D3E3; }
-.activity-filter.active { -fx-background-color: #172638; -fx-border-color: #263B52; -fx-text-fill: #E7EFF8; }
+.activity-filter-text { -fx-text-fill: #7D90A7; -fx-font-size: 11.5px; }
+.activity-filter-count { -fx-text-fill: #8EA0B7; -fx-font-size: 10.5px; }
+.activity-filter:hover { -fx-background-color: #142132; }
+.activity-filter:hover .activity-filter-text { -fx-text-fill: #C6D3E3; }
+.activity-filter.active { -fx-background-color: #172638; -fx-border-color: #263B52; }
+.activity-filter.active .activity-filter-text { -fx-text-fill: #E7EFF8; }
+.activity-filter.active .activity-filter-count { -fx-text-fill: #FFB097; }
+.activity-filter:focused { -fx-border-color: #FF8A65; -fx-border-width: 1; -fx-border-radius: 7; }
 .activity-scroll, .activity-scroll > .viewport { -fx-background-color: #0B121C; }
 .activity-scroll { -fx-background-color: #0B121C; -fx-padding: 0; }
 .activity-list { -fx-padding: 12 12 10 12; -fx-background-color: #0B121C; }
 .activity-card {
     -fx-background-color: #0F1824;
     -fx-border-color: #1C2C3F;
+    -fx-border-width: 1;
     -fx-border-radius: 11;
     -fx-background-radius: 11;
 }
-.activity-card.running { -fx-background-color: #101C29; -fx-border-color: #233B4A; }
-.activity-card.failed { -fx-background-color: #17141C; -fx-border-color: #412A34; }
-.activity-card.open { -fx-border-color: #5C443B; }
+.activity-card.running { -fx-background-color: linear-gradient(to bottom right, #101C29, #0E1722); -fx-border-color: #233B4A; }
+.activity-card.failed { -fx-background-color: linear-gradient(to bottom right, #17141C, #11131C); -fx-border-color: #412A34; }
+.activity-card.open {
+    -fx-border-color: #5C443B;
+    -fx-effect: innershadow(gaussian, rgba(255,138,101,0.18), 4, 0.2, 0, 0);
+}
 .activity-summary { -fx-background-color: transparent; -fx-padding: 0; -fx-cursor: hand; -fx-alignment: center-left; }
 .activity-summary:hover { -fx-background-color: rgba(255,255,255,0.025); }
 .activity-summary:focused { -fx-border-color: #FF8A65; -fx-border-width: 1; -fx-border-radius: 10; }
@@ -1130,33 +1140,78 @@
 .activity-no.failed { -fx-background-color: #25171D; -fx-border-color: #4A2A35; -fx-text-fill: #E7979D; }
 .activity-item-title { -fx-text-fill: #D9E4F0; -fx-font-size: 12.5px; -fx-font-weight: bold; }
 .activity-item-desc { -fx-text-fill: #7589A1; -fx-font-size: 11px; }
-.activity-pill { -fx-font-size: 10.5px; -fx-padding: 2 7 2 7; -fx-background-radius: 999; }
-.activity-pill.running { -fx-text-fill: #6BD5B2; -fx-background-color: rgba(90,209,160,0.09); }
-.activity-pill.done { -fx-text-fill: #82B8DF; -fx-background-color: rgba(98,168,234,0.09); }
-.activity-pill.failed { -fx-text-fill: #E99499; -fx-background-color: rgba(240,113,120,0.1); }
-.activity-elapsed { -fx-text-fill: #71869E; -fx-font-family: "Consolas"; -fx-font-size: 11px; }
-.activity-chevron { -fx-text-fill: #62768E; -fx-font-size: 13px; }
+.activity-pill {
+    -fx-font-size: 10.5px;
+    -fx-padding: 2 7 2 7;
+    -fx-background-radius: 999;
+    -fx-border-radius: 999;
+    -fx-border-width: 1;
+    -fx-border-color: transparent;
+    -fx-graphic-text-gap: 5;
+}
+.activity-pill-dot { -fx-fill: transparent; }
+.activity-pill.running { -fx-text-fill: #6BD5B2; -fx-background-color: rgba(90,209,160,0.08); -fx-border-color: rgba(90,209,160,0.16); }
+.activity-pill.running .activity-pill-dot { -fx-fill: #6BD5B2; }
+.activity-pill.done { -fx-text-fill: #82B8DF; -fx-background-color: rgba(98,168,234,0.08); -fx-border-color: rgba(98,168,234,0.16); }
+.activity-pill.done .activity-pill-dot { -fx-fill: #82B8DF; }
+.activity-pill.failed { -fx-text-fill: #E99499; -fx-background-color: rgba(240,113,120,0.09); -fx-border-color: rgba(240,113,120,0.18); }
+.activity-pill.failed .activity-pill-dot { -fx-fill: #E99499; }
+.activity-elapsed {
+    -fx-text-fill: #71869E;
+    -fx-font-family: "Consolas";
+    -fx-font-size: 11px;
+    -fx-min-width: 37;
+    -fx-alignment: center-right;
+}
+.activity-chevron { -fx-text-fill: #62768E; -fx-font-size: 12px; -fx-min-width: 12; -fx-alignment: center; }
+.activity-chevron.open { -fx-text-fill: #E8A58D; }
 .activity-body {
     -fx-background-color: #0B131D;
     -fx-border-color: #192A3B transparent transparent transparent;
     -fx-padding: 9 11 10 11;
 }
 .activity-body-label { -fx-text-fill: #60748B; -fx-font-size: 10.5px; }
-.activity-detail {
-    -fx-text-fill: #A9BDD1;
-    -fx-font-size: 11.5px;
-    -fx-background-color: transparent;
-    -fx-padding: 0;
-    -fx-line-spacing: 3;
+.activity-body-status { -fx-text-fill: #60748B; -fx-font-size: 10.5px; }
+.activity-live-text { -fx-text-fill: #62B999; -fx-font-size: 10.5px; }
+.activity-live-dot { -fx-fill: #62B999; }
+.activity-log-scroll, .activity-log-scroll > .viewport { -fx-background-color: transparent; }
+.activity-log-scroll { -fx-background-color: transparent; -fx-padding: 0; -fx-background-insets: 0; }
+.activity-log { -fx-background-color: transparent; }
+.activity-log-line { -fx-padding: 1 0 1 0; }
+.activity-log-time {
+    -fx-text-fill: #536980;
+    -fx-font-family: "Consolas";
+    -fx-font-size: 10.5px;
+    -fx-min-width: 57;
 }
-.activity-detail.failed { -fx-text-fill: #E3A1A6; }
+.activity-log-text { -fx-text-fill: #97AABD; -fx-font-size: 11.5px; }
+.activity-log-text.think { -fx-text-fill: #8C9FB7; }
+.activity-log-text.tool { -fx-text-fill: #C0A37C; }
+.activity-log-text.ok { -fx-text-fill: #7DBFAA; }
+.activity-log-text.err { -fx-text-fill: #E38B91; }
+.activity-log-text.notice { -fx-text-fill: #8C9FB7; }
+.activity-report { -fx-text-fill: #B9C9DA; -fx-font-size: 11.5px; -fx-line-spacing: 3; }
+.activity-error-box {
+    -fx-background-color: #21151C;
+    -fx-border-color: #442C37;
+    -fx-border-radius: 7;
+    -fx-background-radius: 7;
+    -fx-padding: 8 9 8 9;
+}
+.activity-error-title { -fx-fill: #FFC2C5; -fx-font-size: 11.5px; -fx-font-weight: bold; }
+.activity-error-text { -fx-fill: #E3A1A6; -fx-font-size: 11.5px; }
+.activity-empty { -fx-text-fill: #70849B; -fx-font-size: 12px; -fx-alignment: center; -fx-padding: 28 12 28 12; }
 .activity-foot {
     -fx-background-color: #0A111A;
     -fx-border-color: #172536 transparent transparent transparent;
     -fx-padding: 10 15 11 15;
 }
 .activity-foot-hint { -fx-text-fill: #5F738B; -fx-font-size: 11px; }
-.activity-legend { -fx-text-fill: #5F738B; -fx-font-size: 11px; }
+.activity-legend-text { -fx-text-fill: #5F738B; -fx-font-size: 11px; }
+.activity-legend-dot { -fx-fill: #5F738B; }
+.activity-legend-dot.running { -fx-fill: #5AD1A0; }
+.activity-legend-dot.done { -fx-fill: #62A8EA; }
+.activity-legend-dot.failed { -fx-fill: #F07178; }
 .activity-toggle {
     -fx-background-color: #0E1723;
     -fx-border-color: #1D2D40;
@@ -1169,6 +1224,7 @@
 }
 .activity-toggle:hover { -fx-border-color: #344B63; -fx-background-color: #132032; -fx-text-fill: #E1EBF6; }
 .activity-toggle.open { -fx-border-color: #3A4F65; -fx-background-color: #142130; -fx-text-fill: #F0F6FD; }
+.activity-toggle:focused { -fx-border-color: #FF8A65; -fx-border-width: 2; -fx-border-radius: 6; }
 
 /* 正文下方任务进度栏（DSH 风格）：折叠一行，展开占用自身高度，上方正文随之收窄 */
 .todo-pane {

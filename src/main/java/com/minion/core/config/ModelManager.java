@@ -64,6 +64,7 @@ public class ModelManager {
         c.displayName = "deepseek";
         c.url = "https://api.deepseek.com/v1/chat/completions";
         c.apiKey = "";
+        c.agileUserId = "";
         c.modelName = "deepseek";
         c.provider = "deepseek";
         c.thinking = true;
@@ -78,6 +79,7 @@ public class ModelManager {
         c.displayName = "qwen";
         c.url = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions";
         c.apiKey = "";
+        c.agileUserId = "";
         c.modelName = "qwen";
         c.provider = "qwen";
         c.thinking = true;
@@ -118,6 +120,7 @@ public class ModelManager {
         if (old == null) return;
         old.url = c.url;
         old.apiKey = c.apiKey;
+        old.agileUserId = c.agileUserId;
         old.modelName = c.modelName;
         old.provider = c.provider;
         old.thinking = c.thinking;

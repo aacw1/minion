@@ -22,7 +22,12 @@ public interface AgentUi {
     default void onSubAgentToolResult(int no, String callId, String name, com.minion.core.tools.ToolResult result) {
         onSubAgentToolResult(no, name, result);
     }
+    /** 子代理成功完成（兼容旧实现：把 summary 当报告展示） */
     default void onSubAgentDone(int no, String summary) { }
+    /** 子代理成功完成：report=未截断完整报告（活动面板展示），summary=返回主代理/消息区摘要（含落盘路径） */
+    default void onSubAgentDone(int no, String report, String summary) { onSubAgentDone(no, summary); }
+    /** 子代理进入失败终态（与运行中的重试/警告提示区分：不能在提示文案里猜终态） */
+    default void onSubAgentFailed(int no, String message) { }
     /** 子代理运行提示（重试/中断/异常等；no 用于消息区【子代理N】标识，不驱动主代理重试指示器） */
     default void onSubAgentNotice(int no, String message) { }
     default void onStatsLine(String line) { }

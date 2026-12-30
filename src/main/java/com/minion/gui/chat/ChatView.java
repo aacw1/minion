@@ -739,7 +739,9 @@ public class ChatView extends VBox {
         attachFocusGovernance(summary);
         summary.body.setText("▸ 工作过程 · " + hidden.size() + " 步（点击展开）");
         final boolean[] expanded = new boolean[] { false };
-        summary.row.setOnMouseClicked(e -> {
+        // 用捕获阶段事件过滤器：摘要正文是 MessageTextArea，真实皮肤会先消费鼠标点击，
+        // 导致挂在 row 上的冒泡 onMouseClicked 收不到（历史会话/带皮肤场景点击无法展开）。
+        summary.row.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_CLICKED, e -> {
             expanded[0] = !expanded[0];
             for (Seg h : hidden) {
                 h.row.setVisible(expanded[0]);

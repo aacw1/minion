@@ -29,7 +29,10 @@ public class TodoList {
     }
 
     public synchronized void replace(List<TodoItem> newItems) {
-        if (newItems == null) {
+        if (newItems == null || newItems.isEmpty()) {
+            // 全部完成的清单由「用户下一条消息」收起，不因模型收尾时传空 items 提前消失：
+            // 一旦清空，UI 只能隐藏，无法再展示已完成任务；真正收起/清空走 dismissCompleted 或会话重置。
+            if (!dismissed && !items.isEmpty() && allDone()) return;
             items.clear();
             dismissed = false;
             return;
@@ -73,10 +76,15 @@ public class TodoList {
      */
     public synchronized boolean dismissCompleted() {
         if (dismissed || items.isEmpty()) return false;
+        if (!allDone()) return false;
+        dismissed = true;
+        return true;
+    }
+
+    private boolean allDone() {
         for (TodoItem item : items) {
             if (!item.done) return false;
         }
-        dismissed = true;
         return true;
     }
 

@@ -1,5 +1,6 @@
 package com.minion.gui.session;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.minion.core.agent.AgentUi;
 import com.minion.core.agent.RetryProgress;
@@ -9,7 +10,9 @@ import com.minion.core.llm.ToolCall;
 import com.minion.core.tools.AskUserQuestionTool;
 import com.minion.core.tools.ToolResult;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** AgentUi → EventList 路由：会话级事件缓冲 */
 public class SessionController implements AgentUi {
@@ -17,6 +20,25 @@ public class SessionController implements AgentUi {
     private final EventList events = new EventList();
     /** 子代理活动摘要（内存级、最多 100 条）：供活动面板只读展示，不写入主消息历史。 */
     public static final class Activity {
+        /** 活动面板日志行的类别（对应 HTML 效果图的 think/tool/ok/err 等着色口径）。 */
+        public enum LogKind { THINK, CONTENT, TOOL, OK, ERR, NOTICE }
+
+        /** 结构化日志行（不可变快照）；time 为事件到达时间（epoch 毫秒），legacy 为旧纯文本日志片段。 */
+        public static final class LogEntry {
+            public final long time;
+            public final LogKind kind;
+            public final String text;
+            final String legacy;
+
+            LogEntry(long time, LogKind kind, String text, String legacy) {
+                this.time = time;
+                this.kind = kind;
+                this.text = text == null ? "" : text;
+                this.legacy = legacy == null ? "" : legacy;
+            }
+        }
+
+        private static final int LOG_MAX_CHARS = 6000;
         public final int no;
         public final String description;
         public final long startedAt = System.currentTimeMillis();
@@ -24,13 +46,57 @@ public class SessionController implements AgentUi {
         public volatile boolean done;
         public volatile boolean failed;
         public volatile String report;
-        private final StringBuilder log = new StringBuilder();
+        private final List<LogEntry> logEntries = new ArrayList<LogEntry>();
+        /** 兼容旧调用：按正文片段记录（连续片段合并为一条日志）。 */
         public synchronized void appendLog(String s) {
-            if (s == null || s.isEmpty()) return;
-            log.append(s);
-            if (log.length() > 6000) log.delete(0, log.length() - 6000);
+            appendChunk(LogKind.CONTENT, s);
         }
-        public synchronized String logText() { return log.toString(); }
+        /** 流式思考/正文分片：同类别连续分片合并为一条，避免几千条 token 级日志行。 */
+        public synchronized void appendChunk(LogKind kind, String s) {
+            if (kind == null || s == null || s.isEmpty()) return;
+            long now = System.currentTimeMillis();
+            if (!logEntries.isEmpty()) {
+                LogEntry last = logEntries.get(logEntries.size() - 1);
+                if (last.kind == kind && (kind == LogKind.THINK || kind == LogKind.CONTENT)) {
+                    logEntries.set(logEntries.size() - 1,
+                            new LogEntry(last.time, kind, last.text + s, last.legacy + s));
+                    trimLog();
+                    return;
+                }
+            }
+            logEntries.add(new LogEntry(now, kind, s, s));
+            trimLog();
+        }
+        /** 工具/结果/提示等独立日志行：text 供面板展示，legacy 进旧纯文本日志（测试/兼容）。 */
+        public synchronized void appendEntry(LogKind kind, String text, String legacy) {
+            if (kind == null) return;
+            logEntries.add(new LogEntry(System.currentTimeMillis(), kind, text, legacy));
+            trimLog();
+        }
+        private void trimLog() {
+            int total = 0;
+            for (LogEntry e : logEntries) total += e.legacy.length();
+            while (total > LOG_MAX_CHARS && logEntries.size() > 1) {
+                total -= logEntries.remove(0).legacy.length();
+            }
+            if (total > LOG_MAX_CHARS && !logEntries.isEmpty()) {
+                LogEntry e = logEntries.get(0);
+                int cut = total - LOG_MAX_CHARS;
+                String legacy = e.legacy.length() > cut ? e.legacy.substring(cut) : "";
+                String text = e.text.length() > cut ? e.text.substring(cut) : "";
+                logEntries.set(0, new LogEntry(e.time, e.kind, text, legacy));
+            }
+        }
+        public synchronized String logText() {
+            StringBuilder sb = new StringBuilder();
+            for (LogEntry e : logEntries) sb.append(e.legacy);
+            if (sb.length() > LOG_MAX_CHARS) return sb.substring(sb.length() - LOG_MAX_CHARS);
+            return sb.toString();
+        }
+        /** 面板渲染用快照（不可变 LogEntry 列表的副本，可脱离 SessionController 锁安全遍历）。 */
+        public synchronized List<LogEntry> entriesSnapshot() {
+            return new ArrayList<LogEntry>(logEntries);
+        }
         Activity(int no, String description) { this.no = no; this.description = description; }
     }
     private final java.util.List<Activity> activities = new java.util.concurrent.CopyOnWriteArrayList<Activity>();
@@ -166,6 +232,52 @@ public class SessionController implements AgentUi {
                 : "error:" + (result.output == null ? "" : result.output);
     }
 
+    /** 单行摘要：折叠空白并截断（超长加省略号，避免截在代理对中间）。 */
+    private static String oneLine(String s, int max) {
+        if (s == null) return "";
+        String t = s.trim().replaceAll("\\s+", " ");
+        if (t.length() <= max) return t;
+        int end = max;
+        if (Character.isHighSurrogate(t.charAt(end - 1))) end--;
+        return t.substring(0, end) + "…";
+    }
+
+    /** 工具调用参数摘要：优先取常见可读字段，截 60 字；与工具名拼成“工具名 · 摘要”。 */
+    private static String toolArgsSummary(JsonObject args) {
+        if (args == null) return "";
+        String[] keys = {"description", "command", "file_path", "path", "pattern", "query",
+                "name", "url", "sql", "keyword"};
+        for (String k : keys) {
+            String v = primitiveArg(args, k);
+            if (!v.isEmpty()) return oneLine(v, 60);
+        }
+        for (Map.Entry<String, JsonElement> e : args.entrySet()) {
+            JsonElement el = e.getValue();
+            if (el != null && el.isJsonPrimitive()) {
+                String v = oneLine(el.getAsString(), 60);
+                if (!v.isEmpty()) return v;
+            }
+        }
+        return "";
+    }
+
+    private static String primitiveArg(JsonObject args, String key) {
+        if (!args.has(key)) return "";
+        JsonElement el = args.get(key);
+        if (el == null || el.isJsonNull() || !el.isJsonPrimitive()) return "";
+        String v = el.getAsString();
+        return v == null ? "" : v.trim();
+    }
+
+    /** 工具结果摘要：成功/失败取输出首行（单行截 120 字），无输出用“工具名 执行成功/失败”。 */
+    private static String toolResultSummary(String name, ToolResult result) {
+        boolean ok = result != null && result.ok;
+        String out = result == null ? "" : oneLine(result.output, 120);
+        if (!out.isEmpty()) return out;
+        String n = name == null ? "" : name.trim();
+        return (n.isEmpty() ? "" : n + " ") + (ok ? "执行成功" : "执行失败");
+    }
+
     // ===== 子代理事件（带编号；思考/正文复用 THINKING/CONTENT kind，靠 subAgentId 区分渲染）=====
 
     @Override public void onSubAgentStart(int no, String description) {
@@ -176,42 +288,63 @@ public class SessionController implements AgentUi {
         events.add(new EventList.Ev(EventList.Kind.SUB_AGENT_START, description, null, no));
     }
     @Override public void onSubAgentThinking(int no, String delta) {
-        activity(no).appendLog(delta);
-        events.add(new EventList.Ev(EventList.Kind.THINKING, delta, null, no));
+        activity(no).appendChunk(Activity.LogKind.THINK, delta);
+        // 子代理思考/正文/普通工具细节只在 ActivityPane 展示，不进主消息事件流：
+        // ChatView 对它们全部过滤；若仍写入 EventList，长流式子代理几千个 chunk 会把主会话事件挤出 5000 上限，
+        // 切换后重建视图时主对话正文整段丢失（只剩被过滤的子代理事件 → 空白）。
     }
     @Override public void onSubAgentDelta(int no, String delta) {
-        activity(no).appendLog(delta);
-        events.add(new EventList.Ev(EventList.Kind.CONTENT, delta, null, no));
+        activity(no).appendChunk(Activity.LogKind.CONTENT, delta);
     }
     @Override public void onSubAgentToolCall(int no, String name, JsonObject args) {
-        events.add(new EventList.Ev(EventList.Kind.TOOL_CALL, name,
-                args == null ? "{}" : args.toString(), no));
+        if ("AskUserQuestion".equals(name)) { // 子代理提问必须进主线（提问不可隐藏）
+            events.add(new EventList.Ev(EventList.Kind.TOOL_CALL, name,
+                    args == null ? "{}" : args.toString(), no));
+        }
     }
     @Override public void onSubAgentToolCall(int no, String callId, String name, JsonObject args) {
-        activity(no).appendLog("\n[工具] " + name + "\n");
-        events.add(new EventList.Ev(EventList.Kind.TOOL_CALL, name,
-                args == null ? "{}" : args.toString(), no, callId));
+        String summary = toolArgsSummary(args);
+        String shown = (name == null ? "" : name) + (summary.isEmpty() ? "" : " · " + summary);
+        activity(no).appendEntry(Activity.LogKind.TOOL, shown, "\n[工具] " + name + "\n");
+        if ("AskUserQuestion".equals(name)) {
+            events.add(new EventList.Ev(EventList.Kind.TOOL_CALL, name,
+                    args == null ? "{}" : args.toString(), no, callId));
+        }
     }
     @Override public void onSubAgentToolResult(int no, String name, ToolResult result) {
-        events.add(new EventList.Ev(EventList.Kind.TOOL_RESULT, name, resultData(result), no));
+        // 子代理普通工具结果只经 Activity 摘要展示；主消息事件流不保存（ChatView 也全部过滤）
     }
     @Override public void onSubAgentToolResult(int no, String callId, String name, ToolResult result) {
-        activity(no).appendLog("\n" + (result != null && result.ok ? "[结果] " : "[失败] ") + name + "\n");
-        events.add(new EventList.Ev(EventList.Kind.TOOL_RESULT, name, resultData(result), no,
-                callId, result != null && result.ok));
+        boolean ok = result != null && result.ok;
+        activity(no).appendEntry(ok ? Activity.LogKind.OK : Activity.LogKind.ERR,
+                toolResultSummary(name, result), "\n" + (ok ? "[结果] " : "[失败] ") + name + "\n");
     }
     @Override public void onSubAgentDone(int no, String summary) {
+        onSubAgentDone(no, summary, summary);
+    }
+    @Override public void onSubAgentDone(int no, String report, String summary) {
         Activity a = activity(no);
-        a.done = true; a.endedAt = System.currentTimeMillis(); a.report = summary;
-        a.appendLog("\n[完成]\n" + (summary == null ? "" : summary));
+        a.done = true;
+        // 成功是终态：运行中曾出现的重试/警告提示不能把已完成任务永久标成失败
+        a.failed = false;
+        a.endedAt = System.currentTimeMillis();
+        a.report = report;
         events.add(new EventList.Ev(EventList.Kind.SUB_AGENT_DONE, summary, null, no));
     }
-    @Override public void onSubAgentNotice(int no, String message) {
+    @Override public void onSubAgentFailed(int no, String message) {
         Activity a = activity(no);
-        if (message != null && (message.contains("失败") || message.contains("错误")
-                || message.contains("异常") || message.contains("超时"))) {
-            a.failed = true; a.endedAt = System.currentTimeMillis(); a.report = message;
-            a.appendLog("\n[失败] " + message);
+        a.done = false;
+        a.failed = true;
+        a.endedAt = System.currentTimeMillis();
+        a.report = message;
+        a.appendEntry(Activity.LogKind.ERR, "执行失败：" + (message == null ? "" : message),
+                "\n[失败] " + (message == null ? "" : message));
+    }
+    @Override public void onSubAgentNotice(int no, String message) {
+        // 仅是过程提示（重试/警告等），终态必须由 onSubAgentDone / onSubAgentFailed 明确给出；
+        // 否则一次「服务异常，正在重试」会把随后成功的任务永久标成失败。
+        if (message != null && !message.isEmpty()) {
+            activity(no).appendEntry(Activity.LogKind.NOTICE, message, message);
         }
         // WARNING kind + subAgentId：渲染层按 id 显示【子代理N】，不驱动主代理错误横幅
         events.add(new EventList.Ev(EventList.Kind.WARNING, message, null, no));

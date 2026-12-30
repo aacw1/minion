@@ -37,6 +37,11 @@ public class DeepSeekClientTest {
                 "sk-test", "deepseek-v4-flash", thinking, reasoningEffort, provider);
     }
 
+    private DeepSeekClient newClientWithAgile(String provider, String agileUserId) {
+        return new DeepSeekClient(server.url("/").toString(), "sk-test", "deepseek-v4-flash",
+                true, "max", provider, agileUserId);
+    }
+
     /** 2026-12-24：带 sessionId 的流式请求发送 session-id 头；旧重载 / null / 空白不发该头 */
     @Test
     public void sessionIdHeader_sentOnStreamWhenProvided() throws Exception {
@@ -94,6 +99,55 @@ public class DeepSeekClientTest {
             assertNull("旧 2 参 completeChat 不得发送 session-id 头", legacy.getHeader("session-id"));
         } finally {
             client.close();
+        }
+    }
+
+    /** 云桌面编号：模型配置非空时主/子代理流式请求与压缩请求都带 agile-user-id；6 参旧构造/空白不发。 */
+    @Test
+    public void agileUserIdHeader_sentOnModelRequestsWhenProvided_blankOrLegacyOmitted() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
+        for (int i = 0; i < 5; i++) {
+            server.enqueue(new MockResponse().setHeader("Content-Type", "text/event-stream")
+                    .setChunkedBody(sse, 1));
+        }
+        final StreamHandler handler = new StreamHandler() {
+            @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { }
+        };
+        DeepSeekClient qwen = newClientWithAgile("qwen", " desk-qwen ");
+        DeepSeekClient deepseek = newClientWithAgile("deepseek", "desk-ds");
+        DeepSeekClient blank = newClientWithAgile("deepseek", "   ");
+        DeepSeekClient legacy = newClient();
+        try {
+            qwen.streamChat(Collections.<Message>singletonList(Message.user("hi")), null, handler, "sid-1");
+            RecordedRequest r1 = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(r1);
+            assertEquals("qwen 请求应带 agile-user-id（去首尾空白）", "desk-qwen", r1.getHeader("agile-user-id"));
+            assertEquals("session-id 行为不变", "sid-1", r1.getHeader("session-id"));
+
+            assertEquals("ok", qwen.completeChat(Collections.<Message>singletonList(Message.user("hi")), "sys"));
+            RecordedRequest r2 = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(r2);
+            assertEquals("压缩请求同样应带 agile-user-id", "desk-qwen", r2.getHeader("agile-user-id"));
+
+            deepseek.streamChat(Collections.<Message>singletonList(Message.user("hi")), null, handler);
+            RecordedRequest r3 = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(r3);
+            assertEquals("deepseek 请求应带 agile-user-id", "desk-ds", r3.getHeader("agile-user-id"));
+
+            legacy.streamChat(Collections.<Message>singletonList(Message.user("hi")), null, handler);
+            RecordedRequest r4 = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(r4);
+            assertNull("旧 6 参构造不得发送 agile-user-id", r4.getHeader("agile-user-id"));
+
+            blank.streamChat(Collections.<Message>singletonList(Message.user("hi")), null, handler);
+            RecordedRequest r5 = server.takeRequest(5, TimeUnit.SECONDS);
+            assertNotNull(r5);
+            assertNull("空白 agileUserId 不得发送该头", r5.getHeader("agile-user-id"));
+        } finally {
+            qwen.close();
+            deepseek.close();
+            blank.close();
+            legacy.close();
         }
     }
 

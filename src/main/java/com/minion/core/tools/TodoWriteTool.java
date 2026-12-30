@@ -17,7 +17,8 @@ public class TodoWriteTool implements Tool {
     @Override
     public String description() {
         return "维护任务清单：create/update（同义）用 items 整体替换（省略会清空）；"
-                + "mark 将 0-based index 项设为完成（不能取消完成）。";
+                + "mark 将 0-based index 项设为完成（不能取消完成）。"
+                + "任务全部完成后清单会保留到用户下一条消息，期间空 items 不会提前清空已完成清单。";
     }
 
     @Override
@@ -44,7 +45,8 @@ public class TodoWriteTool implements Tool {
 
         JsonObject items = new JsonObject();
         items.addProperty("type", "array");
-        items.addProperty("description", "create/update 的新任务列表，整体替换（省略或空数组会清空）；每项为 {text, done}（兼容纯字符串项）");
+        items.addProperty("description", "create/update 的新任务列表，整体替换（省略或空数组通常清空；"
+                + "但全部完成的清单保留到用户下一条消息，期间空数组不会提前清空）；每项为 {text, done}（兼容纯字符串项）");
         JsonObject item = new JsonObject();
         item.addProperty("type", "object");
         JsonObject itemProps = new JsonObject();

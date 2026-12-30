@@ -843,6 +843,31 @@ public class AgentLoopTest {
         assertEquals("新任务B", loop.session().todos.items.get(0).text);
     }
 
+    /** 同一回合内 TodoWrite 把所有任务标记完成（没有新的用户消息）不得触发收起，栏应保留「全部完成」。 */
+    @Test
+    public void todoWriteAllDoneInSameTurn_doesNotDismiss() {
+        AgentLoop loop = newLoop();
+        com.google.gson.JsonArray items = new com.google.gson.JsonArray();
+        JsonObject a = new JsonObject();
+        a.addProperty("text", "A"); a.addProperty("done", true);
+        JsonObject b = new JsonObject();
+        b.addProperty("text", "B"); b.addProperty("done", true);
+        items.add(a); items.add(b);
+        JsonObject args = new JsonObject();
+        args.addProperty("action", "update");
+        args.add("items", items);
+        ToolCall tc = new ToolCall();
+        tc.id = "todo-all-done";
+        tc.name = "TodoWrite";
+        tc.arguments = args.toString();
+        llm.addTurnWithTools(Collections.singletonList(tc), null);
+        llm.addTurn("完成");
+        loop.runUserTurn("做任务");
+        assertEquals(2, loop.session().todos.items.size());
+        assertFalse("未发新用户消息，完成态进度栏不得被收起",
+                loop.session().todos.isDismissed());
+    }
+
     /** 运行中补充也是用户的新输入：已完成的清单同样收起（未完成的不受影响由 dismissCompleted 判断）。 */
     @Test
     public void supplement_dismissesCompletedTodos() {

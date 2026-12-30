@@ -345,35 +345,158 @@ public class SessionControllerTest {
         assertEquals(900000, got[1]);
     }
 
-    /** 子代理事件带编号路由：思考/正文复用 THINKING/CONTENT，工具/提示/完成同样带 id；主代理事件 id=0 */
+    /** 子代理思考/正文/普通工具细节只在 ActivityPane：主消息事件流只保留开始/警告/结束与主代理输出。
+     *  这些细节若仍写入 EventList，流式 chunk 会把主会话事件挤出 5000 上限，重建视图正文整段消失。 */
     @Test
-    public void subAgentEvents_carrySubAgentId() {
+    public void subAgentStreamingDetails_stayInActivityNotMainEventList() {
         SessionController c = new SessionController();
         c.onSubAgentStart(2, "调研");
         c.onSubAgentThinking(2, "想");
         c.onSubAgentDelta(2, "正文");
         c.onSubAgentToolCall(2, "Bash", new com.google.gson.JsonObject());
+        c.onSubAgentToolCall(2, "call-1", "Bash", new com.google.gson.JsonObject());
         c.onSubAgentToolResult(2, "Bash", ToolResult.success("out"));
+        c.onSubAgentToolResult(2, "call-1", "Bash", ToolResult.success("out"));
         c.onSubAgentNotice(2, "已中断");
         c.onSubAgentDone(2, "结论");
         c.onContent("主回复");
         List<Ev> evs = c.eventList().snapshot();
-        assertEquals(8, evs.size());
+        assertEquals(4, evs.size());
         assertEquals(EventList.Kind.SUB_AGENT_START, evs.get(0).kind);
         assertEquals(2, evs.get(0).subAgentId);
-        assertEquals(EventList.Kind.THINKING, evs.get(1).kind);
+        assertEquals(EventList.Kind.WARNING, evs.get(1).kind);
         assertEquals(2, evs.get(1).subAgentId);
-        assertEquals(EventList.Kind.CONTENT, evs.get(2).kind);
+        assertEquals(EventList.Kind.SUB_AGENT_DONE, evs.get(2).kind);
         assertEquals(2, evs.get(2).subAgentId);
-        assertEquals(EventList.Kind.TOOL_CALL, evs.get(3).kind);
-        assertEquals(2, evs.get(3).subAgentId);
-        assertEquals(EventList.Kind.TOOL_RESULT, evs.get(4).kind);
-        assertEquals(2, evs.get(4).subAgentId);
-        assertEquals(EventList.Kind.WARNING, evs.get(5).kind);
-        assertEquals(2, evs.get(5).subAgentId);
-        assertEquals(EventList.Kind.SUB_AGENT_DONE, evs.get(6).kind);
-        assertEquals(2, evs.get(6).subAgentId);
-        assertEquals(0, evs.get(7).subAgentId); // 主代理回复 id=0
+        assertEquals(EventList.Kind.CONTENT, evs.get(3).kind);
+        assertEquals(0, evs.get(3).subAgentId); // 主代理回复 id=0
+
+        List<SessionController.Activity> activities = c.activities();
+        assertEquals(1, activities.size());
+        SessionController.Activity a = activities.get(0);
+        assertEquals(2, a.no);
+        assertTrue("活动摘要仍须保留子代理思考/正文日志", a.logText().contains("想"));
+        assertTrue(a.logText().contains("正文"));
+        assertTrue(a.logText().contains("[工具] Bash"));
+        assertTrue(a.logText().contains("[结果] Bash"));
+        assertTrue(a.done);
+        assertFalse("已完成任务不得因过程提示被标失败", a.failed);
+        assertEquals("结论", a.report);
+    }
+
+    /** 活动面板日志记录时间/类别/文本：思考分片合并、工具调用带参数摘要、结果与提示独立成行，尾部仍限 6000 字符。 */
+    @Test
+    public void subAgentActivity_recordsStructuredLogEntriesWithKindsAndTailLimit() {
+        SessionController c = new SessionController();
+        c.onSubAgentStart(3, "结构化日志任务");
+        c.onSubAgentThinking(3, "想");
+        c.onSubAgentThinking(3, "法");
+        c.onSubAgentDelta(3, "正文");
+        com.google.gson.JsonObject args = new com.google.gson.JsonObject();
+        args.addProperty("command", "dir");
+        c.onSubAgentToolCall(3, "call-1", "Bash", args);
+        c.onSubAgentToolResult(3, "call-1", "Bash", ToolResult.success("测试结果：14 项通过"));
+        c.onSubAgentNotice(3, "正在重试");
+        SessionController.Activity a = c.activities().get(0);
+        List<SessionController.Activity.LogEntry> entries = a.entriesSnapshot();
+        assertEquals(5, entries.size()); // 连续 THINK 合并为一条 + CONTENT + TOOL + OK + NOTICE
+        assertEquals(SessionController.Activity.LogKind.THINK, entries.get(0).kind);
+        assertEquals("想法", entries.get(0).text);
+        assertTrue("日志行应记录事件时间", entries.get(0).time > 0);
+        assertEquals(SessionController.Activity.LogKind.CONTENT, entries.get(1).kind);
+        assertEquals(SessionController.Activity.LogKind.TOOL, entries.get(2).kind);
+        assertTrue("工具行应带工具名与参数摘要", entries.get(2).text.contains("Bash · dir"));
+        assertEquals(SessionController.Activity.LogKind.OK, entries.get(3).kind);
+        assertEquals("测试结果：14 项通过", entries.get(3).text);
+        assertEquals(SessionController.Activity.LogKind.NOTICE, entries.get(4).kind);
+        assertTrue("旧纯文本日志仍保留工具标记", a.logText().contains("[工具] Bash"));
+        assertTrue("旧纯文本日志仍保留结果标记", a.logText().contains("[结果] Bash"));
+
+        for (int i = 0; i < 5000; i++) c.onSubAgentDelta(3, "增量内容-" + i);
+        assertTrue("日志尾部上限 6000 字符", a.logText().length() <= 6000);
+        assertTrue("尾部保留最新增量", a.logText().contains("增量内容-4999"));
+
+        c.onSubAgentFailed(3, "失败原因");
+        List<SessionController.Activity.LogEntry> last = a.entriesSnapshot();
+        SessionController.Activity.LogEntry tail = last.get(last.size() - 1);
+        assertEquals(SessionController.Activity.LogKind.ERR, tail.kind);
+        assertEquals("执行失败：失败原因", tail.text);
+    }
+
+    /** 运行中的重试/异常提示不是终态；成功后活动应显示完成，且完整报告与消息摘要分开保存。 */
+    @Test
+    public void subAgentDone_afterTransientNotice_isDoneWithFullReport() {
+        SessionController c = new SessionController();
+        String task = "完整初始任务说明\n第二行交付要求";
+        c.onSubAgentStart(1, task);
+        c.onSubAgentThinking(1, "过程思考");
+        c.onSubAgentNotice(1, "服务异常，正在按重试策略自动重试…");
+        SessionController.Activity a = c.activities().get(0);
+        assertFalse("重试提示不得提前判失败", a.failed);
+        assertFalse("重试提示不得结束任务", a.done);
+        assertEquals("未结束不得写入结束时间", 0L, a.endedAt);
+
+        c.onSubAgentDone(1, "完整最终报告-HEAD", "报告摘要（含落盘路径）");
+        a = c.activities().get(0);
+        assertTrue(a.done);
+        assertFalse("成功后必须清除过程中的失败态", a.failed);
+        assertTrue(a.endedAt > 0);
+        assertEquals(task, a.description);
+        assertEquals("面板保存完整报告，不混入落盘路径摘要", "完整最终报告-HEAD", a.report);
+        EventList.Ev done = null;
+        for (Ev e : c.eventList().snapshot()) {
+            if (e.kind == EventList.Kind.SUB_AGENT_DONE) done = e;
+        }
+        assertNotNull("应发出完成事件", done);
+        assertEquals("主消息区仍用带路径摘要", "报告摘要（含落盘路径）", done.text);
+    }
+
+    /** 最终失败由显式终态回调标记，不能仅靠提示文案关键词；失败不产生完成事件。 */
+    @Test
+    public void subAgentFailed_isExplicitTerminalState() {
+        SessionController c = new SessionController();
+        c.onSubAgentStart(2, "初始任务入参");
+        c.onSubAgentThinking(2, "过程日志");
+        c.onSubAgentNotice(2, "普通重试提示");
+        assertFalse(c.activities().get(0).failed);
+
+        c.onSubAgentFailed(2, "子代理失败: 灵豆达到限额");
+        SessionController.Activity a = c.activities().get(0);
+        assertTrue(a.failed);
+        assertFalse(a.done);
+        assertTrue(a.endedAt > 0);
+        assertEquals("子代理失败: 灵豆达到限额", a.report);
+        assertEquals("初始任务入参", a.description);
+        assertEquals("失败不产生 SUB_AGENT_DONE",
+                2, c.eventList().snapshot().size()); // start + notice
+    }
+
+    /** 子代理提问是主线必须保留的例外；普通子代理工具调用不进主线。 */
+    @Test
+    public void subAgentAskUserQuestion_staysInMainEventList() {
+        SessionController c = new SessionController();
+        assertEquals(0, c.eventList().snapshot().size());
+        c.onSubAgentToolCall(2, "ask-1", "AskUserQuestion", new com.google.gson.JsonObject());
+        List<Ev> evs = c.eventList().snapshot();
+        assertEquals(1, evs.size());
+        assertEquals(EventList.Kind.TOOL_CALL, evs.get(0).kind);
+        assertEquals("AskUserQuestion", evs.get(0).text);
+        assertEquals(2, evs.get(0).subAgentId);
+        assertEquals("ask-1", evs.get(0).callId);
+    }
+
+    /** 流式子代理大量增量不再挤占主消息事件流的 5000 条容量。 */
+    @Test
+    public void subAgentStreamingFlood_doesNotEvictMainEvents() {
+        SessionController c = new SessionController();
+        c.onUserMessage("主任务");
+        for (int i = 0; i < 6000; i++) c.onSubAgentDelta(1, "子代理流式增量-" + i);
+        c.onContent("主回答");
+        List<Ev> evs = c.eventList().snapshot();
+        assertEquals(2, evs.size());
+        assertEquals("主任务", evs.get(0).text);
+        assertEquals("主回答", evs.get(1).text);
+        assertEquals(0, c.eventList().base());
     }
 
     /** 重新加载会话不显示子代理信息：replayHistory 只重演主代理历史，全部事件 subAgentId=0 */
