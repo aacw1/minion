@@ -26,6 +26,7 @@ import com.minion.core.skills.SkillSet;
 import com.minion.core.storage.SessionStore;
 import com.minion.core.tools.BashTool;
 import com.minion.core.tools.EditTool;
+import com.minion.core.tools.FinishTaskTool;
 import com.minion.core.tools.GlobTool;
 import com.minion.core.tools.GrepTool;
 import com.minion.core.tools.ReadTool;
@@ -309,13 +310,13 @@ public class SessionManager {
                 ContextManager cm = new ContextManager(mc.maxContextTokens, llm,
                         TokenCounter.estimate(new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
                                 tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                                () -> true, () -> true)
+                                () -> true, () -> true, config.finishProtocolEnabled())
                                 .build(sk.skills)));
                 SessionController controller = new SessionController();
                 AgentLoop loop = new AgentLoop(llm, newRegistry(ctx, s.id),
                         new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
                                 tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                                () -> true, () -> true),
+                                () -> true, () -> true, config.finishProtocolEnabled()),
                         ctx.confirmGate, controller, cm, ctx.workspace, s);
                 loop.emptyOutputPlaceholder = config.emptyOutputPlaceholder(); // 工具空输出占位开关注入
                 loop.setAllSkills(sk.skills); // 会话级快照：本会话独享、不可变
@@ -423,6 +424,7 @@ public class SessionManager {
         registry.register(new GlobTool(workspace, skillsDir, tmpDir, gate));
         registry.register(new GrepTool(workspace, skillsDir, tmpDir, gate));
         registry.register(new BashTool(workspace, tmpDirOf(sessionId)));
+        if (config.finishProtocolEnabled()) registry.register(new FinishTaskTool());
         // 可插拔工具：无条件注册并打插件标签，可见性交给 gate 在 schemas()/get() 时判定
         // （拉模式——改开关无需遍历会话，AgentLoop 下一轮 registry.schemas() 自动生效）
         if (plugins != null) {
@@ -504,13 +506,13 @@ public class SessionManager {
         ContextManager cm = new ContextManager(mc.maxContextTokens, llm,
                 TokenCounter.estimate(new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
                         tmpDirOf(s.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                        () -> true, () -> true)
+                        () -> true, () -> true, config.finishProtocolEnabled())
                         .build(sk.skills)));
         SessionController controller = new SessionController();
         AgentLoop loop = new AgentLoop(llm, newRegistry(ctx, s.id),
                 new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
                         tmpDirOf(s.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                        () -> true, () -> true),
+                        () -> true, () -> true, config.finishProtocolEnabled()),
                 ctx.confirmGate, controller, cm, ctx.workspace, s);
         loop.emptyOutputPlaceholder = config.emptyOutputPlaceholder(); // 工具空输出占位开关注入
         loop.setAllSkills(sk.skills);   // 会话级快照：本会话独享、不可变

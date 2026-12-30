@@ -42,6 +42,8 @@ public class FakeLlmClient implements LlmClient {
         /** 非 null：先回调 onServerError（模拟 HTTP 200 error 载荷），再按正常空回复收尾 */
         public String serverErrorCode;
         public String serverErrorMessage;
+        /** true 且有工具调用时也先流式回调 content（真实响应允许正文与 tool_calls 同轮） */
+        public boolean streamContentWithTools;
 
         public ScriptedTurn(List<ToolCall> toolCalls, String content) {
             this(toolCalls, content, null, null, false);
@@ -87,6 +89,13 @@ public class FakeLlmClient implements LlmClient {
 
     public void addTurnWithTools(List<ToolCall> toolCalls, String content, String thinking) {
         turns.add(new ScriptedTurn(toolCalls, content, thinking));
+    }
+
+    /** 同一轮响应既有正文又有工具调用（例如 最终答复 + FinishTask）：先 onContent 再 onFinish(toolCalls) */
+    public void addTurnWithContentAndTools(List<ToolCall> toolCalls, String content) {
+        ScriptedTurn t = new ScriptedTurn(toolCalls, content);
+        t.streamContentWithTools = true;
+        turns.add(t);
     }
 
     /** 指定 finishReason 的工具轮（模拟兼容网关/截断流返回 stop） */
@@ -152,6 +161,9 @@ public class FakeLlmClient implements LlmClient {
         String finishReason = turn.finishReason != null ? turn.finishReason
                 : (turn.toolCalls != null && !turn.toolCalls.isEmpty() ? "tool_calls" : "stop");
         if (turn.toolCalls != null && !turn.toolCalls.isEmpty()) {
+            if (turn.streamContentWithTools && turn.content != null && !turn.content.isEmpty()) {
+                handler.onContent(turn.content);
+            }
             handler.onFinish(finishReason, u, turn.toolCalls);
         } else {
             handler.onContent(turn.content);

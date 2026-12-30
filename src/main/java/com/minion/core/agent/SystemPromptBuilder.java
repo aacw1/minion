@@ -29,8 +29,13 @@ public class SystemPromptBuilder {
           + "工具调用不会弹出确认框，删除、覆盖等操作也一样，直接执行，不要等待或请求用户确认。"
           + "需要用户决策、补充信息，或用户明确要求先审查时，调用 AskUserQuestion 工具，不能只用正文提问后结束回复；"
           + "技能中要求等待用户回复/审查/批准的步骤也必须实际调用 AskUserQuestion 工具。"
-          + "用户发送“继续/继续执行”视为授权继续当前任务：直接执行剩余步骤，不要复述计划或再次请求确认。\n"
-          + "7.处理需要多个步骤的任务时，优先用 TodoWrite 工具维护任务清单："
+          + "用户发送“继续/继续执行”视为授权继续当前任务：直接执行剩余步骤，不要复述计划或再次请求确认。";
+    /** 规则 6 的结束协议补充：仅开启任务结束协议时拼接；关闭/回退后系统提示与旧版一致 */
+    private static final String FINISH_RULE =
+            "任务真正完成时，必须在输出最终答复的同一条回复中调用 FinishTask 结束；只调用 FinishTask 时"
+          + "把最终答复放进 summary 参数。未完成、还要继续调用工具或等待用户处理时不得调用 FinishTask。";
+    private static final String BUILTIN_REST =
+              "\n7.处理需要多个步骤的任务时，优先用 TodoWrite 工具维护任务清单："
           + "开始时用 items 列出具体步骤；每完成一项，用 action=mark（index 从 0 开始）标记完成；"
           + "步骤有增减或调整时，用 action=create/update 更新 items。预计需要多次工具调用时更应使用，简单单步操作不必使用。";
 
@@ -46,6 +51,8 @@ public class SystemPromptBuilder {
     /** 工作区外读/写是否放行（每轮 build 时实时读取；null 视为不允许）——权限提示随配置变化 */
     private final BooleanSupplier readAllowOutside;
     private final BooleanSupplier writeAllowOutside;
+    /** 任务结束协议（FinishTask + 纯正文自动续跑）：关闭时不输出结束工具规则，完全退回旧提示 */
+    private final boolean finishProtocolEnabled;
 
     public SystemPromptBuilder(String projectMdPath) { this(projectMdPath, null, null); }
 
@@ -68,6 +75,17 @@ public class SystemPromptBuilder {
     public SystemPromptBuilder(String projectMdPath, String workDir, String tmpDir,
                                boolean emptyOutputPlaceholder, String projectSkillsDir,
                                BooleanSupplier readAllowOutside, BooleanSupplier writeAllowOutside) {
+        // 旧构造不注入结束协议：只有明确传 finishProtocolEnabled=true 的调用方（生产由
+        // SessionManager 按 agent.finishProtocol.enabled 传入）才要求 FinishTask，避免
+        // 自定义 registry 没有该工具时系统提示却要求调用它。
+        this(projectMdPath, workDir, tmpDir, emptyOutputPlaceholder, projectSkillsDir,
+                readAllowOutside, writeAllowOutside, false);
+    }
+
+    public SystemPromptBuilder(String projectMdPath, String workDir, String tmpDir,
+                               boolean emptyOutputPlaceholder, String projectSkillsDir,
+                               BooleanSupplier readAllowOutside, BooleanSupplier writeAllowOutside,
+                               boolean finishProtocolEnabled) {
         this.projectMdPath = projectMdPath;
         this.workDir = workDir;
         this.tmpDir = tmpDir;
@@ -75,10 +93,13 @@ public class SystemPromptBuilder {
         this.projectSkillsDir = projectSkillsDir;
         this.readAllowOutside = readAllowOutside;
         this.writeAllowOutside = writeAllowOutside;
+        this.finishProtocolEnabled = finishProtocolEnabled;
     }
 
     public String build(List<Skill> allSkills) {
         StringBuilder sb = new StringBuilder(BUILTIN);
+        if (finishProtocolEnabled) sb.append(FINISH_RULE);
+        sb.append(BUILTIN_REST);
         if (emptyOutputPlaceholder) {
             sb.append("\n8.工具执行成功但无输出时，返回结果将为「输出内容为空」（如 mvn -q 输出重定向、读取空文件）：")
               .append("表示命令成功、无输出内容，请按成功结果处理，不要视为失败或重复调用同一工具。\n");

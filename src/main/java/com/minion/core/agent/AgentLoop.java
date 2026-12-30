@@ -770,6 +770,7 @@ public class AgentLoop {
             drainPendingSkillLoads();
         }
         @Override public void afterToolRound() { persistSession(); }
+        @Override public void afterNudge() { persistSession(); }
         @Override public void messagesChanged() { pushContextStats(); }
         @Override public boolean degradeImagesOnFailure() {
             return AgentLoop.this.degradeImagesOnFailure();

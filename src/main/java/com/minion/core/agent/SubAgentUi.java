@@ -29,6 +29,7 @@ final class SubAgentUi implements AgentUi {
         parent.onSubAgentToolResult(no, callId, name, result);
     }
     @Override public void onWarning(String message) { parent.onSubAgentNotice(no, message); }
+    @Override public void onNudge(String message) { parent.onSubAgentNotice(no, message); }
     @Override public void onError(String message) { parent.onSubAgentNotice(no, message); }
     @Override public void onSubAgentDone(int no, String summary) { parent.onSubAgentDone(no, summary); }
     @Override public void onSubAgentDone(int no, String report, String summary) {

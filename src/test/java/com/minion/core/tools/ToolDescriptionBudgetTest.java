@@ -17,15 +17,17 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * 内置工具顶层描述预算：优化前（删 WebFetch 后）10 个工具合计 939 字符，此后只减不增。
+ * 内置工具顶层描述预算：删 WebFetch 后 10 个工具合计 939 字符；2026-12-30 新增
+ * FinishTask 结束控制工具（弱模型兼容，81 字符）后基线明确上调为 1020。
+ * 其它新增/修改仍应尽量压缩描述，把细节放字段说明/错误结果。
  * 详细约束放字段说明/错误结果，不要重新把长清单塞回顶层描述。
  */
 public class ToolDescriptionBudgetTest {
 
-    private static final int BASELINE_CHARS = 939;
+    private static final int BASELINE_CHARS = 1020;
     private static final String[] BUILTINS = {
             "Read", "Write", "Edit", "Glob", "Grep", "Bash",
-            "task", "Skill", "TodoWrite", "AskUserQuestion"
+            "task", "Skill", "TodoWrite", "AskUserQuestion", "FinishTask"
     };
 
     @Rule
@@ -41,6 +43,7 @@ public class ToolDescriptionBudgetTest {
         registry.register(new GlobTool(ws));
         registry.register(new GrepTool(ws));
         registry.register(new BashTool(ws));
+        registry.register(new FinishTaskTool());
         Config config = Config.load(tmp.getRoot().toPath());
         AgentLoop loop = new AgentLoop(new FakeLlmClient(), registry,
                 new SystemPromptBuilder(tmp.getRoot().getAbsolutePath() + "/project.md"),

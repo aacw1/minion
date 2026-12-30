@@ -633,6 +633,11 @@ public class ChatView extends VBox {
             case WARNING:
                 append(tagOf(id, "【系统】"), "log-warn", e.text, StreamKind.NONE, id);
                 break;
+            case NUDGE:
+                // 未调工具的纯正文停轮已被判为中途回复：上一段正文在轮次边界处定稿，
+                // nudge 作为【系统】提示保留（不折叠），下一轮模型输出另起新段
+                append(tagOf(id, "【系统】"), "log-warn", e.text, StreamKind.NONE, id);
+                break;
             case ANSWER_FINAL:
                 // 仅历史重放（见 SessionController.replayHistory）：运行中由轮末 STATS 触发
                 if (id == 0) { renderFinalAnswer(0); foldCompletedTurn(); }
@@ -1347,7 +1352,8 @@ public class ChatView extends VBox {
         static boolean isRoundBoundary(EventList.Kind kind) {
             return kind == EventList.Kind.USER_MESSAGE
                     || kind == EventList.Kind.USER_SUPPLEMENT
-                    || kind == EventList.Kind.TOOL_CALL;
+                    || kind == EventList.Kind.TOOL_CALL
+                    || kind == EventList.Kind.NUDGE;
         }
 
         void onThinking(String delta) { thinking.append(delta); }

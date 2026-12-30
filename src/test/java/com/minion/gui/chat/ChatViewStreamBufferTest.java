@@ -56,6 +56,8 @@ public class ChatViewStreamBufferTest {
         assertTrue(ChatView.StreamBuffer.isRoundBoundary(EventList.Kind.USER_MESSAGE));
         assertTrue(ChatView.StreamBuffer.isRoundBoundary(EventList.Kind.USER_SUPPLEMENT));
         assertTrue(ChatView.StreamBuffer.isRoundBoundary(EventList.Kind.TOOL_CALL));
+        assertTrue("自动续跑系统提示必须切断上一段未完成正文",
+                ChatView.StreamBuffer.isRoundBoundary(EventList.Kind.NUDGE));
     }
 
     @Test

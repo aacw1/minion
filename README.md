@@ -19,7 +19,7 @@ java -jar target/minion-0.1.0.jar
 - GUI 是唯一交互界面。`Boot` 负责自举：无控制台双击时使用 `javaw`；探测/切换到含 JavaFX 的 JDK 8；默认渲染管线 `es2,sw`（不用 d3d），可用 `MINION_PRISM` / `PRISM` 覆盖；`boot.console=true` 可保留控制台。
 - 窗口先显示，历史会话在后台恢复并填充侧栏；恢复期间显示“正在恢复会话…”，失败时显示“部分会话恢复失败”。
 - 语言模型客户端按会话懒创建，切模型只影响后续请求；会话状态、事件缓存和后台运行互相隔离。
-- 本机当前基线：**131 个测试类 / 1476 个用例**，最近一次全量通过；jar 约 36.8MB（数字随代码变化，以实际产物为准）。
+- 本机当前基线：**133 个测试类 / 1506 个用例**，最近一次全量通过；jar 约 36.8MB（数字随代码变化，以实际产物为准）。
 
 ## 首次运行与配置
 
@@ -29,14 +29,14 @@ java -jar target/minion-0.1.0.jar
 
 | 文件 | 内容 |
 |---|---|
-| `config.properties` | `skills.dir`（默认 `./skills`）、`input.enterSends`、`agent.emptyOutput.placeholder`、`boot.console`。基础设置只保留技能目录与发送键；工作过程折叠固定开启，不提供设置开关。 |
+| `config.properties` | `skills.dir`（默认 `./skills`）、`input.enterSends`、`agent.emptyOutput.placeholder`、`agent.finishProtocol.enabled`、`boot.console`。基础设置保留技能目录、发送键与任务结束协议开关；工作过程折叠固定开启，不提供设置开关。 |
 | `workspace.json` | 工作空间：名称、`workDir`、可选 `projectMd`、可选 `projectSkillsDir`。`workDir` 必须是已存在文件夹；从配置加载时缺失/非法 `workDir` 回退 jarDir，相对路径按 jarDir 解析。 |
 | `model.json` | 多模型配置：`url`、`apiKey`、`agileUserId`（云桌面编号）、`modelName`、`provider`、`thinking`、`reasoningEffort`、`maxContextTokens` 等；至少保留一个模型。 |
 | `mcp.json` | MCP 服务器：名称/传输/命令/参数/环境变量/URL/请求头/启用开关。 |
 | `tools.json` | 插件开关与配置：`excel`、`docx`、`mysql`、`postgresql`、`oracle`、`ssh` 的启用状态、数据源/连接列表和当前选择。 |
 
 - 配置文件使用 UTF-8；基础配置的 `Config.set` 与四类 JSON store 均为**唯一临时文件 + 原子替换**，失败回滚内存并在基础设置保存时显示错误提示。后台保存元数据失败只记录 stderr，不回调已关闭的 UI。
-- `skills.dir`、项目级技能目录与 `projectMd` 只对新会话生效；设置窗基础页的 `skills.dir` 在点「保存」时写入并关闭窗口（失败弹错不关窗），发送键切换即生效；模型/工具/MCP 操作即时生效并在全局后续请求生效。
+- `skills.dir`、项目级技能目录、`projectMd` 与 `agent.finishProtocol.enabled` 只对新会话生效（结束协议开关需新建会话或重启软件）；设置窗基础页的 `skills.dir` 在点「保存」时写入并关闭窗口（失败弹错不关窗），发送键与结束协议勾选即写回配置，模型/工具/MCP 操作即时生效并在全局后续请求生效。
 - **模型凭据与 `tools.json` 中数据库/SSH 密码为明文存储**，不要提交到版本库；这是当前已知限制。
 
 ## 工作空间、会话与消息区
@@ -59,6 +59,7 @@ java -jar target/minion-0.1.0.jar
 - 运行中可追加“运行中补充”（带图/文字），不中断当前流程；发送按钮在运行中变为停止或补充状态。
 - 停止只改变停止标志并取消当前请求；空输入按发送键只提示，不终止；停止后 0.5 秒内重复点击停止会防抖忽略。
 - AskUserQuestion：等待回答时输入框进入回答模式，问题卡固定为消息区最后一条；提问挂起即提前落盘，关闭软件不丢；重启后仍进入回答模式，答案作为配对 TOOL 消息回传续跑。用户主动停止仍清理半轮。
+- **任务结束协议（弱模型兼容，默认开启，可回退）**：模型结束任务时必须调用内置 `FinishTask`（最终答复放同条正文，或只调用工具时放 `summary`）；模型只输出正文、既未调工具也未有效调用 `FinishTask` 时，自动追加一条带 `nudge` 标记的系统提示消息并继续本轮，**连续最多 3 次**；执行过真实工具后计数清零；用尽后保留最后正文并按原行为收尾并警告。nudge 写入会话历史但不显示为用户输入、不污染会话预览，重启回放为【系统】提示且中间正文不误标为最终回答。空正文/仅思考仍走原有数据异常 2 次重试。`agent.finishProtocol.enabled=false`（设置→基础设置取消勾选或改配置后新建会话/重启）会完全退回旧行为：不注册 `FinishTask`、不注入结束提示、不自动续跑。完整回退清单见 [设计记录](docs/superpowers/specs/2026-12-30-结束工具与纯正文停轮自动续跑-design.md)。
 
 ### 消息区与滚动
 
@@ -87,9 +88,9 @@ java -jar target/minion-0.1.0.jar
 
 ## 工具一览
 
-### 内置工具（10 个）
+### 内置工具（11 个）
 
-`Read`、`Write`、`Edit`、`Glob`、`Grep`、`Bash`、`Task`、`Skill`、`TodoWrite`、`AskUserQuestion`。
+`Read`、`Write`、`Edit`、`Glob`、`Grep`、`Bash`、`Task`、`Skill`、`TodoWrite`、`AskUserQuestion`、`FinishTask`（结束控制工具，受 `agent.finishProtocol.enabled` 控制；关闭时不注册）。
 
 - **权限边界**：按 2026-12-26 权限契约，空间外读、空间外写、跳过确认固定开启；设置页不再提供这些开关和确认白名单，旧 `confirm.*` / `paths.*.allowOutside` 键被忽略。`ConfirmGate` 仅为兼容恒放行，不弹确认。这不是文件系统沙箱，请仅在可信任务/环境中使用。
 - 所有工具都受 `PathsGuard` 的工作区/放行目录规则约束，但按上述契约实际默认放行外部读写。

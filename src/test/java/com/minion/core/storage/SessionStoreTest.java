@@ -63,6 +63,26 @@ public class SessionStoreTest {
         assertEquals(2, loaded.usage.sessionThinking());
     }
 
+    /** 结束协议：nudge 标记随会话落盘/恢复保留（回放、预览过滤都依赖它） */
+    @Test
+    public void saveLoad_nudgeMarkerRoundTrip() throws Exception {
+        SessionStore store = new SessionStore(tmp.getRoot().toPath().resolve("sessions"));
+        Session s = Session.create(tmp.getRoot().getPath(), "test-model");
+        s.messages.add(Message.user("做"));
+        s.messages.add(Message.assistant("先说明"));
+        s.messages.add(Message.nudge("[系统提示 1/3] 请继续"));
+        store.save(s);
+
+        Session loaded = store.load(s.id);
+        assertEquals(3, loaded.messages.size());
+        Message n = loaded.messages.get(2);
+        assertEquals(Message.Role.USER, n.role);
+        assertTrue(n.nudge);
+        assertFalse(n.supplement);
+        assertEquals("[系统提示 1/3] 请继续", n.content);
+        assertEquals("做", loaded.preview());
+    }
+
     /** S6：目录中单个损坏 .json 文件不影响 list()/latest()，正常条目仍在 */
     @Test
     public void list_skipsCorruptFiles() throws Exception {

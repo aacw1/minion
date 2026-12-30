@@ -26,6 +26,9 @@ public class Message {
     /** true = 运行中用户补充消息（仅 user 角色使用）。标识只在本地历史与 UI 层，
      *  toApiJson 不输出——API content 原样发送，模型输入零污染 */
     public boolean supplement;
+    /** true = 回合引擎自动追加的续跑提示（仅 user 角色使用）。API 按普通 user 内容发送，
+     *  本地用于界面按【系统】提示显示/回放，并避免污染会话预览；不向 API 输出该标记 */
+    public boolean nudge;
     /** 消息创建时间戳（毫秒；0 = 旧数据未打点） */
     public long ts;
 
@@ -63,6 +66,13 @@ public class Message {
     public static Message userSupplement(String content, List<ImagePart> images) {
         Message m = userWithImages(content, images);
         m.supplement = true;
+        return m;
+    }
+
+    /** 回合引擎自动续跑提示：USER 角色 + nudge=true（界面显示为系统提示，不显示为用户气泡） */
+    public static Message nudge(String content) {
+        Message m = user(content);
+        m.nudge = true;
         return m;
     }
 

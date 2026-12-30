@@ -8,6 +8,7 @@ import com.minion.core.llm.Usage;
 import com.minion.core.llm.UsageTracker;
 import com.minion.core.tools.confirm.ConfirmGate;
 import com.minion.core.tools.OutputDump;
+import com.minion.core.tools.FinishTaskTool;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.ToolResult;
 
@@ -25,6 +26,11 @@ public class SubAgentLoop {
 
     private static final String SUB_SYSTEM_SUFFIX =
             "\n\n你是一个子 agent。只负责完成上述任务，完成后用最终文本总结结果（不要客套）。";
+    /** 启用结束协议时的子代理后缀：显式要求 FinishTask，避免子代理也出现“只输出报告不调工具”的停轮 */
+    private static final String SUB_SYSTEM_SUFFIX_FINISH =
+            "\n\n你是一个子 agent。只负责完成上述任务，完成后用最终文本总结结果（不要客套），"
+                    + "并在同一条回复中调用 " + FinishTaskTool.NAME + " 结束；"
+                    + "如果只调用 " + FinishTaskTool.NAME + "，请把最终报告放在 summary 参数里。";
 
     /** 报告返回上限（字符）：超长报告只把头部返回主代理，完整内容落盘（硬编码常量，不进配置） */
     static final int REPORT_MAX_CHARS = 8000;
@@ -101,7 +107,9 @@ public class SubAgentLoop {
         this.no = no;
         this.usageTracker = usageTracker;
         this.subUi = new SubAgentUi(ui, no);
-        messages.add(Message.system(systemPrompt + SUB_SYSTEM_SUFFIX));
+        boolean finishEnabled = registry.get(FinishTaskTool.NAME) != null;
+        messages.add(Message.system(systemPrompt
+                + (finishEnabled ? SUB_SYSTEM_SUFFIX_FINISH : SUB_SYSTEM_SUFFIX)));
         Message task = Message.user("任务: " + taskDescription);
         task.pinned = true; // 任务提示词压缩豁免（设计要求：任务不能被压掉）
         messages.add(task);

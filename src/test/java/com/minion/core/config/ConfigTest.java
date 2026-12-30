@@ -68,6 +68,17 @@ public class ConfigTest {
         assertTrue(c2.emptyOutputPlaceholder());
     }
 
+    /** 任务结束协议开关：旧配置无键默认 true（产品默认），外部文件显式 false 可关闭并重载保持 */
+    @Test
+    public void finishProtocol_defaultsTrueAndOverridable() throws IOException {
+        Config c = Config.load(tmp.getRoot().toPath(), TEST_DEFAULTS);
+        assertTrue(c.finishProtocolEnabled());
+        Files.write(c.externalFile(), "\nagent.finishProtocol.enabled=false\n".getBytes(StandardCharsets.UTF_8),
+                java.nio.file.StandardOpenOption.APPEND);
+        Config c2 = Config.load(tmp.getRoot().toPath(), TEST_DEFAULTS);
+        assertFalse(c2.finishProtocolEnabled());
+    }
+
     /** 输入发送键：外部文件显式 false 覆盖默认（用户选择优先，保护旧默认用户），重载后保持 */
     @Test
     public void enterSends_explicitFalseOverridesDefault() throws IOException {

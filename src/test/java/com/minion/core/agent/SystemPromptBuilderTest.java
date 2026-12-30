@@ -126,6 +126,24 @@ public class SystemPromptBuilderTest {
         assertFalse(legacy.contains("「输出内容为空」"));
     }
 
+    /** 任务结束协议开关：开启时规则 6 追加 FinishTask/summary；关闭后完全回到旧提示且不丢规则 7 */
+    @Test
+    public void build_finishProtocol_togglesRule6Suffix() {
+        String on = new SystemPromptBuilder("nonexistent.md", "C:/work", "C:/tmp",
+                false, null, null, null, true).build(Collections.emptyList());
+        assertTrue(on, on.contains("在输出最终答复的同一条回复中调用 FinishTask 结束"));
+        assertTrue(on, on.contains("把最终答复放进 summary 参数"));
+        assertTrue(on, on.contains("未完成、还要继续调用工具或等待用户处理时不得调用 FinishTask"));
+        assertTrue(on, on.contains("7.处理需要多个步骤的任务时"));
+
+        String off = new SystemPromptBuilder("nonexistent.md", "C:/work", "C:/tmp",
+                false, null, null, null, false).build(Collections.emptyList());
+        assertFalse(off, off.contains("FinishTask"));
+        assertTrue(off, off.contains("6.任务未完成前必须持续调用工具推进"));
+        assertTrue(off, off.contains("“接下来/我将/现在开始/下一步……”等后续动作必须在同一条回复里立即调用工具执行"));
+        assertTrue(off, off.contains("7.处理需要多个步骤的任务时"));
+    }
+
     private static com.minion.core.skills.Skill skill(String name, String desc, String source) {
         return new com.minion.core.skills.Skill(name, desc, "正文", "C:/x/" + name + "/SKILL.md", source);
     }

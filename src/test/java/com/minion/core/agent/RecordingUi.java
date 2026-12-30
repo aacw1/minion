@@ -17,6 +17,8 @@ public class RecordingUi implements AgentUi {
     /** 与 toolResults 一一对应的结果对象（成功/错误行可区分，供契约断言用） */
     public final List<ToolResult> toolResultObjects = new ArrayList<ToolResult>();
     public final List<String> warnings = new ArrayList<String>();
+    /** 回合引擎自动续跑提示（onNudge 通道；与 warnings 分开，便于确认走的是 NUDGE 事件） */
+    public final List<String> nudges = new ArrayList<String>();
     public final List<String> errors = new ArrayList<String>();
     public final List<Usage> usages = new ArrayList<Usage>();
     public final List<String> statsLines = new ArrayList<String>();
@@ -38,6 +40,7 @@ public class RecordingUi implements AgentUi {
         toolResultObjects.add(result); // 保留对象，便于断言成功/「已取消」错误行
     }
     @Override public synchronized void onWarning(String message) { warnings.add(message); }
+    @Override public synchronized void onNudge(String message) { nudges.add(message); }
     @Override public synchronized void onError(String message) { errors.add(message); }
     @Override public synchronized void onStatsLine(String line) { statsLines.add(line); }
     @Override public synchronized void onAskUserStart(String question) { asksStarted.add(question); }
