@@ -153,7 +153,7 @@ public final class ShellLocale {
 
     /**
      * 真实探针：按候选编码写 `ls "<中文目录>"` 脚本并直接派生 shell（不复用 BashTool.execute，
-     * 否则递归触发探测，还会牵进确认闸门/截断落盘/pid 探针等无关逻辑）。
+     * 否则递归触发探测，还会牵进截断落盘/pid 探针等无关逻辑）。
      * 先 waitFor 再读流：输出仅一行，远小于管道缓冲区，不会因缓冲写满而死锁。
      */
     private static final ProbeRunner REAL_RUNNER = new ProbeRunner() {

@@ -1,7 +1,6 @@
 package com.minion.core.tools;
 
 import com.google.gson.JsonObject;
-import com.minion.core.tools.confirm.ConfirmGate;
 
 import java.io.IOException;
 import java.nio.file.FileSystems;
@@ -16,8 +15,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** 路径模式匹配。参数: pattern(必, 如 **\/*.java)、path(可选搜索起点)。
- *  匹配基准多候选：相对工作空间（模型自然写法）/ 相对搜索根（path 语义）/ 绝对路径，
- *  命中任一即算——模型写绝对路径或相对工作空间都能搜到（2026-09-17 修复）。 */
+ *  匹配基准多候选：相对 cwd（模型自然写法）/ 相对搜索根（path 语义）/ 绝对路径，
+ *  命中任一即算——模型写绝对路径或相对当前目录都能搜到（2026-09-17 修复）。 */
 public class GlobTool implements Tool {
 
     private static final int MAX_RESULTS = 200;
@@ -26,29 +25,15 @@ public class GlobTool implements Tool {
     private static final boolean WINDOWS = java.io.File.separatorChar == '\\';
 
     private final Workspace workspace;
-    private final String skillsDir;
-    private final String tmpDir;
-    private final ConfirmGate confirm;
     /** 遍历预算工厂（单测注入小预算；默认 {@link WalkBudget#defaults()}）。
-     *  多根（工作区 + 技能目录）共享同一时间/条目预算，去重集合按根独立（见 WalkBudget 类注释） */
+     *  遍历预算（见 WalkBudget 类注释） */
     java.util.function.Supplier<WalkBudget> budgetFactory =
             new java.util.function.Supplier<WalkBudget>() {
                 @Override public WalkBudget get() { return WalkBudget.defaults(); }
             };
 
-    public GlobTool(Workspace workspace) { this(workspace, null); }
-
-    public GlobTool(Workspace workspace, String skillsDir) { this(workspace, skillsDir, null); }
-
-    public GlobTool(Workspace workspace, String skillsDir, ConfirmGate confirm) {
-        this(workspace, skillsDir, null, confirm);
-    }
-
-    public GlobTool(Workspace workspace, String skillsDir, String tmpDir, ConfirmGate confirm) {
+    public GlobTool(Workspace workspace) {
         this.workspace = workspace;
-        this.skillsDir = skillsDir;
-        this.tmpDir = tmpDir;
-        this.confirm = confirm;
     }
 
     @Override
@@ -83,25 +68,16 @@ public class GlobTool implements Tool {
         final Path workRoot = workspace.cwd();
         final Path workRootAbs = workRoot.toAbsolutePath().normalize();
         final List<String> found = new ArrayList<String>();
-        // 遍历根：无 path 时 = cwd + 技能目录（若在 cwd 之外且存在）；
-        // 指定 path 时 = 该路径（工作区/技能目录/会话临时目录内直搜；其外经确认放行后直搜）。
-        // 结果路径格式：工作区内输出相对路径；工作区外输出绝对路径（模型可直接 Read）
+        // 遍历根：无 path 时 = cwd；指定 path 时 = 该路径（任意本地路径）。
+        // 结果路径格式：cwd 内输出相对路径；cwd 外输出绝对路径（模型可直接 Read）。
         final List<Path> roots = new ArrayList<Path>();
         String start = args.has("path") ? args.get("path").getAsString() : null;
         if (start != null && !start.isEmpty()) {
-            final Path root = PathsGuard.resolve(workspace.cwd().toString(), start);
+            final Path root = workspace.resolve(start);
             if (!Files.exists(root)) return ToolResult.error("路径不存在: " + root);
-            ToolResult guard = PathsGuard.errorIfOutsideRead(workspace, skillsDir, tmpDir, root);
-            if (guard != null) {
-                if (confirm == null || !confirm.checkReadOutside(this, args, root.toString())) return guard;
-            }
             roots.add(root);
         } else {
             roots.add(workRoot);
-            if (skillsDir != null && !skillsDir.isEmpty() && Files.isDirectory(Paths.get(skillsDir))) {
-                Path skillsAbs = Paths.get(skillsDir).toAbsolutePath().normalize();
-                if (!skillsAbs.startsWith(workRoot.toAbsolutePath().normalize())) roots.add(skillsAbs);
-            }
         }
         final WalkBudget budget = budgetFactory.get();
         boolean firstRoot = true;
@@ -127,7 +103,7 @@ public class GlobTool implements Tool {
                         if (!rootBudget.checkFile()) return FileVisitResult.TERMINATE; // 预算耗尽/已中断
                         Path abs = file.toAbsolutePath().normalize();
                         if (matchesAny(matchers, baseCandidates(abs, rootAbs, workRootAbs, rootIsWork))) {
-                            // 输出：工作区内相对 cwd（与 Read 同口径，模型可直接解析）；区外绝对路径
+                            // 输出：cwd 内相对路径（模型可直接解析）；cwd 外绝对路径
                             found.add(abs.startsWith(workRootAbs)
                                     ? workRootAbs.relativize(abs).toString().replace('\\', '/')
                                     : abs.toString().replace('\\', '/'));

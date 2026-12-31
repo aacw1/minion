@@ -69,7 +69,7 @@ public final class IconFactory {
     public static final String SPARK_PATH = "M12 2C12.8 7.7 16.3 11.2 22 12C16.3 12.8 12.8 16.3 12 22C11.2 16.3 7.7 12.8 2 12C7.7 11.2 11.2 7.7 12 2Z";
     /** add（新建会话 / 新建工作空间） */
     public static final String PLUS_PATH = "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z";
-    /** warning（三角叹号：确认卡片 / 警告横幅） */
+    /** warning（三角叹号：警告横幅） */
     public static final String ALERT_PATH = "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
     /** folder（工作空间面包屑，v3 界面优化） */
     public static final String FOLDER_PATH = "M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z";

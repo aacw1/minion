@@ -35,6 +35,4 @@ public class McpProxyTool implements Tool {
             return ToolResult.error(e.getMessage() == null ? "MCP 调用失败" : e.getMessage());
         }
     }
-
-    @Override public boolean isHighRisk(JsonObject args) { return false; }
 }

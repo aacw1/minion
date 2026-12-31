@@ -2,7 +2,6 @@ package com.minion.core.tools;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.minion.core.tools.confirm.ConfirmGate;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -30,23 +29,9 @@ public class ReadTool implements Tool {
     public static final int FULL_TAIL_RESERVE = 128;
 
     private final Workspace workspace;
-    private final String skillsDir;
-    private final String tmpDir;
-    private final ConfirmGate confirm;
 
-    public ReadTool(Workspace workspace) { this(workspace, null); }
-
-    public ReadTool(Workspace workspace, String skillsDir) { this(workspace, skillsDir, null); }
-
-    public ReadTool(Workspace workspace, String skillsDir, ConfirmGate confirm) {
-        this(workspace, skillsDir, null, confirm);
-    }
-
-    public ReadTool(Workspace workspace, String skillsDir, String tmpDir, ConfirmGate confirm) {
+    public ReadTool(Workspace workspace) {
         this.workspace = workspace;
-        this.skillsDir = skillsDir;
-        this.tmpDir = tmpDir;
-        this.confirm = confirm;
     }
 
     @Override
@@ -89,28 +74,9 @@ public class ReadTool implements Tool {
     public ToolResult execute(JsonObject args) throws IOException {
         String path = args.has("path") ? args.get("path").getAsString() : "";
         if (path.isEmpty()) return ToolResult.error("缺少 path 参数");
-        Path p = PathsGuard.resolve(workspace.cwd().toString(), path);
-        if (!Files.exists(p)) {
-            // 不存在且不在任何放行范围（工作区/额外放行/技能目录/会话临时目录/会话存储目录/
-            // 越界读开关开或本会话已放行）：明确提示当前工作目录，防模型编造路径误入其他项目。
-            // 放行范围内一律直接报「文件不存在」——放行目录可能尚未创建（惰性创建）。
-            boolean allowed = PathsGuard.inside(workspace.workDir(), p)
-                    || PathsGuard.insideExtra(workspace, p)
-                    || PathsGuard.insideReadExtra(workspace, p)
-                    || PathsGuard.inside(skillsDir, p)
-                    || PathsGuard.inside(tmpDir, p)
-                    || (confirm != null && confirm.readOutsideAllowed());
-            if (!allowed) {
-                return ToolResult.error("文件不存在: " + p
-                        + "（路径在工作目录之外，访问将被拒绝。当前工作目录: " + workspace.workDir() + "）");
-            }
-            return ToolResult.error("文件不存在: " + p);
-        }
+        Path p = workspace.resolve(path);
+        if (!Files.exists(p)) return ToolResult.error("文件不存在: " + p);
         if (Files.isDirectory(p)) return ToolResult.error("是目录: " + p);
-        ToolResult guard = PathsGuard.errorIfOutsideRead(workspace, skillsDir, tmpDir, p);
-        if (guard != null) {
-            if (confirm == null || !confirm.checkReadOutside(this, args, p.toString())) return guard;
-        }
 
         int offset = 0;
         int limit = DEFAULT_LIMIT;

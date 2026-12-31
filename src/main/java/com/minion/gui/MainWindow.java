@@ -6,7 +6,6 @@ import com.minion.core.config.WorkspaceConfig;
 import com.minion.gui.chat.ChatView;
 import com.minion.gui.chat.ActivityPane;
 import com.minion.gui.chat.TodoProgressPane;
-import com.minion.gui.dialog.ConfirmSheet;
 import com.minion.gui.dialog.SettingsDialog;
 import com.minion.gui.dialog.WorkspaceFormDialog;
 import com.minion.gui.icon.IconFactory;
@@ -424,16 +423,6 @@ public class MainWindow {
         VBox.setVgrow(contentRow, Priority.ALWAYS);
         right.getChildren().setAll(tabsBar, contentRow);
 
-        // 右侧面板外包 StackPane：ConfirmSheet 遮罩与卡片挂其顶层（遮罩范围即右侧，不越分隔线）
-        StackPane rightStack = new StackPane(right);
-        ConfirmSheet.setHost(rightStack);
-        // 工具提问弹窗显示期间隐藏运行状态指示器（防"等待用户操作"被误判为卡死），关闭后恢复。
-        // 与其它状态变化一样收敛到 syncIndicator：可见性口径由 SessionHandle/ConfirmSheet 单一真相推导，
-        // 不再成对 suspend/resume（resume 与 setWaitingUser 共用可见性，两套入口会互相覆盖）
-        ConfirmSheet.setVisibilityListener(showing -> Platform.runLater(() -> {
-            syncIndicator(indicatorSession); // 遮挡态按指示器归属会话刷新（无归属时直接忽略）
-        }));
-
         // 侧栏固定宽度（不随窗口百分比拉伸），右侧占满剩余宽度
         GridPane center = new GridPane();
         ColumnConstraints leftCol = new ColumnConstraints(SIDEBAR_WIDTH);
@@ -448,7 +437,7 @@ public class MainWindow {
         row.setVgrow(Priority.ALWAYS); // 行撑满可用空间：chatScroll pref 固定后防底部留白
         center.getRowConstraints().add(row);
         center.add(sidebar, 0, 0);
-        center.add(rightStack, 1, 0); // 右侧为 StackPane 宿主（ConfirmSheet 遮罩挂顶层，不越分隔线）
+        center.add(right, 1, 0);
         root.setCenter(center);
 
         // 注册 manager 监听（Tab 维护；内容与 Task 5 一致，含 clearChatPane）
@@ -713,9 +702,9 @@ public class MainWindow {
         resetIndicator(); // 无活动会话：指示器清空归属并复位隐藏
     }
 
-    /** 指示器可见条件（纯静态可单测）：运行中且不在等待用户操作（提问挂起/确认卡片） */
-    static boolean indicatorAllowed(boolean running, boolean askPending, boolean confirmShowing) {
-        return running && !askPending && !confirmShowing;
+    /** 指示器可见条件（纯静态可单测）：运行中且不在等待用户回答 */
+    static boolean indicatorAllowed(boolean running, boolean askPending) {
+        return running && !askPending;
     }
 
     /** 指示器归属判定（纯静态可单测）：只有当前绑定会话的事件才能改变指示器。
@@ -749,13 +738,12 @@ public class MainWindow {
         runningIndicator.setRunning(false);
     }
 
-    /** 指示器单一刷新入口：只接受当前归属会话；running/ask/确认卡片/停止/压缩/重试任何变化都走这里。
+    /** 指示器单一刷新入口：只接受当前归属会话；running/ask/停止/压缩/重试任何变化都走这里。
      *  子状态全部从 SessionHandle 读取（会话级），因此切换会话不会把 A 的加载/重试文案带到 B。 */
     private void syncIndicator(SessionHandle h) {
         if (!indicatorOwns(indicatorSession, h)) return;
-        boolean allowed = indicatorAllowed(h.running, h.askPending, ConfirmSheet.isShowing());
+        boolean allowed = indicatorAllowed(h.running, h.askPending);
         runningIndicator.setRunning(h.running, h.runStartedAt);       // 先刷运行态（带上会话本轮起点：切回续计已用时，不归零）
-        runningIndicator.setPausedByModal(ConfirmSheet.isShowing());  // 遮挡态由单一真相驱动（不依赖成对 suspend/resume）
         runningIndicator.setStopping(h.running && h.stopRequested);
         runningIndicator.setWaitingUser(h.running && !allowed);       // 再刷等待态（可覆盖可见性）
         if (h.running) {

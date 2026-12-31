@@ -8,7 +8,6 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * 为什么需要：AgentLoop 会把同一条消息里的多个 tool_call 先全部 submit 到工具线程池
  * （AgentLoop:661-665，池宽 4），再逐个收结果 —— 收集是顺序的、执行是并行的。
- * 确认流程（ConfirmGate）一旦走快速放行路径（跳过确认开关 / 会话放行 / 白名单），
  * 两次 Edit 的"读-改-写"就会真并行：两次 read 都早于任一 write 时，后写者整份覆盖先写者，
  * 造成静默丢更新（探针实测 4 线程 60 轮，240 处改动仅生效 61 处）。
  *
@@ -38,7 +37,7 @@ public final class PathLocks {
 
     /**
      * 取该路径对应的锁（可重入：同线程嵌套加锁不会自死锁）。
-     * key 用绝对规范化路径，与 PathsGuard 口径一致；不用 toRealPath —— 目标可能尚不存在，
+     * key 用绝对规范化路径；不用 toRealPath —— 目标可能尚不存在，
      * 且 toRealPath 会抛 IOException。
      */
     public static ReentrantLock forPath(Path p) {

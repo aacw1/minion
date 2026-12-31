@@ -12,8 +12,7 @@ import java.nio.file.Path;
 
 import static org.junit.Assert.*;
 
-/** 工具层不触网错误路径：未选连接 / 缺参 / 本地路径越界（守卫先于连网）。
- *  越界用例的本地守卫在 executor 之前返回，故不真连网（兜底连接 127.0.0.1:1 会秒失败）。 */
+/** 工具层不触网错误路径：未选连接 / 缺参 / 不可达连接。 */
 public class SshToolsTest {
 
     private static JsonObject json(String... kv) {
@@ -24,8 +23,7 @@ public class SshToolsTest {
 
     private static ToolContext ctx(Path work, Path tmp) throws IOException {
         Workspace ws = new Workspace(work.toString());
-        return new ToolContext(ws, work.resolve("skills").toString(),
-                tmp == null ? null : tmp.toString(), null);
+        return new ToolContext(ws, tmp == null ? null : tmp.toString());
     }
 
     private static SshConfig configWithUnreachable() {
@@ -61,52 +59,6 @@ public class SshToolsTest {
     }
 
     @Test
-    public void getOutsideWorkspaceRejectedByGuard() throws Exception {
-        Path work = Files.createTempDirectory("ssh-tool-test");
-        Path outside = Files.createTempDirectory("ssh-outside");
-        SshConfig cfg = configWithUnreachable();
-        ToolContext c = ctx(work, null);
-        SshTool t = new SftpGetTool(cfg, c, new SshExecutor());
-        ToolResult r = t.execute(json("remotePath", "/etc/hosts",
-                "localPath", outside.resolve("x").toString()));
-        assertFalse("越界必须先于连网被拒", r.ok);
-        assertTrue(r.output.contains("工作区") || r.output.contains("越界") || r.output.contains("之外"));
-    }
-
-    @Test
-    public void putOutsideWorkspaceRejectedByGuard() throws Exception {
-        Path work = Files.createTempDirectory("ssh-tool-test");
-        Path outside = Files.createTempFile("ssh-outside", ".txt");
-        SshConfig cfg = configWithUnreachable();
-        ToolContext c = ctx(work, null);
-        SshTool t = new SftpPutTool(cfg, c, new SshExecutor());
-        ToolResult r = t.execute(json("localPath", outside.toString(), "remotePath", "/tmp/x"));
-        assertFalse(r.ok);
-    }
-
-    @Test
-    public void rmAndPutAreHighRisk() throws Exception {
-        Path work = Files.createTempDirectory("ssh-tool-test");
-        ToolContext c = ctx(work, null);
-        SshConfig cfg = configWithUnreachable();
-        assertTrue(new SftpRmTool(cfg, c, new SshExecutor()).isHighRisk(json("path", "/tmp/a")));
-        assertTrue(new SftpPutTool(cfg, c, new SshExecutor())
-                .isHighRisk(json("localPath", "a", "remotePath", "/tmp/a")));
-        assertFalse(new SftpGetTool(cfg, c, new SshExecutor())
-                .isHighRisk(json("remotePath", "/a", "localPath", "a")));
-    }
-
-    @Test
-    public void execHighRiskMatchesRemoteDangerList() throws Exception {
-        Path work = Files.createTempDirectory("ssh-tool-test");
-        ToolContext c = ctx(work, null);
-        SshConfig cfg = configWithUnreachable();
-        SshExecTool t = new SshExecTool(cfg, c, new SshExecutor());
-        assertTrue(t.isHighRisk(json("command", "systemctl stop nginx")));
-        assertFalse(t.isHighRisk(json("command", "tail -n 50 /var/log/messages")));
-    }
-
-    @Test
     public void unreachableConnectionProducesReadableError() throws Exception {
         Path work = Files.createTempDirectory("ssh-tool-test");
         ToolContext c = ctx(work, Files.createTempDirectory("ssh-tmp"));
@@ -115,6 +67,26 @@ public class SshToolsTest {
         assertFalse(r.ok);
         assertFalse(r.output.contains("com.jcraft"));
         assertTrue(r.output.length() < 500);
+    }
+
+    @Test
+    public void sftpLocalOutsideWorkspace_isNotBlockedByPathGuard() throws Exception {
+        Path work = Files.createTempDirectory("ssh-tool-test");
+        Path outside = Files.createTempFile("ssh-outside-", ".txt");
+        try {
+            ToolContext c = ctx(work, null);
+            SshConfig cfg = configWithUnreachable();
+            SftpPutTool put = new SftpPutTool(cfg, c, new SshExecutor());
+            assertFalse(put.description().contains("工作区"));
+            assertFalse(put.description().contains("确认"));
+            assertFalse(new SftpGetTool(cfg, c, new SshExecutor()).description().contains("越界"));
+            ToolResult r = put.execute(json("localPath", outside.toString(), "remotePath", "/tmp/x"));
+            assertFalse("不可达连接应失败", r.ok);
+            assertFalse("本地路径不应再被工作区守卫拒绝: " + r.output, r.output.contains("工作区"));
+            assertFalse("不应提示越界: " + r.output, r.output.contains("越界"));
+        } finally {
+            Files.deleteIfExists(outside);
+        }
     }
 
     @Test

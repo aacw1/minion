@@ -54,7 +54,7 @@ public class GrepGlobBudgetTest {
         System.arraycopy("needle".getBytes(StandardCharsets.UTF_8), 0, big, 0, 6);
         Files.write(p("big.txt"), big);
 
-        GrepTool grep = new GrepTool(ws, null, tmpDir.toString(), null);
+        GrepTool grep = new GrepTool(ws, tmpDir.toString());
         ToolResult r = grep.execute(args("{\"pattern\":\"needle\"}"));
         assertTrue(r.output, r.ok);
         assertFalse("超大文件必须跳过：" + r.output, r.output.contains("big.txt:"));
@@ -65,7 +65,7 @@ public class GrepGlobBudgetTest {
     public void grep_skips_binary_file() throws Exception {
         Files.write(p("bin.dat"), new byte[]{'n', 'e', 'e', 'd', 'l', 'e', 0, 'x'});
 
-        GrepTool grep = new GrepTool(ws, null, tmpDir.toString(), null);
+        GrepTool grep = new GrepTool(ws, tmpDir.toString());
         ToolResult r = grep.execute(args("{\"pattern\":\"needle\"}"));
         assertTrue(r.output, r.ok);
         assertTrue(r.output, r.output.contains("二进制文件"));
@@ -75,7 +75,7 @@ public class GrepGlobBudgetTest {
     @Test
     public void grep_entry_budget_exhausted() throws Exception {
         for (int i = 0; i < 20; i++) write("f" + i + ".txt", "needle " + i);
-        GrepTool grep = new GrepTool(ws, null, tmpDir.toString(), null);
+        GrepTool grep = new GrepTool(ws, tmpDir.toString());
         grep.budgetFactory = () -> new WalkBudget(5, 60_000L, 64);
 
         ToolResult r = grep.execute(args("{\"pattern\":\"needle\"}"));
@@ -87,7 +87,7 @@ public class GrepGlobBudgetTest {
     @Test
     public void grep_time_budget_exhausted() throws Exception {
         write("a.txt", "needle");
-        GrepTool grep = new GrepTool(ws, null, tmpDir.toString(), null);
+        GrepTool grep = new GrepTool(ws, tmpDir.toString());
         // 负预算：强制首个检查点即耗尽，专测时间预算文案分支
         grep.budgetFactory = () -> new WalkBudget(200_000, -1L, 64);
 
@@ -100,7 +100,7 @@ public class GrepGlobBudgetTest {
     @Test
     public void grep_interrupted_terminates() throws Exception {
         write("a.txt", "needle");
-        GrepTool grep = new GrepTool(ws, null, tmpDir.toString(), null);
+        GrepTool grep = new GrepTool(ws, tmpDir.toString());
         ToolResult r;
         Thread.currentThread().interrupt();
         try {

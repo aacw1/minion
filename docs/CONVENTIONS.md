@@ -6,9 +6,8 @@
 
 - `com.minion.Boot/Main` 只做自举与装配；`gui/` 负责 JavaFX 界面和会话协调；`core/` 不依赖 `gui/`（经接口回调）。
 - 新工具 → `core/tools`（内置）或 `core/tools/{db,excel,docx,ssh,plugin}` 可插拔；模型/SSE → `core/llm`；会话持久化 → `core/storage`；配置 → `core/config`。
-- 工具注册：`SessionManager.newRegistry` 注册文件/命令与可插拔工具，`AgentLoop` 构造器注册 Task/Skill/TodoWrite/AskUserQuestion；MCP 连接成功后由 `McpManager` 动态接入。
-- 工具统一实现 `Tool`（name/description/schema/execute/isHighRisk），通过 `SchemaGenerator` 生成 typed schema。`isHighRisk` 仍存在，但当前 `ConfirmGate` 恒放行，不再弹确认。
-- `ConfirmSheet`/`GuiConfirmUi`/旧确认配置是兼容遗留，不是新功能可依赖的 UI；不要再把确认弹窗接回工具调用链。
+- 工具注册：`SessionManager.newRegistry` 注册文件/命令、固定的 `FinishTurn` 与可插拔工具，`AgentLoop` 构造器注册 Task/Skill/TodoWrite/AskUserQuestion；MCP 连接成功后由 `McpManager` 动态接入。
+- 工具统一实现 `Tool`（name/description/schema/execute），通过 `SchemaGenerator` 生成 typed schema。确认/危险命令/越界授权机制已删除，不要再把确认弹窗、`isHighRisk` 或路径守卫接回工具调用链。
 
 ## 2. JDK 8、依赖与代码风格
 
@@ -36,8 +35,8 @@
 - `SessionStore` 是快照 + JSONL 增量：首次、每 20 条增量、消息前缀变化（压缩/替换/缩短）时重写原子快照并清理旧日志；之后只追加完整元数据 + 新增消息切片。不要直接写 `<id>.json` 绕过 `save`。新增会话持久化字段要注意旧 JSON 缺省为 null/0 的兼容。
 - 图片：写盘外置为内容寻址 `.assets/<sha256>.<ext>`，JSON/JSONL 只存 `asset` 引用；旧内联 base64 仍可读；内存/加载恢复 base64；删除会话同时删 `.json/.meta/.jsonl/.assets`。
 - 基础配置 `Config.set` 与四类 JSON store 都走原子替换；配置错误要回滚内存并让设置页可感知；后台元数据失败静默记 stderr（避免清理后的迟到 UI 回调）。
-- 权限契约：空间外读写、跳过确认固定开启，旧 `confirm.*`/`paths.*.allowOutside` 键被忽略；不要恢复设置项/白名单/确认弹层。删除会话保持立即语义（用户明确取消撤销缓冲）。
-- 安全边界：数据库只读守卫、setReadOnly、危险 JDBC URL 属性、CLOB/BLOB 上限、Excel 公式白名单/单元格上限、MCP epoch/有界写线程、Read 64MB/offset、SFTP 覆盖拒绝/临时下载——改动这些路径必须带拒绝/边界测试。
+- 权限契约：完全授权，文件/插件/SSH 本地路径与 Bash 纯 `cd` 均可访问任意本地路径；不再读取旧 `confirm.*`/`paths.*.allowOutside` 键，不得恢复访问开关或确认弹层。删除会话保持立即语义（用户明确取消撤销缓冲）。
+- 非权限类安全限制：数据库只读守卫、setReadOnly、危险 JDBC URL 属性、CLOB/BLOB 上限、Excel 公式白名单/单元格上限、MCP epoch/有界写线程、Read 64MB/offset、SFTP 覆盖拒绝/临时下载——改动这些路径必须带拒绝/边界测试。
 
 ## 5. 协作与验证
 
@@ -45,4 +44,4 @@
 - **验证**：完成后至少 `mvn -o test -q`（全量）或相关测试类 + 编译；整理文档/非代码改动仍需确认关键事实；UI/异步/存储改动应关注历史重放、取消、关闭、并发与旧会话兼容路径。没有执行的验证不在汇报中声称通过。
 - 汇报写清：改了什么、测试命令与真实结果、已知限制；改动源码时同步更新 README/ARCHITECTURE 的必要段落。
 - 不提交用户未授权/未跟踪的文件（例如历史 v4 原型、临时截图）；不要重写历史 spec/plan 原文，若要整理先移到 archive 并更新导航。
-- 当前基线（2026-12-26）：`mvn -o test -q` → **129 suites / 1454 tests全部通过**；状态与待办在 [OPTIMIZATION-CHECKLIST-2026-12-26.md](OPTIMIZATION-CHECKLIST-2026-12-26.md)。
+- 当前基线（2026-12-31）：`mvn -o test -q` 全量通过；状态与待办在 [OPTIMIZATION-CHECKLIST-2026-12-26.md](OPTIMIZATION-CHECKLIST-2026-12-26.md)。

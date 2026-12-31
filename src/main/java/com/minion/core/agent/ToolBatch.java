@@ -5,7 +5,6 @@ import com.minion.core.llm.ToolCall;
 import com.minion.core.tools.ToolOutputGate;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.ToolResult;
-import com.minion.core.tools.confirm.ConfirmGate;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -29,7 +28,6 @@ final class ToolBatch {
     /** 宿主上下文：只暴露批次执行需要的最小能力。 */
     interface Context {
         ToolRegistry registry();
-        ConfirmGate confirmGate();
         AgentUi ui();
         /** null = 内联串行（子代理）；非 null = 并行批次（主代理） */
         ExecutorService pool();
@@ -39,7 +37,6 @@ final class ToolBatch {
         Path outputDir();
         ToolCallExecutor.Policy policy();
         List<Message> messages();
-        boolean emptyOutputPlaceholder();
         default void toolStarted() { }
         default void toolFinished() { }
     }
@@ -74,8 +71,7 @@ final class ToolBatch {
                     @Override public ToolResult call() {
                         ctx.toolStarted();
                         try {
-                            return ToolCallExecutor.run(call, ctx.registry(), ctx.confirmGate(),
-                                    ctx.ui(), ctx.policy());
+                            return ToolCallExecutor.run(call, ctx.registry(), ctx.ui(), ctx.policy());
                         } finally {
                             ctx.toolFinished();
                         }
@@ -143,8 +139,7 @@ final class ToolBatch {
                 r.interrupted = true;
                 return;
             }
-            ToolResult result = ToolCallExecutor.run(calls.get(i), ctx.registry(),
-                    ctx.confirmGate(), ctx.ui(), ctx.policy());
+            ToolResult result = ToolCallExecutor.run(calls.get(i), ctx.registry(), ctx.ui(), ctx.policy());
             accept(calls.get(i), result, ctx, r);
             if (ctx.stopped().getAsBoolean()) {
                 for (int j = i + 1; j < calls.size(); j++) {
@@ -161,7 +156,7 @@ final class ToolBatch {
         else r.consecutiveErrors++;
         Message msg = Message.toolResult(call.id, call.name,
                 ToolOutputGate.apply(call.name,
-                        ToolResult.outputForApi(result.output, ctx.emptyOutputPlaceholder()),
+                        ToolResult.outputForApi(result.output),
                         ctx.outputDir()));
         msg.toolOk = result.ok;
         ctx.messages().add(msg);

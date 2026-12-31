@@ -42,17 +42,7 @@ public class TodoList {
         List<TodoItem> copy = new ArrayList<TodoItem>(newItems);
         items.clear();
         items.addAll(copy);
-        dismissed = false; // create/update 是一次新的写入：收起态解除，重新展示
-    }
-
-    public synchronized boolean markDone(int index) {
-        if (index < 0 || index >= items.size()) return false;
-        TodoItem item = items.get(index);
-        if (!item.done) {
-            item.done = true;
-            dismissed = false; // 有实际进度变化才视为重新激活，重复 mark 不把已收起清单弹出来
-        }
-        return true;
+        dismissed = false; // 新清单写入：收起态解除，重新展示
     }
 
     public synchronized String render() {
@@ -65,7 +55,7 @@ public class TodoList {
         return sb.toString();
     }
 
-    /** FX 线程安全读取任务快照，避免与工具线程的 replace/markDone 并发遍历同一个 ArrayList。 */
+    /** FX 线程安全读取任务快照，避免与工具线程的 replace 并发遍历同一个 ArrayList。 */
     public synchronized List<TodoItem> snapshot() {
         return new ArrayList<TodoItem>(items);
     }

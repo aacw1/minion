@@ -666,7 +666,6 @@ public class SettingsDialog {
         private final Config config;
         private final TextField skillsDir;
         private final CheckBox enterSends;
-        private final CheckBox finishProtocol;
 
         BasicPane(final Config config, final Window owner) {
             this.config = config;
@@ -691,19 +690,13 @@ public class SettingsDialog {
             // 勾选立即生效：直接写回 Config（内存+落盘），InputView 按键时读取 → 下次按键即新键位；无需点「保存」
             enterSends.selectedProperty().addListener((obs, ov, nv) ->
                     config.set("input.enterSends", String.valueOf(nv)));
-            finishProtocol = new CheckBox("任务结束协议（FinishTask + 未调工具自动续跑）");
-            finishProtocol.setSelected(config.finishProtocolEnabled());
-            // 立即写回配置；工具表与系统提示在会话创建时装配，因此提示用户新会话/重启后生效
-            finishProtocol.selectedProperty().addListener((obs, ov, nv) ->
-                    config.set("agent.finishProtocol.enabled", String.valueOf(nv)));
-            VBox sendBox = new VBox(6, enterSends, finishProtocol);
+            VBox sendBox = new VBox(6, enterSends);
             VBox rows = new VBox(10);
             rows.getChildren().addAll(
                     row("技能目录 skills.dir:", skillsBox),
                     hintLabel("技能目录在新建会话时扫描生效；使用「保存」保存并关闭。目录可留空使用内置技能。"),
-                    row("发送键 / 结束协议:", sendBox),
-                    hintLabel("发送键切换立即生效；Ctrl+Enter 可作为互补键换行/发送。"
-                            + "结束协议在新会话或重启后生效，关闭则完全退回旧行为。"));
+                    row("发送键:", sendBox),
+                    hintLabel("发送键切换立即生效；Ctrl+Enter 可作为互补键换行/发送。"));
 
             VBox contentBox = new VBox(10);
             contentBox.getChildren().addAll(rows);

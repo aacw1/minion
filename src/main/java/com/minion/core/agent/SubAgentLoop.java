@@ -6,9 +6,8 @@ import com.minion.core.llm.LlmClient;
 import com.minion.core.llm.Message;
 import com.minion.core.llm.Usage;
 import com.minion.core.llm.UsageTracker;
-import com.minion.core.tools.confirm.ConfirmGate;
 import com.minion.core.tools.OutputDump;
-import com.minion.core.tools.FinishTaskTool;
+import com.minion.core.tools.FinishTurnTool;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.ToolResult;
 
@@ -25,11 +24,8 @@ import java.util.function.BooleanSupplier;
 public class SubAgentLoop {
 
     private static final String SUB_SYSTEM_SUFFIX =
-            "\n\n你是一个子 agent。只负责完成上述任务，完成后用最终文本总结结果（不要客套）。";
-    /** 启用结束协议时的子代理后缀：显式要求 FinishTask，避免子代理也出现“只输出报告不调工具”的停轮 */
-    private static final String SUB_SYSTEM_SUFFIX_FINISH =
-            "\n\n你是一个子 agent。只负责完成上述任务，完成后用最终文本总结结果（不要客套），"
-                    + "并在同一条回复中调用 " + FinishTaskTool.NAME + "（无参数）结束；最终报告写在正文中。";
+            "\n\n你是一个子 agent。只负责完成上述任务，完成后用最终文本总结结果（不要客套）；"
+                    + "最终报告写在正文中，并按系统规则调用 " + FinishTurnTool.NAME + " 结束本轮。";
 
     /** 报告返回上限（字符）：超长报告只把头部返回主代理，完整内容落盘（硬编码常量，不进配置） */
     static final int REPORT_MAX_CHARS = 8000;
@@ -55,7 +51,6 @@ public class SubAgentLoop {
 
     private final LlmClient llm;
     private final ToolRegistry registry;
-    private final ConfirmGate confirmGate;
     private final AgentUi ui;
     /** 报告落盘目录（会话 tmp：jarDir/.session/tmp/<会话id>；null=不落盘，返回原文） */
     private final String reportDir;
@@ -67,8 +62,6 @@ public class SubAgentLoop {
     private final SubAgentUi subUi;
     /** 瞬时错误长重试策略（与主循环一致：429/超时/网络 5s、500 类/数据异常 30s，墙钟 12 分钟） */
     public RetryPolicy retryPolicy = RetryPolicy.transientErrors();
-    /** 工具空输出占位（AgentLoop 创建时注入；开启时成功空输出发「输出内容为空」占位） */
-    public boolean emptyOutputPlaceholder = false;
     /** 上下文压缩器（AgentLoop 派发时注入：与主代理同参数同策略；null=不压缩） */
     public ContextManager contextManager;
     /** 轮数上限（AgentLoop 派发时与主代理同值；P2-3 起子代理不再无上限） */
@@ -83,32 +76,29 @@ public class SubAgentLoop {
         @Override public boolean getAsBoolean() { return Thread.currentThread().isInterrupted(); }
     };
 
-    /** 旧签名（不落盘、不记账，供不关心落盘的测试/调用方）：委托新构造 */
+    /** 不落盘、不记账（供不关心落盘的测试/调用方）：委托完整构造 */
     public SubAgentLoop(String systemPrompt, String taskDescription, String workDir,
-                        LlmClient llm, ToolRegistry registry, ConfirmGate confirmGate, AgentUi ui) {
-        this(systemPrompt, taskDescription, workDir, llm, registry, confirmGate, ui, null, 0, null);
+                        LlmClient llm, ToolRegistry registry, AgentUi ui) {
+        this(systemPrompt, taskDescription, workDir, llm, registry, ui, null, 0, null);
     }
 
     public SubAgentLoop(String systemPrompt, String taskDescription, String workDir,
-                        LlmClient llm, ToolRegistry registry, ConfirmGate confirmGate, AgentUi ui,
+                        LlmClient llm, ToolRegistry registry, AgentUi ui,
                         String reportDir, int no) {
-        this(systemPrompt, taskDescription, workDir, llm, registry, confirmGate, ui, reportDir, no, null);
+        this(systemPrompt, taskDescription, workDir, llm, registry, ui, reportDir, no, null);
     }
 
     public SubAgentLoop(String systemPrompt, String taskDescription, String workDir,
-                        LlmClient llm, ToolRegistry registry, ConfirmGate confirmGate, AgentUi ui,
+                        LlmClient llm, ToolRegistry registry, AgentUi ui,
                         String reportDir, int no, UsageTracker usageTracker) {
         this.llm = llm;
         this.registry = registry;
-        this.confirmGate = confirmGate;
         this.ui = ui;
         this.reportDir = reportDir;
         this.no = no;
         this.usageTracker = usageTracker;
         this.subUi = new SubAgentUi(ui, no);
-        boolean finishEnabled = registry.get(FinishTaskTool.NAME) != null;
-        messages.add(Message.system(systemPrompt
-                + (finishEnabled ? SUB_SYSTEM_SUFFIX_FINISH : SUB_SYSTEM_SUFFIX)));
+        messages.add(Message.system(systemPrompt + SUB_SYSTEM_SUFFIX));
         Message task = Message.user("任务: " + taskDescription);
         task.pinned = true; // 任务提示词压缩豁免（设计要求：任务不能被压掉）
         messages.add(task);
@@ -261,7 +251,6 @@ public class SubAgentLoop {
         SubToolBatchContext(BooleanSupplier stopped) { this.stopped = stopped; }
 
         @Override public ToolRegistry registry() { return registry; }
-        @Override public ConfirmGate confirmGate() { return confirmGate; }
         @Override public AgentUi ui() { return subUi; }
         /** 内联串行：不嵌套使用父代理工具池 */
         @Override public ExecutorService pool() { return null; }
@@ -270,6 +259,5 @@ public class SubAgentLoop {
         @Override public java.nio.file.Path outputDir() { return reportDirPath(); }
         @Override public ToolCallExecutor.Policy policy() { return SUB_POLICY; }
         @Override public List<Message> messages() { return messages; }
-        @Override public boolean emptyOutputPlaceholder() { return emptyOutputPlaceholder; }
     }
 }

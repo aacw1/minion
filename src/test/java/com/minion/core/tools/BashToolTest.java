@@ -31,43 +31,6 @@ public class BashToolTest {
     private JsonObject args(String json) { return JsonParser.parseString(json).getAsJsonObject(); }
 
     @Test
-    public void dangerousCommands_detected() {
-        assertTrue(DangerousCommands.isDangerous("rm -rf /tmp/x"));
-        assertTrue(DangerousCommands.isDangerous("RM -RF x"));
-        assertTrue(DangerousCommands.isDangerous("del /s /q x"));
-        assertTrue(DangerousCommands.isDangerous("taskkill /f /im java.exe"));
-        assertFalse(DangerousCommands.isDangerous("ls -la"));
-        assertFalse(DangerousCommands.isDangerous("git status"));
-        assertFalse(DangerousCommands.isDangerous("mvn clean package")); // clean 不是危险词
-    }
-
-    /** M1：引号包装（"rm" / 'rm'）不得绕过首 token 危险判定 */
-    @Test
-    public void quotedCommands_stillDetected() {
-        assertTrue(DangerousCommands.isDangerous("\"rm\" -rf x"));
-        assertTrue(DangerousCommands.isDangerous("'rm' -rf /tmp/x"));
-        assertTrue(DangerousCommands.isDangerous("\"taskkill\" /f /im java.exe"));
-        assertFalse(DangerousCommands.isDangerous("\"ls\" -la")); // 非危险词不受影响
-    }
-
-    /** M1：路径前缀/扩展名包装（\rm、/usr/bin/rm、rm.exe）不得绕过危险判定 */
-    @Test
-    public void prefixedCommands_stillDetected() {
-        assertTrue(DangerousCommands.isDangerous("/usr/bin/rm -rf /tmp/x"));
-        assertTrue(DangerousCommands.isDangerous("rm.exe -rf x"));
-        assertTrue(DangerousCommands.isDangerous("\\rm -rf x"));
-        assertTrue(DangerousCommands.isDangerous("C:\\Windows\\System32\\rm.exe -rf x"));
-        assertFalse(DangerousCommands.isDangerous("/usr/bin/git status"));
-        assertFalse(DangerousCommands.isDangerous("notepad.exe"));
-    }
-
-    @Test
-    public void bash_isHighRisk_matchesDetection() {
-        assertTrue(bash.isHighRisk(args("{\"command\":\"rm -rf x\"}")));
-        assertFalse(bash.isHighRisk(args("{\"command\":\"echo hi\"}")));
-    }
-
-    @Test
     public void schemaAndDescription_declareTimeoutAndCdSemantics() {
         JsonObject props = bash.schema().getAsJsonObject("properties");
         assertEquals("integer", props.getAsJsonObject("timeoutSeconds").get("type").getAsString());
@@ -75,7 +38,7 @@ public class BashToolTest {
         assertTrue(props.getAsJsonObject("timeoutSeconds").has("description"));
         assertTrue(bash.description().contains("纯 cd"));
         assertTrue(bash.description().contains("不会持久化"));
-        assertTrue(bash.description().contains("可能需确认"));
+        assertFalse(bash.description().contains("确认"));
     }
 
     @Test
@@ -289,12 +252,18 @@ public class BashToolTest {
     }
 
     @Test
-    public void cdOutsideWorkDirRejected() throws Exception {
+    public void cdOutsideWorkDirAllowed() throws Exception {
+        Path outside = Files.createTempDirectory("bash-cd-outside-");
         BashTool tool = new BashTool(new Workspace(workDir), tmpDir);
-        ToolResult r = tool.execute(args("{\"command\":\"cd ..\"}"));
-        assertTrue(r.output, r.output.contains("失败"));
-        ToolResult r2 = tool.execute(args("{\"command\":\"pwd\"}"));
-        assertFalse(r2.output.contains(".."));
+        try {
+            ToolResult r = tool.execute(args("{\"command\":\"cd " + outside.toString().replace("\\", "/") + "\"}"));
+            assertTrue(r.output, r.ok);
+            assertTrue(r.output.contains(outside.toString()));
+            ToolResult r2 = tool.execute(args("{\"command\":\"pwd\"}"));
+            assertTrue(r2.output, r2.ok);
+        } finally {
+            Files.deleteIfExists(outside);
+        }
     }
 
     @Test

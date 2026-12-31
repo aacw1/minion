@@ -43,7 +43,7 @@ public class ExcelPluginTest {
     @Test
     public void createToolsProducesReadWriteEdit() throws Exception {
         ExcelPlugin p = new ExcelPlugin(new ExcelConfig(), null);
-        ToolContext ctx = new ToolContext(new Workspace(dir().toString()), null, null, null);
+        ToolContext ctx = new ToolContext(new Workspace(dir().toString()), null);
         List<Tool> tools = p.createTools(ctx);
         assertEquals(3, tools.size());
         assertEquals("ExcelRead", tools.get(0).name());

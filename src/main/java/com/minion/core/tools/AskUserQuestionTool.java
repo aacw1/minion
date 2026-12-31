@@ -59,7 +59,7 @@ public class AskUserQuestionTool implements Tool {
 
     @Override
     public String description() {
-        return "向用户提问或请求选择：缺少必要信息、需确认方案或需用户抉择时使用；能自行查证的不要问。"
+        return "向用户提问或请求选择：缺少必要信息、需选择方案或需用户抉择时使用；能自行查证的不要问。"
                 + "question 必填；options 可给 2-4 个（界面从 1 开始编号，数字 N 指第 N 项），"
                 + "multiSelect 控制多选。调用后挂起等待回答；参数直接放顶层，不要包进 arguments。";
     }
@@ -68,7 +68,7 @@ public class AskUserQuestionTool implements Tool {
     public JsonObject schema() {
         JsonObject schema = new JsonObject();
         schema.addProperty("type", "object");
-        schema.addProperty("description", "向用户提问（缺少信息/需确认方案/需选择时）");
+        schema.addProperty("description", "向用户提问（缺少信息/需选择方案/需抉择时）");
         JsonObject props = new JsonObject();
         JsonObject question = new JsonObject();
         question.addProperty("type", "string");

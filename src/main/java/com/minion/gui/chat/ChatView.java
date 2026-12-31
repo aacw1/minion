@@ -23,7 +23,9 @@ import javafx.util.Duration;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.function.DoubleConsumer;
 
 /**
@@ -717,25 +719,29 @@ public class ChatView extends VBox {
         trimHead();
     }
 
-    /** 轮末折叠本轮的工具/思考/子代理过程卡；最终回答、错误、警告、提问与系统统计永不隐藏。 */
+    /** 轮末折叠：最终答复与最近 6 个主代理工具调用卡始终可见；更早的工具/思考/子代理卡及所有中间回复
+     *  折叠到一个“工作过程”摘要下。错误、警告、提问与系统统计永不隐藏。 */
     private void foldCompletedTurn() {
         if (turnStartSeg < 0 || turnStartSeg >= segs.size()) return;
+        final Seg finalAnswer = finalAnswerSeg();
+        final Set<Seg> keepTools = Collections.newSetFromMap(new IdentityHashMap<Seg, Boolean>());
+        int kept = 0;
+        for (int i = segs.size() - 1; i >= turnStartSeg && kept < 6; i--) {
+            Seg s = segs.get(i);
+            if (isToolCallCard(s)) {
+                keepTools.add(s);
+                kept++;
+            }
+        }
         final List<Seg> hidden = new ArrayList<Seg>();
         for (int i = turnStartSeg; i < segs.size(); i++) {
             Seg s = segs.get(i);
-            if (s.collapsible == null) continue;
-            if (s.tag.getStyleClass().contains("log-error")
-                    || s.tag.getStyleClass().contains("log-warn")
-                    || s.tag.getStyleClass().contains("log-sys")
-                    || s.tag.getStyleClass().contains("log-reply")
-                    || s.tag.getStyleClass().contains("log-input")) continue;
-            if (s.card != null && s.card.getStyleClass().contains("ask-card")) continue;
-            if (s.tag.getStyleClass().contains("log-tool")
-                    || s.tag.getStyleClass().contains("log-think")
-                    || s.tag.getStyleClass().contains("log-subagent")) hidden.add(s);
+            if (s == finalAnswer || keepTools.contains(s)) continue;
+            if (!isFoldableProcess(s)) continue;
+            hidden.add(s);
         }
         turnStartSeg = -1;
-        if (hidden.size() < 2) return;
+        if (hidden.isEmpty()) return;
         int at = segs.indexOf(hidden.get(0));
         if (at < 0) return;
         final Seg summary = new Seg("【系统】", "log-sys", "", StreamKind.NONE, 0);
@@ -758,6 +764,36 @@ public class ChatView extends VBox {
         for (Seg h : hidden) { h.row.setVisible(false); h.row.setManaged(false); }
         segs.add(at, summary);
         getChildren().add(at, summary.row);
+    }
+
+    /** 本轮最终答复（主代理已渲染为 Markdown 的回复段）。 */
+    private Seg finalAnswerSeg() {
+        for (int i = segs.size() - 1; i >= turnStartSeg; i--) {
+            Seg s = segs.get(i);
+            if (s.subAgentId == 0 && s.finalAnswerView != null) return s;
+        }
+        return null;
+    }
+
+    /** 主代理正常工具调用卡（不含提问卡；调用与结果同一张卡）。 */
+    private static boolean isToolCallCard(Seg s) {
+        if (s == null || s.subAgentId != 0 || s.collapsible == null) return false;
+        if (s.toolName == null || s.toolName.trim().isEmpty()) return false;
+        if (!s.tag.getStyleClass().contains("log-tool")) return false;
+        return s.card == null || !s.card.getStyleClass().contains("ask-card");
+    }
+
+    /** 可作为“工作过程”折叠的过程段：工具/思考/子代理卡与中间回复正文。 */
+    private static boolean isFoldableProcess(Seg s) {
+        if (s == null) return false;
+        if (s.row.getStyleClass().contains("ai-head-row")) return false; // 助手身份头不是过程内容
+        if (s.card != null && s.card.getStyleClass().contains("ask-card")) return false;
+        List<String> cls = s.tag.getStyleClass();
+        if (cls.contains("log-error") || cls.contains("log-warn")
+                || cls.contains("log-sys") || cls.contains("log-input")) return false;
+        if (cls.contains("log-tool") || cls.contains("log-think")
+                || cls.contains("log-subagent")) return true;
+        return cls.contains("log-reply") && s.finalAnswerView == null;
     }
 
     /** 挂起提问卡置底：等待回答期间它始终是消息区最后一条（之后到达的其它消息都排到它上面） */

@@ -9,9 +9,6 @@ import com.minion.core.llm.Message;
 import com.minion.core.skills.Skill;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.Workspace;
-import com.minion.core.tools.confirm.ConfirmGate;
-import com.minion.core.tools.confirm.ConfirmUi;
-import com.minion.core.tools.confirm.FakeConfirmUi;
 import com.minion.gui.session.EventList;
 import com.minion.gui.session.SessionController;
 import com.minion.gui.session.SessionHandle;
@@ -45,15 +42,13 @@ public class CommandDispatcherTest {
                         "/skills/brainstorming/SKILL.md", Skill.SOURCE_GLOBAL),
                 new Skill("writing-plans", "编写实施计划", "指令正文",
                         "/skills/writing-plans/SKILL.md", Skill.SOURCE_GLOBAL));
-        Config config = Config.load(tmp.getRoot().toPath());
         llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         controller = new SessionController();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         Session s = Session.create(tmp.getRoot().getPath(), "test-model");
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, controller, null, new Workspace(tmp.getRoot().getPath()), s);
+                controller, null, new Workspace(tmp.getRoot().getPath()), s);
         loop.setAllSkills(skills);        // 技能清单归会话持有，与真实运行路径一致
         h = new SessionHandle("sid123456789", "ws", s, loop, controller, "标题", false, llm);
         dispatcher = new CommandDispatcher();

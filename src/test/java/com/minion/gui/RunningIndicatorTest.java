@@ -184,30 +184,13 @@ public class RunningIndicatorTest {
                 RunningIndicator.renderTextFor(false, null, null, false, "可随时补充信息..."));
     }
 
-    /** 可见性口径：等待用户与弹窗遮挡是独立隐藏原因，互不覆盖（resume 不得掀开等待用户态，
-     *  setWaitingUser(false) 不得掀开弹窗遮挡） */
+    /** 可见性口径：仅运行中且不在等待用户时显示 */
     @Test
-    public void visibleFor_waitingUserAndModalIndependent() {
-        assertTrue(RunningIndicator.visibleFor(true, false, false));
-        assertFalse(RunningIndicator.visibleFor(true, true, false));  // 等待用户
-        assertFalse(RunningIndicator.visibleFor(true, false, true));  // 弹窗遮挡
-        assertFalse(RunningIndicator.visibleFor(true, true, true));   // 两者叠加
-        assertFalse(RunningIndicator.visibleFor(false, false, false)); // 未运行
-        assertFalse(RunningIndicator.visibleFor(false, false, true));
-    }
-
-    /** 可见性口径：弹窗遮挡（pausedByModal）也是独立隐藏原因——运行中且非等待用户时，
-     *  遮挡置位仍隐藏，撤销遮挡即恢复显示（对应 setPausedByModal 的置位/复位；复位不得被丢弃） */
-    @Test
-    public void visibleFor_pausedByModalHidesUntilCleared() {
-        assertTrue(RunningIndicator.visibleFor(true, false, false));   // 正常运行：显示
-        assertFalse(RunningIndicator.visibleFor(true, false, true));   // 遮挡置位：即使 running && !waitingUser 也隐藏
-        assertTrue(RunningIndicator.visibleFor(true, false, false));   // 遮挡复位：恢复显示
-        assertFalse(RunningIndicator.visibleFor(true, false, true));   // 再次置位：重新隐藏
-        assertFalse(RunningIndicator.visibleFor(true, true, false));   // 等待用户：单独即隐藏
-        assertFalse(RunningIndicator.visibleFor(true, true, true));    // 两者叠加
-        assertFalse(RunningIndicator.visibleFor(false, false, false)); // 未运行：无论遮挡与否均隐藏
-        assertFalse(RunningIndicator.visibleFor(false, false, true));
+    public void visibleFor_waitingUserHidesIndicator() {
+        assertTrue(RunningIndicator.visibleFor(true, false));
+        assertFalse(RunningIndicator.visibleFor(true, true));
+        assertFalse(RunningIndicator.visibleFor(false, false));
+        assertFalse(RunningIndicator.visibleFor(false, true));
     }
 
     /** 点击复制：返回完整 body 原文（超 200 字符不截断，与展示截断口径区分） */

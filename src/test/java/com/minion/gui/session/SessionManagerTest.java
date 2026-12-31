@@ -21,8 +21,6 @@ import com.minion.core.mcp.McpServer;
 import com.minion.core.mcp.McpStore;
 import com.minion.core.skills.Skill;
 import com.minion.core.storage.SessionStore;
-import com.minion.core.tools.confirm.ConfirmUi;
-import com.minion.core.tools.confirm.ConfirmUi.Decision;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -44,10 +42,6 @@ public class SessionManagerTest {
     @Rule
     public TemporaryFolder tmp = new TemporaryFolder();
 
-    private static final ConfirmUi FAKE_UI = new ConfirmUi() {
-        @Override public Decision ask(String message) { return Decision.APPROVE; }
-    };
-
     /** load 后显式建 default（组件不再自动建默认空间） */
     private WorkspaceManager wsWithDefault(Path jar) throws IOException {
         WorkspaceManager ws = WorkspaceManager.load(jar);
@@ -60,7 +54,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar); // 默认值资源生成外部配置
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        return new SessionManager(FAKE_UI, config, jar, ws, models,
+        return new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
     }
 
@@ -110,7 +104,7 @@ public class SessionManagerTest {
         ws.add("projA", tmp.newFolder("a").getPath(), "", null);
         ws.add("projB", tmp.newFolder("b").getPath(), "", null);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m.switchWorkspace("projA");
         SessionHandle h = m.createSession(null);
@@ -169,7 +163,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         SessionHandle h = m.createSession(null);
         Path f = WorkspaceManager.sessionDirFor(jar, ws.currentName()).resolve(h.id + ".json");
@@ -191,7 +185,7 @@ public class SessionManagerTest {
         s.messages.add(Message.user("你好"));
         new SessionStore(dir).save(s);
 
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         assertEquals(1, m.sessions().size());
         assertEquals("已保存的会话", m.sessions().get(0).title);
@@ -212,7 +206,7 @@ public class SessionManagerTest {
         s.messages.add(Message.user("你好"));
         new SessionStore(dir).save(s);
 
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null, true);
         assertTrue("构造期不得恢复历史会话", m.sessions().isEmpty());
 
@@ -248,7 +242,7 @@ public class SessionManagerTest {
         Path sdir = WorkspaceManager.sessionDirFor(jar, "default");
         Files.createDirectories(sdir);
         new SessionStore(sdir).save(s);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws,
+        SessionManager m = new SessionManager(config, jar, ws,
                 ModelManager.load(jar), new ArrayList<Skill>(), null, null);
         assertEquals(1, m.sessions().size());
         SessionHandle h = m.sessions().get(0);
@@ -269,7 +263,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         SessionHandle h = m.createSession(null);
         Path f = WorkspaceManager.sessionDirFor(jar, ws.currentName()).resolve(h.id + ".json");
@@ -285,7 +279,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         SessionHandle h = m.createSession(null);
         Path tmpDir = jar.resolve(".session").resolve("tmp").resolve(h.id);
@@ -303,7 +297,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m.addWorkspace("projX", tmp.newFolder("x").getPath(), "", null);
         m.switchWorkspace("projX");
@@ -321,7 +315,7 @@ public class SessionManagerTest {
         ws.add("projA", tmp.newFolder("a").getPath(), "", null);
         ws.add("projB", tmp.newFolder("b").getPath(), "", null);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m.switchWorkspace("projA");
         SessionHandle h = m.createSession(null);
@@ -346,7 +340,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m.switchWorkspace("default");
         m.createSession(null);
@@ -368,7 +362,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m.switchWorkspace("default");
         SessionHandle h = m.createSession(null);
@@ -388,7 +382,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m.createSession(null);
         String oldDir = m.currentWorkspaceDir();
@@ -409,7 +403,7 @@ public class SessionManagerTest {
         ws.add("projA", tmp.newFolder("a").getPath(), "", null);
         ws.add("projB", tmp.newFolder("b").getPath(), "", null);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m.switchWorkspace("projA"); // 先切换再注册 listener：只捕获删除触发的通知
         final CountDownLatch wsChanged = new CountDownLatch(1);
@@ -457,7 +451,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         m.createSession(null);
         m.createSession(null);
         assertEquals(2, m.created.size());
@@ -476,7 +470,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         SessionHandle h = m.createSession(null);
         FakeLlmClient llm = m.created.get(0);
         assertEquals(0, llm.closeCount);
@@ -495,7 +489,7 @@ public class SessionManagerTest {
         ws.add("projA", tmp.newFolder("a").getPath(), "", null);
         ws.add("projB", tmp.newFolder("b").getPath(), "", null);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         m.switchWorkspace("projA");
         m.createSession(null);
         m.createSession(null);
@@ -515,7 +509,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         SessionHandle h = m.createSession(null);
         assertTrue(h.titlePending);
         final CountDownLatch titleSet = new CountDownLatch(1);
@@ -541,7 +535,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         SessionHandle h1 = m.createSession(null);
         SessionHandle h2 = m.createSession(null);
         FakeLlmClient old1 = m.created.get(0);
@@ -569,7 +563,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         SessionHandle h = m.createSession(null);
         FakeLlmClient old1 = m.created.get(0);
 
@@ -602,7 +596,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         final List<Boolean> stopFlagAtNotify = new ArrayList<Boolean>();
         m.addListener(new SessionManager.Listener() {
             @Override public void onSessionTitleChanged(SessionHandle h) { }
@@ -638,7 +632,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         SessionHandle h = m.createSession(null);
         FakeLlmClient llm = m.created.get(0);
         addFinishTurn(llm, "完成");
@@ -676,7 +670,7 @@ public class SessionManagerTest {
         ModelManager models = ModelManager.load(jar);
         final CountDownLatch entered = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models) {
+        SpyManager m = new SpyManager(config, jar, ws, models) {
             @Override public LlmClient newLlm(ModelConfig mc) {
                 FakeLlmClient f = new FakeLlmClient() {
                     @Override public void streamChat(List<Message> messages, List<JsonObject> tools,
@@ -793,7 +787,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         SessionHandle h = m.createSession(null);
         FakeLlmClient llm = m.created.get(0);
         addFinishTurn(llm, "看到了");
@@ -847,7 +841,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         final List<Boolean> askStates = new ArrayList<Boolean>();
         final CountDownLatch askStarted = new CountDownLatch(1);
         m.addListener(new SessionManager.Listener() {
@@ -907,7 +901,7 @@ public class SessionManagerTest {
         s.messages.add(assistant);
         new SessionStore(dir).save(s);
 
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, ModelManager.load(jar), true);
+        SpyManager m = new SpyManager(config, jar, ws, ModelManager.load(jar), true);
         final CountDownLatch restoredLatch = new CountDownLatch(1);
         m.addListener(new SessionManager.Listener() {
             @Override public void onSessionTitleChanged(SessionHandle h) { }
@@ -968,7 +962,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m1 = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m1 = new SpyManager(config, jar, ws, models);
         SessionHandle h = m1.createSession(null);
         FakeLlmClient llm = m1.created.get(0);
         com.minion.core.llm.ToolCall q = new com.minion.core.llm.ToolCall();
@@ -997,7 +991,7 @@ public class SessionManagerTest {
         assertEquals(1, assistant.toolCalls.size());
         assertEquals("q9", assistant.toolCalls.get(0).id);
 
-        SpyManager m2 = new SpyManager(FAKE_UI, config, jar, ws, models, true);
+        SpyManager m2 = new SpyManager(config, jar, ws, models, true);
         final CountDownLatch restoredLatch = new CountDownLatch(1);
         m2.addListener(new SessionManager.Listener() {
             @Override public void onSessionTitleChanged(SessionHandle h) { }
@@ -1034,7 +1028,7 @@ public class SessionManagerTest {
         server.enabled = true;
         store.list().add(server);
         McpManager mcp = new McpManager(store);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, mcp);
         SessionHandle h = m.createSession(null);
         // 连接后台异步：轮询等待 MCP 工具注册进 registry
@@ -1067,7 +1061,7 @@ public class SessionManagerTest {
         server.enabled = true;
         store.list().add(server);
         McpManager mcp = new McpManager(store);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, mcp);
         SessionHandle h = m.createSession(null);
         long deadline = System.currentTimeMillis() + 15000;
@@ -1168,7 +1162,7 @@ public class SessionManagerTest {
         ws.add("projA", tmp.newFolder("a").getPath(), "", null);
         ws.add("projB", tmp.newFolder("b").getPath(), "", null);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m.switchWorkspace("projA");
         SessionHandle h = m.createSession(null);
@@ -1198,7 +1192,7 @@ public class SessionManagerTest {
         WorkspaceManager ws = wsWithDefault(jar);
         ws.add("projA", tmp.newFolder("a").getPath(), "", null);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m.switchWorkspace("projA");
         SessionHandle h = m.createSession(null);
@@ -1262,7 +1256,7 @@ public class SessionManagerTest {
         String projB = projectWithSkill("projB-iso", "deploy-b", "B 部署");
         assertTrue(ws.add("A", projA, "", projA + java.io.File.separator + "skills"));
         assertTrue(ws.add("B", projB, "", projB + java.io.File.separator + "skills"));
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws,
+        SessionManager m = new SessionManager(config, jar, ws,
                 ModelManager.load(jar), new ArrayList<Skill>(), null, null);
 
         m.switchWorkspace("A");
@@ -1297,7 +1291,7 @@ public class SessionManagerTest {
         String projB = projectWithSkill("projB-rel", "rel-b", "B");
         assertTrue(ws.add("RA", projA, "", "./skills"));
         assertTrue(ws.add("RB", projB, "", "./skills"));
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws,
+        SessionManager m = new SessionManager(config, jar, ws,
                 ModelManager.load(jar), new ArrayList<Skill>(), null, null);
         m.switchWorkspace("RA");
         assertEquals(java.util.Arrays.asList("rel-a"),
@@ -1317,7 +1311,7 @@ public class SessionManagerTest {
         String projOld = projectWithSkill("projU-old", "skill-old", "旧");
         String projNew = projectWithSkill("projU-new", "skill-new", "新");
         assertTrue(ws.add("U", projOld, "", projOld + sep + "skills"));
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws,
+        SessionManager m = new SessionManager(config, jar, ws,
                 ModelManager.load(jar), new ArrayList<Skill>(), null, null);
         m.switchWorkspace("U");
         SessionHandle before = m.createSession(null);
@@ -1337,7 +1331,7 @@ public class SessionManagerTest {
         String projOld = projectWithSkill("projC-old", "cache-old", "旧");
         String projNew = projectWithSkill("projC-new", "cache-new", "新");
         assertTrue(ws.add("C", projOld, "", projOld + sep + "skills"));
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws,
+        SessionManager m = new SessionManager(config, jar, ws,
                 ModelManager.load(jar), new ArrayList<Skill>(), null, null);
         m.switchWorkspace("C");
         // 无会话：首次读取扫描一次并缓存，连续读取命中缓存且结果一致
@@ -1357,13 +1351,13 @@ public class SessionManagerTest {
         String proj = projectWithSkill("projR", "restore-skill", "恢复");
         assertTrue(ws.add("R", proj, "", proj + java.io.File.separator + "skills"));
         ModelManager models = ModelManager.load(jar);
-        SessionManager m1 = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m1 = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m1.switchWorkspace("R");
         m1.createSession("会话一");
         m1.createSession("会话二");
         m1.shutdown(); // 会话已即时落盘；shutdown 兜底并释放资源
-        SessionManager m2 = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m2 = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         m2.switchWorkspace("R");
         List<SessionHandle> restored = m2.sessions();
@@ -1385,41 +1379,14 @@ public class SessionManagerTest {
         assertFalse("等待回合结束超时", h.running);
     }
 
-    /** 生产工具表默认启用 FinishTask：收尾脚本必须带上有效结束工具（正文 + FinishTask），
+    /** 生产工具表默认启用 FinishTurn：收尾脚本必须带上有效结束工具（正文 + FinishTurn），
      *  否则会被结束协议判为纯正文停轮而自动续跑（测试请求数/通知次数会漂移）。 */
     private static void addFinishTurn(FakeLlmClient llm, String finalText) {
         com.minion.core.llm.ToolCall finish = new com.minion.core.llm.ToolCall();
         finish.id = "finish-" + System.nanoTime();
-        finish.name = "FinishTask";
+        finish.name = "FinishTurn";
         finish.arguments = "{}";
         llm.addTurnWithContentAndTools(java.util.Collections.singletonList(finish), finalText);
-    }
-
-    /** 回退开关：agent.finishProtocol.enabled=false 时生产装配不注册 FinishTask、不注入提示、不自动续跑 */
-    @Test
-    public void finishProtocolDisabled_fallsBackToOldPlainTextBehavior() throws Exception {
-        Path jar = tmp.newFolder("jar-finish-off").toPath();
-        Config config = Config.load(jar);
-        assertTrue(config.set("agent.finishProtocol.enabled", "false"));
-        WorkspaceManager ws = wsWithDefault(jar);
-        ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
-        SessionHandle h = m.createSession(null);
-        FakeLlmClient llm = m.created.get(0);
-        llm.addTurn("旧行为完成");
-        m.send(h, "继续");
-        awaitRequests(h, llm, 1);
-        assertEquals("关闭协议后纯正文一次请求即结束", 1, llm.requests.size());
-        assertEquals(2, h.session.messages.size());
-        String system = llm.requests.get(0).messages.get(0).content;
-        assertFalse("关闭后系统提示不得再出现 FinishTask: " + system, system.contains("FinishTask"));
-        for (JsonObject tool : llm.requests.get(0).tools) {
-            assertNotEquals("关闭后工具表不得注册 FinishTask", "FinishTask",
-                    tool.getAsJsonObject("function").get("name").getAsString());
-        }
-        for (EventList.Ev e : h.controller.eventList().snapshot()) {
-            assertNotEquals("关闭后不应产生 NUDGE 事件", EventList.Kind.NUDGE, e.kind);
-        }
     }
 
     /** 2026-12-24：主会话请求带 session-id=会话 UUID；多轮一致；换模型 UUID 不变 */
@@ -1429,7 +1396,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models);
+        SpyManager m = new SpyManager(config, jar, ws, models);
         SessionHandle h = m.createSession(null);
         String uuid = h.session.sessionUuid;
         assertNotNull("新会话必须有 sessionUuid", uuid);
@@ -1470,7 +1437,7 @@ public class SessionManagerTest {
         s.messages.add(Message.user("旧消息"));
         new SessionStore(dir).save(s);
 
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models, true);
+        SpyManager m = new SpyManager(config, jar, ws, models, true);
         final CountDownLatch restored = new CountDownLatch(1);
         m.addListener(new SessionManager.Listener() {
             @Override public void onSessionTitleChanged(SessionHandle h) { }
@@ -1509,7 +1476,7 @@ public class SessionManagerTest {
         s.messages.add(Message.user("历史消息"));
         new SessionStore(dir).save(s);
 
-        SpyManager m = new SpyManager(FAKE_UI, config, jar, ws, models, true);
+        SpyManager m = new SpyManager(config, jar, ws, models, true);
         final CountDownLatch restored = new CountDownLatch(1);
         m.addListener(new SessionManager.Listener() {
             @Override public void onSessionTitleChanged(SessionHandle h) { }
@@ -1544,16 +1511,16 @@ public class SessionManagerTest {
     private static class SpyManager extends SessionManager {
         final List<FakeLlmClient> created = new ArrayList<FakeLlmClient>();
 
-        SpyManager(ConfirmUi ui, Config config, Path jar, WorkspaceManager ws,
+        SpyManager(Config config, Path jar, WorkspaceManager ws,
                    ModelManager models) {
-            super(ui, config, jar, ws, models, new ArrayList<Skill>(), null, null);
+            super(config, jar, ws, models, new ArrayList<Skill>(), null, null);
         }
 
         /** 延迟恢复构造：created 列表在 super 之后才初始化，恢复路径要等构造完成再走
          *  （否则 super 内回调 newLlm 时 created 仍为 null） */
-        SpyManager(ConfirmUi ui, Config config, Path jar, WorkspaceManager ws,
+        SpyManager(Config config, Path jar, WorkspaceManager ws,
                    ModelManager models, boolean deferRestore) {
-            super(ui, config, jar, ws, models, new ArrayList<Skill>(), null, null, deferRestore);
+            super(config, jar, ws, models, new ArrayList<Skill>(), null, null, deferRestore);
         }
 
         @Override
@@ -1570,7 +1537,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        return new SessionManager(FAKE_UI, config, jar, ws, models,
+        return new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), plugins, null);
     }
 
@@ -1626,7 +1593,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = wsWithDefault(jar);
         ModelManager models = ModelManager.load(jar);
-        SessionManager m = new SessionManager(FAKE_UI, config, jar, ws, models,
+        SessionManager m = new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
         SessionHandle h = m.createSession(null);
         Path tmpDir = jar.resolve(".session").resolve("tmp").resolve(h.id);
@@ -1645,7 +1612,7 @@ public class SessionManagerTest {
         Config config = Config.load(jar);
         WorkspaceManager ws = WorkspaceManager.load(jar);
         ModelManager models = ModelManager.load(jar);
-        return new SessionManager(FAKE_UI, config, jar, ws, models,
+        return new SessionManager(config, jar, ws, models,
                 new ArrayList<Skill>(), null, null);
     }
 

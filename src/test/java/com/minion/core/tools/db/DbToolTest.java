@@ -40,12 +40,6 @@ public class DbToolTest {
     }
 
     @Test
-    public void queryIsNeverHighRisk() {
-        DbTool t = new DbTool(DbType.MYSQL, emptyConfig(), (java.nio.file.Path) null);
-        assertFalse(t.isHighRisk(json("action", "query", "sql", "SELECT 1")));
-    }
-
-    @Test
     public void descriptionShowsCurrentDataSource() {
         DbConfig c = new DbConfig();
         c.dataSources.add(new DataSourceConfig("prod", "jdbc:mysql://h:3306/shop", "u", "s3cr3t!"));

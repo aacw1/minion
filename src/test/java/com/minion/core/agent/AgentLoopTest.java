@@ -18,9 +18,6 @@ import com.minion.core.tools.ToolOutputGate;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.ToolResult;
 import com.minion.core.tools.Workspace;
-import com.minion.core.tools.confirm.ConfirmGate;
-import com.minion.core.tools.confirm.ConfirmUi;
-import com.minion.core.tools.confirm.FakeConfirmUi;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -46,7 +43,6 @@ public class AgentLoopTest {
     private FakeLlmClient llm;
     private ToolRegistry registry;
     private RecordingUi ui;
-    private ConfirmGate confirm;
 
     @org.junit.Before
     public void setup() throws Exception {
@@ -57,13 +53,12 @@ public class AgentLoopTest {
         registry.register(new com.minion.core.tools.BashTool(
                 new com.minion.core.tools.Workspace(tmp.getRoot().getPath())));
         ui = new RecordingUi();
-        confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
     }
 
     private AgentLoop newLoop() {
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10; // 测试用
@@ -106,6 +101,24 @@ public class AgentLoopTest {
         assertEquals(1, ui.toolCalls.size());
         assertEquals("example", ui.toolCalls.get(0));
         assertEquals(1, ui.toolResults.size());
+    }
+
+    /** 成功空输出固定发送占位，不再受配置开关影响。 */
+    @Test
+    public void emptyToolSuccess_usesFixedPlaceholderInHistory() {
+        registry.register(new EmptyOutputTool());
+        ToolCall tc = new ToolCall();
+        tc.id = "empty1";
+        tc.name = "empty";
+        tc.arguments = "{}";
+        llm.addTurnWithTools(Collections.singletonList(tc), null);
+        llm.addTurn("处理完成");
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("调用空输出工具");
+        List<Message> msgs = loop.messages();
+        assertEquals(4, msgs.size());
+        assertEquals(Message.Role.TOOL, msgs.get(2).role);
+        assertEquals("输出内容为空", msgs.get(2).content);
     }
 
     @Test
@@ -200,6 +213,14 @@ public class AgentLoopTest {
         }
     }
 
+    /** 成功但没有输出的测试工具 */
+    static final class EmptyOutputTool implements Tool {
+        @Override public String name() { return "empty"; }
+        @Override public String description() { return "空输出（测试用）"; }
+        @Override public JsonObject schema() { return new JsonObject(); }
+        @Override public ToolResult execute(JsonObject args) { return ToolResult.success(""); }
+    }
+
     /** 大输出测试工具（读取类白名单：只截断不落盘）——尺寸跟着 Read 放宽上限走（+1 触发截断） */
     static final class BigOutputReadTool implements Tool {
         static final int SIZE = ToolOutputGate.READ_FULL_MAX_CHARS + 1;
@@ -238,34 +259,12 @@ public class AgentLoopTest {
     }
 
     @Test
-    public void confirmationUiNoLongerBlocksHighRiskTool() {
-        FakeConfirmUi rejectUi = new FakeConfirmUi(ConfirmUi.Decision.REJECT);
-        // 用 Bash 危险命令触发确认
-        ToolCall tc = new ToolCall();
-        tc.id = "c1";
-        tc.name = "Bash";
-        tc.arguments = "{\"command\":\"rm -rf x\"}";
-        llm.addTurnWithTools(Collections.singletonList(tc), null);
-        llm.addTurn("好，换个方案");
-        AgentLoop loop = new AgentLoop(llm, registry,
-                new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                new ConfirmGate(config, rejectUi), ui, null,
-                new Workspace(tmp.getRoot().getPath()),
-                Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
-        loop.runUserTurn("删掉");
-        Message tool = loop.messages().get(2);
-        // 新契约：确认开关常开、确认白名单已移除，注入 REJECT 的旧 UI 也不会被询问。
-        assertFalse(tool.content.contains("拒绝"));
-    }
-
-    @Test
     public void interrupt_cancelsInFlightTurn() throws Exception {
         BlockingLlmClient blocking = new BlockingLlmClient();
         blocking.addTurn("长回复");
         AgentLoop loop = new AgentLoop(blocking, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
@@ -348,7 +347,7 @@ public class AgentLoopTest {
         InterruptibleStreamLlm p = new InterruptibleStreamLlm();
         AgentLoop loop = new AgentLoop(p, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
@@ -392,7 +391,7 @@ public class AgentLoopTest {
         ThinkingLlmClient thinkingLlm = new ThinkingLlmClient();
         AgentLoop loop = new AgentLoop(thinkingLlm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
@@ -463,7 +462,7 @@ public class AgentLoopTest {
         ThinkingOnlyStreamLlm p = new ThinkingOnlyStreamLlm();
         AgentLoop loop = new AgentLoop(p, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
@@ -642,7 +641,7 @@ public class AgentLoopTest {
         ScriptedNetFailLlm net = new ScriptedNetFailLlm();
         AgentLoop loop = new AgentLoop(net, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
@@ -676,7 +675,7 @@ public class AgentLoopTest {
         MidStreamFailLlm net = new MidStreamFailLlm();
         AgentLoop loop = new AgentLoop(net, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
@@ -824,7 +823,7 @@ public class AgentLoopTest {
         assertFalse(loop.session().todos.isDismissed());
     }
 
-    /** 新回合中 TodoWrite 再次写入（含 mark 产生实际进度）应解除收起态，重新显示进度栏。 */
+    /** 新回合中 TodoWrite 再次提交完整清单应解除收起态，重新显示进度栏。 */
     @Test
     public void todoWriteInNewTurn_reopensDismissedList() {
         AgentLoop loop = newLoop();
@@ -837,7 +836,7 @@ public class AgentLoopTest {
         com.minion.core.tools.TodoWriteTool tool =
                 new com.minion.core.tools.TodoWriteTool(loop.session().todos);
         tool.execute(JsonParser.parseString(
-                "{\"action\":\"update\",\"items\":[{\"text\":\"新任务B\",\"done\":false}]}")
+                "{\"items\":[{\"text\":\"新任务B\",\"done\":false}]}")
                 .getAsJsonObject());
         assertFalse(loop.session().todos.isDismissed());
         assertEquals("新任务B", loop.session().todos.items.get(0).text);
@@ -854,7 +853,6 @@ public class AgentLoopTest {
         b.addProperty("text", "B"); b.addProperty("done", true);
         items.add(a); items.add(b);
         JsonObject args = new JsonObject();
-        args.addProperty("action", "update");
         args.add("items", items);
         ToolCall tc = new ToolCall();
         tc.id = "todo-all-done";
@@ -900,7 +898,7 @@ public class AgentLoopTest {
         Workspace ws = new Workspace(tmp.getRoot().toPath().toString());
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null, ws,
+                ui, null, ws,
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.restoreSession(saved);
         assertEquals(sub, ws.cwd());
@@ -912,7 +910,7 @@ public class AgentLoopTest {
         Workspace ws = new Workspace(tmp.getRoot().toPath().toString());
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null, ws,
+                ui, null, ws,
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.session().messages.add(Message.user("任务"));
         loop.session().todos.replace(Collections.singletonList(
@@ -940,7 +938,7 @@ public class AgentLoopTest {
         Workspace ws = new Workspace(tmp.getRoot().toPath().toString());
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null, ws,
+                ui, null, ws,
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.setSessionStore(store);
         ws.cd(sub.toString());
@@ -1423,7 +1421,7 @@ public class AgentLoopTest {
         blocking.addTurn("长回复");
         AgentLoop loop = new AgentLoop(blocking, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
@@ -2388,7 +2386,7 @@ public class AgentLoopTest {
         };
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, throwing, null, new Workspace(tmp.getRoot().getPath()),
+                throwing, null, new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.runUserTurn("任务");
         for (Message m : loop.messages()) {

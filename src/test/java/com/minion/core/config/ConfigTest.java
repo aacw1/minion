@@ -28,10 +28,12 @@ public class ConfigTest {
         assertTrue(Files.exists(external));
         String generated = new String(Files.readAllBytes(external), StandardCharsets.UTF_8);
         assertTrue(generated.contains("skills.dir"));
-        // 空间外读写、确认开关与确认白名单已从设置契约移除，首次生成的文件不应再出现旧键。
+        // 权限确认、工作区外开关与旧提示开关均已移除，首次生成的文件不得再出现旧键。
         assertFalse(generated.contains("confirm."));
         assertFalse(generated.contains("paths.read.allowOutside"));
         assertFalse(generated.contains("paths.write.allowOutside"));
+        assertFalse(generated.contains("agent.emptyOutput.placeholder"));
+        assertFalse(generated.contains("agent.finishProtocol.enabled"));
     }
 
     /** 外部文件覆盖默认值 */
@@ -52,31 +54,6 @@ public class ConfigTest {
     public void enterSends_defaultsTrueWhenKeyMissing() throws IOException {
         Config c = Config.load(tmp.getRoot().toPath(), TEST_DEFAULTS);
         assertTrue(c.enterSends());
-    }
-
-    /** 工具空输出占位：无该配置（含旧配置）默认 false；外部文件可覆盖为 true */
-    @Test
-    public void emptyOutputPlaceholder_defaultsFalseAndOverridable() throws IOException {
-        Config c = Config.load(tmp.getRoot().toPath(), TEST_DEFAULTS);
-        assertFalse(c.emptyOutputPlaceholder());
-
-        Path root = tmp.getRoot().toPath();
-        Config c1 = Config.load(root, TEST_DEFAULTS);
-        Files.write(c1.externalFile(), "\nagent.emptyOutput.placeholder=true\n".getBytes(StandardCharsets.UTF_8),
-                java.nio.file.StandardOpenOption.APPEND);
-        Config c2 = Config.load(root, TEST_DEFAULTS);
-        assertTrue(c2.emptyOutputPlaceholder());
-    }
-
-    /** 任务结束协议开关：旧配置无键默认 true（产品默认），外部文件显式 false 可关闭并重载保持 */
-    @Test
-    public void finishProtocol_defaultsTrueAndOverridable() throws IOException {
-        Config c = Config.load(tmp.getRoot().toPath(), TEST_DEFAULTS);
-        assertTrue(c.finishProtocolEnabled());
-        Files.write(c.externalFile(), "\nagent.finishProtocol.enabled=false\n".getBytes(StandardCharsets.UTF_8),
-                java.nio.file.StandardOpenOption.APPEND);
-        Config c2 = Config.load(tmp.getRoot().toPath(), TEST_DEFAULTS);
-        assertFalse(c2.finishProtocolEnabled());
     }
 
     /** 输入发送键：外部文件显式 false 覆盖默认（用户选择优先，保护旧默认用户），重载后保持 */
@@ -105,9 +82,9 @@ public class ConfigTest {
     @Test
     public void set_updatesMemoryAndPersists() throws IOException {
         Config c = Config.load(tmp.getRoot().toPath(), TEST_DEFAULTS);
-        c.set("agent.emptyOutput.placeholder", "true");
-        assertTrue(c.emptyOutputPlaceholder());
+        c.set("skills.dir", "/my/skills");
+        assertEquals("/my/skills", c.skillsDir());
         Config c2 = Config.load(tmp.getRoot().toPath(), TEST_DEFAULTS);
-        assertTrue(c2.emptyOutputPlaceholder());
+        assertEquals("/my/skills", c2.skillsDir());
     }
 }

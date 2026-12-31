@@ -7,7 +7,7 @@ import com.minion.core.llm.LlmClient;
 import com.minion.core.llm.Message;
 import com.minion.core.llm.ToolCall;
 import com.minion.core.llm.Usage;
-import com.minion.core.tools.FinishTaskTool;
+import com.minion.core.tools.FinishTurnTool;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,7 +28,7 @@ final class TurnEngine {
     static final int MAX_NO_TOOL_NUDGES = 3;
 
     enum Status {
-        /** 模型不再调用工具，content 为最终正文 */
+        /** 本轮已结束，content 为最终正文 */
         DONE,
         /** 达到工具轮数上限（文案由宿主输出） */
         ROUND_LIMIT,
@@ -154,7 +154,7 @@ final class TurnEngine {
                 List<ToolCall> remaining = new ArrayList<ToolCall>();
                 boolean hasFinish = false;
                 for (ToolCall tc : calls) {
-                    if (tc != null && isFinishTask(tc)) {
+                    if (tc != null && isFinishTurn(tc)) {
                         hasFinish = true;
                     } else if (tc != null) {
                         remaining.add(tc);
@@ -175,7 +175,7 @@ final class TurnEngine {
                     if (host.stopped()) return Outcome.interrupted();
                     return Outcome.done(lastAssistantText);
                 } else if (hasFinish) {
-                    // 与其它工具同批：忽略 FinishTask，只执行真实工具（不提前结束）
+                    // 与其它工具同批：忽略 FinishTurn，只执行真实工具（不提前结束）
                     calls = remaining;
                 } else {
                     calls = m.toolCalls == null
@@ -205,7 +205,7 @@ final class TurnEngine {
                     continue;
                 }
                 ui.onWarning("模型连续 " + MAX_NO_TOOL_NUDGES
-                        + " 次未给出有效结束（未调用工具或未调用 FinishTask），已停止自动续跑；"
+                        + " 次未给出有效结束（未调用工具或未调用 FinishTurn），已停止自动续跑；"
                         + "可发送“继续”或切换模型");
                 return Outcome.done(blankContent ? lastAssistantText : m.content);
             }
@@ -229,30 +229,30 @@ final class TurnEngine {
         return Outcome.interrupted();
     }
 
-    /** 工具表里是否可用 FinishTask（由 SessionManager 按配置注册；测试/自定义 registry 无它则退回旧行为） */
+    /** 工具表里是否可用 FinishTurn（生产始终注册；测试/自定义 registry 无它则退回旧行为） */
     private static boolean hasFinishTool(List<JsonObject> schemas) {
         if (schemas == null) return false;
         for (JsonObject s : schemas) {
             if (s == null || !s.has("function") || !s.get("function").isJsonObject()) continue;
             JsonElement name = s.getAsJsonObject("function").get("name");
             if (name != null && name.isJsonPrimitive()
-                    && FinishTaskTool.NAME.equalsIgnoreCase(name.getAsString())) {
+                    && FinishTurnTool.NAME.equalsIgnoreCase(name.getAsString())) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean isFinishTask(ToolCall tc) {
-        return tc.name != null && FinishTaskTool.NAME.equalsIgnoreCase(tc.name.trim());
+    private static boolean isFinishTurn(ToolCall tc) {
+        return tc.name != null && FinishTurnTool.NAME.equalsIgnoreCase(tc.name.trim());
     }
 
     private static String nudgeText(int attempt, int max) {
         return "【重要：必须执行】[系统提示 " + attempt + "/" + max + "] 你上一条回复没有调用任何工具，也没有调用 "
-                + FinishTaskTool.NAME + " 结束任务。\n"
-                + "任务未完成：必须立即调用所需工具执行下一步；禁止只输出计划、道歉、承诺或“接下来/让我/重新提交”之类的说明。"
-                + "即使刚发现参数遗漏或调用失败，也必须立即实际调用工具重试；未完成时禁止调用 " + FinishTaskTool.NAME + "。\n"
-                + "任务已完成：必须调用 " + FinishTaskTool.NAME + "（无参数）结束；最终答复写在正文中（不需要放进工具）。\n"
+                + FinishTurnTool.NAME + " 结束本轮。\n"
+                + "本轮工作未完成：必须立即调用所需工具执行下一步；禁止只输出计划、道歉、承诺或“接下来/让我/重新提交”之类的说明。"
+                + "即使刚发现参数遗漏或调用失败，也必须立即实际调用工具重试；未完成时禁止调用 " + FinishTurnTool.NAME + "。\n"
+                + "本轮工作已完成：必须调用 " + FinishTurnTool.NAME + "（无参数）结束本轮；最终答复写在正文中（不需要放进工具）。\n"
                 + "需要用户决策或补充信息：必须调用 AskUserQuestion，禁止只用文字提问。";
     }
 

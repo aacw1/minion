@@ -388,7 +388,7 @@ public class SshExecutor {
         });
     }
 
-    /** 上传：本地（已守卫）→ 远端；覆盖与否由工具层确认策略负责 */
+    /** 上传：本地 → 远端 */
     public String put(final SshConnection c, final Path local, final String remote)
             throws SshOpException {
         return sftp(c, new SftpOp() {
@@ -403,7 +403,7 @@ public class SshExecutor {
         });
     }
 
-    /** 删除：文件 → rm；空目录 → rmdir；非空目录抛错提示走 exec rm -rf（会弹确认） */
+    /** 删除：文件 → rm；空目录 → rmdir；非空目录抛错提示走 exec rm -rf */
     public String rm(final SshConnection c, final String path) throws SshOpException {
         return sftp(c, new SftpOp() {
             @Override public String run(ChannelSftp ch) throws Exception {
@@ -427,7 +427,7 @@ public class SshExecutor {
                         return denied
                                 ? "远端权限不足，删除失败: " + path
                                 : "删除目录失败: " + path + "（目录非空；递归删除请用 SshExec 执行 rm -rf "
-                                        + path + "，会弹确认窗）";
+                                        + path + "）";
                     }
                 }
                 ch.rm(path);

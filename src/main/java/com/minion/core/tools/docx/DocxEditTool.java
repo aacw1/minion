@@ -22,7 +22,6 @@ import java.util.concurrent.locks.ReentrantLock;
 /**
  * 就地修改已有 .docx：文本查找替换、按 1-based 表格行列改单元格、追加 Markdown。
  * 未修改的内容由 XWPF 保留；保存走同目录临时文件 + 原子替换。
- * 修改现有文件恒为高危操作（覆盖确认由 ConfirmGate 统一处理）。
  */
 public class DocxEditTool extends DocxTool {
 
@@ -42,7 +41,7 @@ public class DocxEditTool extends DocxTool {
                 + "tableCells 数组 [{table, row, col, text}] 按 1-based 表格/行/列改单元格"
                 + "（只支持正文顶层表格；text 可为空串清空）；"
                 + "appendMarkdown 把一段 Markdown 追加到文末（语法同 DocxWrite）。"
-                + "至少提供一项操作。修改已有文件可能需确认；只支持 .docx，不支持 .doc/.docm。";
+                + "至少提供一项操作。只支持 .docx，不支持 .doc/.docm。";
     }
 
     @Override
@@ -103,8 +102,6 @@ public class DocxEditTool extends DocxTool {
         return arr;
     }
 
-    @Override public boolean isHighRisk(JsonObject args) { return true; }
-
     @Override
     public ToolResult execute(JsonObject args) {
         if (args == null || !args.has("path") || !args.get("path").isJsonPrimitive()) {
@@ -122,9 +119,6 @@ public class DocxEditTool extends DocxTool {
         } catch (DocxException e) {
             return ToolResult.error(e.getMessage());
         }
-        ToolResult guard = guardWrite(args, path);
-        if (guard != null) return guard;
-
         JsonArray replace = null;
         JsonArray tableCells = null;
         String appendMarkdown = null;

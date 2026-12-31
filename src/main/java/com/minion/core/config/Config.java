@@ -91,11 +91,6 @@ public class Config {
 
     public String skillsDir()    { return get("skills.dir", "./skills"); }
 
-    /** 工具空输出占位：true 时成功空输出发送「输出内容为空」占位（服务端校验通过+模型可识别）；默认 false */
-    public boolean emptyOutputPlaceholder() { return Boolean.parseBoolean(get("agent.emptyOutput.placeholder", "false")); }
-    /** 任务结束协议（弱模型兼容）：true 时注册 FinishTask，纯正文停轮自动续跑；
-     *  false=完全退回旧行为（不注入结束提示/不自动续跑）。默认 true；新会话或重启后生效 */
-    public boolean finishProtocolEnabled() { return Boolean.parseBoolean(get("agent.finishProtocol.enabled", "true")); }
     /** 输入框发送键：true=Enter 发送（Ctrl+Enter 换行）；false=Ctrl+Enter 发送（Enter 换行）；无键（空/旧配置）默认 true */
     public boolean enterSends() { return Boolean.parseBoolean(get("input.enterSends", "true")); }
 

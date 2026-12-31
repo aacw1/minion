@@ -40,7 +40,7 @@ public class DocxToolTest {
     public void setUp() throws Exception {
         dir = Files.createTempDirectory("docx-tool-test");
         Workspace ws = new Workspace(dir.toString());
-        ctx = new ToolContext(ws, null, dir.resolve(".tmp").toString(), null);
+        ctx = new ToolContext(ws, dir.resolve(".tmp").toString());
         write = new DocxWriteTool(ctx);
         read = new DocxReadTool(ctx);
         edit = new DocxEditTool(ctx);
@@ -142,9 +142,8 @@ public class DocxToolTest {
     }
 
     @Test
-    public void writeOverwriteIsHighRiskAndReplacesContent() {
+    public void writeOverwriteReplacesContent() {
         assertTrue(write.execute(writeArgs("a.docx", "旧内容")).ok);
-        assertTrue("覆盖已有文件应判高危", write.isHighRisk(writeArgs("a.docx", "新内容")));
         ToolResult second = write.execute(writeArgs("a.docx", "新内容"));
         assertTrue(second.output, second.ok);
         assertTrue(second.output.contains("覆盖"));
@@ -274,23 +273,23 @@ public class DocxToolTest {
         ToolResult bad = edit.execute(badFind);
         assertFalse(bad.ok);
         assertTrue(bad.output.contains("find 不能为空"));
-        assertTrue("编辑恒为高危", edit.isHighRisk(badFind));
     }
 
     @Test
-    public void readMissingAndOutsidePathsAreRejected() throws Exception {
+    public void readMissingAndOutsideWriteAllowed() throws Exception {
         ToolResult missing = read.execute(readArgs("missing.docx"));
         assertFalse(missing.ok);
         assertTrue(missing.output.contains("文件不存在"));
 
         Path outsideDir = Files.createTempDirectory("docx-outside");
+        Path outsideFile = outsideDir.resolve("outside.docx");
         try {
-            String outside = outsideDir.resolve("outside.docx").toString();
+            String outside = outsideFile.toString();
             ToolResult w = write.execute(writeArgs(outside, "x"));
-            assertFalse(w.ok);
-            assertTrue("工作区外写入应拒绝: " + w.output, w.output.contains("工作路径之外"));
-            assertFalse(Files.exists(outsideDir.resolve("outside.docx")));
+            assertTrue(w.output, w.ok);
+            assertTrue(Files.exists(outsideFile));
         } finally {
+            Files.deleteIfExists(outsideFile);
             Files.deleteIfExists(outsideDir);
         }
     }

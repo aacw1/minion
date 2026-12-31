@@ -23,7 +23,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
-/** 轮末「工作过程」折叠摘要的真实点击展开回归（JFXPanel 真实组件）。 */
+/** 轮末「工作过程」折叠：最终答复 + 最近 6 个工具卡可见，其余过程与中间正文折叠。 */
 public class ChatViewFoldTest {
 
     private static JFXPanel fxHost;
@@ -116,7 +116,7 @@ public class ChatViewFoldTest {
     }
 
     @Test
-    public void clickWorkProcessSummary_expandsAndCollapses() throws Exception {
+    public void clickWorkProcessSummary_expandsAndCollapsesSingleHiddenEntry() throws Exception {
         onFx(() -> {
             EventList events = new EventList();
             events.add(ev(EventList.Kind.USER_MESSAGE, "任务", null));
@@ -130,28 +130,63 @@ public class ChatViewFoldTest {
 
             Node summaryRow = find(view, "turn-fold-summary");
             assertNotNull("应生成工作过程折叠摘要", summaryRow);
-            assertTrue(textOf(summaryRow).contains("工作过程"));
-            assertTrue("轮末过程卡应已折叠", textOf(view).contains("最终回答-ANSWER"));
+            assertTrue(textOf(summaryRow).contains("工作过程 · 1 步"));
+            assertTrue(textOf(view).contains("最终回答-ANSWER"));
             Node thinkRow = rowContaining(view, "思考内容-THINK");
             Node toolRow = rowContaining(view, "echo hi");
-            assertFalse(thinkRow.isVisible());
-            assertFalse(thinkRow.isManaged());
-            assertFalse(toolRow.isVisible());
-            assertFalse(toolRow.isManaged());
+            assertFalse("思考应折叠", thinkRow.isVisible() || thinkRow.isManaged());
+            assertTrue("最近 6 个工具卡之一应可见", toolRow.isVisible() && toolRow.isManaged());
 
             Node text = find(summaryRow, "msg-textarea");
             assertNotNull("摘要行包含可点击正文", text);
             click(text);
-            assertTrue("点击摘要正文应能展开被折叠的过程卡：\n" + textOf(summaryRow),
+            assertTrue("点击摘要正文应能展开被折叠内容：\n" + textOf(summaryRow),
                     textOf(summaryRow).contains("点击收起"));
-            assertTrue("展开后过程卡可见", thinkRow.isVisible() && thinkRow.isManaged());
-            assertTrue("展开后工具卡可见", toolRow.isVisible() && toolRow.isManaged());
+            assertTrue("展开后思考可见", thinkRow.isVisible() && thinkRow.isManaged());
+            assertTrue("最近工具仍可见", toolRow.isVisible() && toolRow.isManaged());
 
             click(text);
             assertFalse("再次点击应能收起：\n" + textOf(summaryRow),
                     textOf(summaryRow).contains("点击收起"));
-            assertFalse("收起后过程卡隐藏", thinkRow.isVisible() || thinkRow.isManaged());
-            assertFalse("收起后工具卡隐藏", toolRow.isVisible() || toolRow.isManaged());
+            assertFalse("收起后思考隐藏", thinkRow.isVisible() || thinkRow.isManaged());
+            assertTrue("收起后最近工具仍可见", toolRow.isVisible() && toolRow.isManaged());
+            return null;
+        });
+    }
+
+    @Test
+    public void defaultView_keepsFinalAnswerAndLastSixTools_hidesAllEarlierProcessAndMiddleText() throws Exception {
+        onFx(() -> {
+            EventList events = new EventList();
+            events.add(ev(EventList.Kind.USER_MESSAGE, "任务", null));
+            for (int i = 0; i < 7; i++) {
+                events.add(ev(EventList.Kind.TOOL_CALL, "Bash", "{\"command\":\"echo tool" + i + "\"}"));
+                if (i == 2) events.add(ev(EventList.Kind.CONTENT, "中间正文-INTERMEDIATE", null));
+            }
+            events.add(ev(EventList.Kind.CONTENT, "最终回答-ANSWER", null));
+            events.add(ev(EventList.Kind.STATS, "⏱ 1s · 10 tokens", null));
+            ChatView view = new ChatView(events, handle());
+            view.bind(true);
+
+            Node summaryRow = find(view, "turn-fold-summary");
+            assertNotNull("未生成摘要，当前正文：\n" + textOf(view), summaryRow);
+            // 折叠项：第 1 个工具卡 + 中间正文 = 2；最近 6 个工具卡不计入步数
+            assertTrue(textOf(summaryRow), textOf(summaryRow).contains("工作过程 · 2 步"));
+            Node firstTool = rowContaining(view, "echo tool0");
+            assertFalse("第 7 旧的工具卡应折叠", firstTool.isVisible() || firstTool.isManaged());
+            for (int i = 1; i < 7; i++) {
+                Node tool = rowContaining(view, "echo tool" + i);
+                assertTrue("最近 6 个工具卡应可见: " + i, tool.isVisible() && tool.isManaged());
+            }
+            Node middle = rowContaining(view, "中间正文-INTERMEDIATE");
+            assertFalse("中间正文应折叠，不应留下一堆正文",
+                    middle.isVisible() || middle.isManaged());
+            assertTrue("最终答复必须可见", textOf(view).contains("最终回答-ANSWER"));
+
+            Node text = find(summaryRow, "msg-textarea");
+            click(text);
+            assertTrue("展开后第 7 旧工具卡可见", firstTool.isVisible() && firstTool.isManaged());
+            assertTrue("展开后中间正文可见", middle.isVisible() && middle.isManaged());
             return null;
         });
     }

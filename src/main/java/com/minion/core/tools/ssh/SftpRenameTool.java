@@ -32,9 +32,6 @@ public class SftpRenameTool extends SshTool {
     }
 
     @Override
-    public boolean isHighRisk(JsonObject args) { return false; }
-
-    @Override
     public ToolResult execute(JsonObject args) {
         SshConnection c = current();
         if (c == null) return noConnectionError();

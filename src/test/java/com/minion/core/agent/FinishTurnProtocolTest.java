@@ -5,12 +5,9 @@ import com.minion.core.config.Config;
 import com.minion.core.llm.FakeLlmClient;
 import com.minion.core.llm.Message;
 import com.minion.core.llm.ToolCall;
-import com.minion.core.tools.FinishTaskTool;
+import com.minion.core.tools.FinishTurnTool;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.Workspace;
-import com.minion.core.tools.confirm.ConfirmGate;
-import com.minion.core.tools.confirm.FakeConfirmUi;
-import com.minion.core.tools.confirm.ConfirmUi;
 import com.minion.core.tools.example.ExampleTool;
 import org.junit.Before;
 import org.junit.Rule;
@@ -24,8 +21,8 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
-/** 结束工具 FinishTask 与纯正文停轮自动续跑（弱模型兼容） */
-public class FinishProtocolTest {
+/** 结束工具 FinishTurn 与纯正文停轮自动续跑（弱模型兼容） */
+public class FinishTurnProtocolTest {
 
     @Rule
     public TemporaryFolder tmp = new TemporaryFolder();
@@ -34,7 +31,6 @@ public class FinishProtocolTest {
     private FakeLlmClient llm;
     private ToolRegistry registry;
     private RecordingUi ui;
-    private ConfirmGate confirm;
 
     @Before
     public void setup() throws Exception {
@@ -42,15 +38,14 @@ public class FinishProtocolTest {
         llm = new FakeLlmClient();
         registry = new ToolRegistry();
         registry.register(new ExampleTool());
-        registry.register(new FinishTaskTool());
+        registry.register(new FinishTurnTool());
         ui = new RecordingUi();
-        confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
     }
 
     private AgentLoop newLoop() {
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
@@ -60,7 +55,7 @@ public class FinishProtocolTest {
     private static ToolCall finish() {
         ToolCall tc = new ToolCall();
         tc.id = "finish-" + System.nanoTime();
-        tc.name = FinishTaskTool.NAME;
+        tc.name = FinishTurnTool.NAME;
         tc.arguments = "{}";
         return tc;
     }
@@ -88,12 +83,12 @@ public class FinishProtocolTest {
         assertEquals(Message.Role.ASSISTANT, answer.role);
         assertEquals("最终答复", answer.content);
         assertTrue(answer.toolCalls == null || answer.toolCalls.isEmpty());
-        assertTrue("FinishTask 不应出现在用户可见工具调用中: " + ui.toolCalls,
+        assertTrue("FinishTurn 不应出现在用户可见工具调用中: " + ui.toolCalls,
                 ui.toolCalls.isEmpty());
         assertTrue(ui.contentParts.contains("最终答复"));
         assertTrue(ui.nudges.isEmpty());
         assertTrue(ui.warnings.isEmpty());
-        assertTrue(toolSchemaPresent(llm.requests.get(0).tools, FinishTaskTool.NAME));
+        assertTrue(toolSchemaPresent(llm.requests.get(0).tools, FinishTurnTool.NAME));
     }
 
     @Test
@@ -140,7 +135,7 @@ public class FinishProtocolTest {
         assertTrue(nudge, nudge.contains("[系统提示 1/3]"));
         assertTrue(nudge, nudge.contains("（无参数）"));
         assertTrue(nudge, nudge.contains("没有调用任何工具"));
-        assertTrue(nudge, nudge.contains(FinishTaskTool.NAME));
+        assertTrue(nudge, nudge.contains(FinishTurnTool.NAME));
         assertTrue("要覆盖认错/承诺型停轮: " + nudge, nudge.contains("参数遗漏"));
         assertTrue(nudge, nudge.contains("AskUserQuestion"));
 
@@ -162,11 +157,11 @@ public class FinishProtocolTest {
 
     @Test
     public void finishToolPrompt_isMandatoryAndMarkedImportant() {
-        FinishTaskTool tool = new FinishTaskTool();
+        FinishTurnTool tool = new FinishTurnTool();
         assertTrue(tool.description(), tool.description().contains("【重要：必须执行】"));
-        assertTrue(tool.description(), tool.description().contains("必须调用本工具（无参数）结束本回合"));
+        assertTrue(tool.description(), tool.description().contains("调用本工具（无参数）结束本轮"));
         assertFalse(tool.description(), tool.description().contains("summary"));
-        assertEquals("FinishTask 必须无参数（properties 为空）",
+        assertEquals("FinishTurn 必须无参数（properties 为空）",
                 0, tool.schema().getAsJsonObject("properties").entrySet().size());
     }
 
@@ -220,14 +215,14 @@ public class FinishProtocolTest {
         AgentLoop loop = newLoop();
         loop.runUserTurn("做");
         assertEquals(2, llm.requests.size());
-        assertEquals("FinishTask 不得进入工具执行: " + ui.toolCalls,
+        assertEquals("FinishTurn 不得进入工具执行: " + ui.toolCalls,
                 Collections.singletonList("example"), ui.toolCalls);
         List<Message> msgs = loop.messages();
         assertEquals(4, msgs.size()); // user, assistant(仅 example 调用), tool, assistant 最终
         assertEquals(1, msgs.get(1).toolCalls.size());
         assertEquals("example", msgs.get(1).toolCalls.get(0).name);
-        assertFalse("FinishTask 不得写进 tool_calls 历史",
-                "FinishTask".equalsIgnoreCase(msgs.get(1).toolCalls.get(0).name));
+        assertFalse("FinishTurn 不得写进 tool_calls 历史",
+                "FinishTurn".equalsIgnoreCase(msgs.get(1).toolCalls.get(0).name));
         assertEquals("收尾完成", msgs.get(3).content);
         assertTrue(ui.nudges.isEmpty());
     }
@@ -239,7 +234,7 @@ public class FinishProtocolTest {
         llm.addTurn("旧行为完成");
         AgentLoop loop = new AgentLoop(llm, plainRegistry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null, new Workspace(tmp.getRoot().getPath()),
+                ui, null, new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.runUserTurn("你好");
         assertEquals(1, llm.requests.size());
@@ -266,11 +261,11 @@ public class FinishProtocolTest {
         llm.addTurn("子任务准备");
         llm.addTurnWithContentAndTools(Collections.singletonList(finish()), "子任务完成");
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "子任务",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui, null, 1);
+                tmp.getRoot().getPath(), llm, registry, ui, null, 1);
         assertEquals("子任务完成", sub.run());
         assertEquals(2, llm.requests.size());
-        assertTrue("子代理系统提示应包含 FinishTask 协议",
-                llm.requests.get(0).messages.get(0).content.contains(FinishTaskTool.NAME));
+        assertTrue("子代理系统提示应包含 FinishTurn 协议",
+                llm.requests.get(0).messages.get(0).content.contains(FinishTurnTool.NAME));
         assertTrue(ui.subNotices.stream().anyMatch(n -> n.contains("没有调用任何工具")));
         assertTrue(ui.subDones.contains("1:子任务完成"));
         assertEquals(1, countNudges(sub.messages()));

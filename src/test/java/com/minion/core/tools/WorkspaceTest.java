@@ -11,7 +11,7 @@ import java.nio.file.Paths;
 
 import static org.junit.Assert.*;
 
-/** Workspace:workDir 固定,cwd 可变,cd 仅限工作区内 */
+/** Workspace：workDir 为初始目录，cwd 可变（纯 cd 可切到任意存在的本地目录）。 */
 public class WorkspaceTest {
 
     @Rule
@@ -21,7 +21,7 @@ public class WorkspaceTest {
     private Workspace ws;
 
     @Before
-    public void setUp() throws Exception {
+    public void setUp() {
         workDir = tmp.getRoot().getAbsolutePath();
         ws = new Workspace(workDir);
     }
@@ -41,9 +41,20 @@ public class WorkspaceTest {
     }
 
     @Test
-    public void cdOutsideRejected() throws Exception {
-        assertNull(ws.cd(".."));
-        assertEquals(Paths.get(workDir).toAbsolutePath().normalize(), ws.cwd());
+    public void cdOutside_allowed() throws Exception {
+        Path outside = tmp.newFolder("outside").toPath();
+        Path target = ws.cd(outside.toString());
+        assertNotNull(target);
+        assertEquals(outside.toAbsolutePath().normalize(), ws.cwd());
+    }
+
+    @Test
+    public void cdParent_allowed() throws Exception {
+        Path sub = tmp.newFolder("child").toPath();
+        Workspace w = new Workspace(sub.toString());
+        Path target = w.cd("..");
+        assertNotNull(target);
+        assertEquals(sub.getParent().toAbsolutePath().normalize(), w.cwd());
     }
 
     @Test
@@ -68,13 +79,6 @@ public class WorkspaceTest {
     }
 
     @Test
-    public void cdAbsoluteOutsideRejected() throws Exception {
-        // 在 java.io.tmpdir(workDir 的父目录)下新建目录,确保位于工作区之外
-        Path outside = Files.createTempDirectory("ws-outside");
-        assertNull(ws.cd(outside.toAbsolutePath().toString()));
-    }
-
-    @Test
     public void cdRelativeFromCurrentCwd() throws Exception {
         Files.createDirectories(Paths.get(workDir, "a", "b"));
         ws.cd("a");
@@ -91,10 +95,15 @@ public class WorkspaceTest {
     }
 
     @Test
-    public void restoreInvalidCwdIgnored() throws Exception {
+    public void restoreOutsideCwdAllowed() throws Exception {
+        Path outside = tmp.newFolder("restored-outside").toPath();
+        ws.restore(outside.toString());
+        assertEquals(outside.toAbsolutePath().normalize(), ws.cwd());
+    }
+
+    @Test
+    public void restoreInvalidCwdIgnored() {
         ws.restore(Paths.get(workDir, "不存在").toAbsolutePath().toString());
-        assertEquals(Paths.get(workDir).toAbsolutePath().normalize(), ws.cwd());
-        ws.restore(Paths.get(tmp.getRoot().getParentFile().getAbsolutePath()).toString());
         assertEquals(Paths.get(workDir).toAbsolutePath().normalize(), ws.cwd());
         ws.restore(null);
         assertEquals(Paths.get(workDir).toAbsolutePath().normalize(), ws.cwd());
@@ -108,7 +117,6 @@ public class WorkspaceTest {
         assertEquals(Paths.get(workDir).toAbsolutePath().normalize(), ws.cwd());
     }
 
-    /** 热更新根目录：旧 cwd 越界回新根；越界守卫按新根判断（设置窗改 work.dir 实时生效） */
     @Test
     public void setWorkDir_hotUpdatesAndResetsCwd() throws Exception {
         Files.createDirectories(Paths.get(workDir, "sub"));
@@ -119,13 +127,21 @@ public class WorkspaceTest {
 
         assertEquals(newDir.toAbsolutePath().normalize(), ws.cwd());
         assertEquals(newDir.toString(), ws.workDir());
-        assertNull(ws.cd("..")); // 新根外的路径仍被拒绝
+        assertNotNull(ws.cd(".."));
     }
 
     @Test
-    public void setWorkDir_ignoresBlank() throws Exception {
+    public void setWorkDir_ignoresBlank() {
         ws.setWorkDir("  ");
         assertEquals(Paths.get(workDir).toAbsolutePath().normalize(), ws.cwd());
     }
 
+    @Test
+    public void resolve_relativeAndAbsolute() throws Exception {
+        Path sub = tmp.newFolder("resolve-sub").toPath();
+        Workspace w = new Workspace(sub.toString());
+        assertEquals(sub.resolve("a.txt").toAbsolutePath().normalize(), w.resolve("a.txt"));
+        Path outside = tmp.newFolder("resolve-outside").toPath().resolve("b.txt");
+        assertEquals(outside.toAbsolutePath().normalize(), w.resolve(outside.toString()));
+    }
 }

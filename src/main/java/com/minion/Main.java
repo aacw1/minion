@@ -10,15 +10,13 @@ import com.minion.core.skills.SkillManager;
 import com.minion.core.storage.SessionTempCleaner;
 import com.minion.core.tools.plugin.ToolPluginManager;
 import com.minion.core.tools.plugin.ToolStore;
-import com.minion.core.tools.confirm.ConfirmUi;
 import com.minion.gui.MinionApp;
-import com.minion.gui.confirm.GuiConfirmUi;
 import com.minion.gui.session.SessionManager;
 
 import java.nio.file.Paths;
 import java.util.List;
 
-/** 入口：装配配置/技能/可插拔工具/确认 UI，启动 JavaFX 主窗口（GUI 为唯一界面，CLI 已移除） */
+/** 入口：装配配置/技能/可插拔工具，启动 JavaFX 主窗口（GUI 为唯一界面，CLI 已移除） */
 public class Main {
 
     public static void main(String[] args) throws Exception {
@@ -45,10 +43,9 @@ public class Main {
         // 六项默认不启用，启用状态由设置页「工具」页实时改，全局会话下一轮请求生效
         final ToolPluginManager plugins = new ToolPluginManager(ToolStore.load(jarDir));
 
-        ConfirmUi confirmUi = new GuiConfirmUi();
         // 延迟恢复（deferRestore=true）：这里只建工作空间上下文，历史会话在窗口显示后由
         // SessionManager.restoreAllSessionsAsync 后台恢复——启动耗时不再随历史会话数线性增长。
-        SessionManager manager = new SessionManager(confirmUi, config, jarDir,
+        SessionManager manager = new SessionManager(config, jarDir,
                 workspaces, models, skills, plugins, mcpManager, true);
 
         // 退出钩子统一收口：先关会话（AgentLoop + LLM okhttp 资源 + 线程池 + MCP 子进程）

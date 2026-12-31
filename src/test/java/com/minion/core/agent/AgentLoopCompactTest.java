@@ -7,9 +7,6 @@ import com.minion.core.llm.Message;
 import com.minion.core.llm.ToolCall;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.Workspace;
-import com.minion.core.tools.confirm.ConfirmGate;
-import com.minion.core.tools.confirm.ConfirmUi;
-import com.minion.core.tools.confirm.FakeConfirmUi;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -46,12 +43,11 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         // 小上下文上限，快速触发压缩（50×0.69=34.5；seed 8 组 48 + 本轮 user「触发压缩」7 = 55 ≥ 危险区 42.5 → 强制压缩）
         ContextManager cm = new ContextManager(50, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000); // 压缩失败重试的小参数（防真等）
@@ -73,11 +69,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(200000, llm, 0); // 阈值 138k、门槛 10k、预算 40k、危险区 170k
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -117,11 +112,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(200000, llm, 0); // 阈值 138k、门槛 10k、预算 40k、危险区 170k
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -160,11 +154,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(1200, llm, 0); // 阈值 828、门槛 60、预算 240、危险区 1020
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -195,11 +188,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(200000, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -231,11 +223,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(200000, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -268,11 +259,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(200000, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -323,11 +313,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(200000, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -371,11 +360,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(50, llm, 0); // 阈值 34.5、保留预算 10、门槛 2.5、危险区 42.5
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -420,11 +408,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(50, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -474,13 +461,12 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         // max=100（阈值 69、保留预算 20）：seed 8 组 48 + 本轮 user「问题」6 = 54 < 69 不自动压缩；
         // 新语义下大窗口 + 小历史无可压量（保留预算 ≫ 54），手动压缩会返回「暂无可压缩」，故改小上限
         ContextManager cm = new ContextManager(100, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000); // 压缩失败重试的小参数（防真等）
@@ -502,11 +488,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(50, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000); // 压缩失败重试的小参数（防真等）
@@ -528,11 +513,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(100000, llm, 0); // 大阈值不自动压缩
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000); // 压缩失败重试的小参数（防真等）
@@ -552,11 +536,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(100000, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000); // 压缩失败重试的小参数（防真等）
@@ -580,11 +563,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(50, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000); // 压缩失败重试的小参数（防真等）
@@ -605,11 +587,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(50, llm, 0); // 50×0.69=34.5 触发
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -635,11 +616,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(50, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 50); // 快速耗尽
@@ -662,11 +642,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(50, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -686,13 +665,12 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         // max=100：同 compactNow_compressesImmediately——大窗口下小历史无任何可压量，
         // 手动压缩会直接返回「暂无可压缩」而不进失败路径，故用能压出内容的窗口上限
         ContextManager cm = new ContextManager(100, llm, 0); // 54 < 阈值 69：不自动压缩，只走手动路径
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -716,11 +694,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(1000, llm, 0); // 硬闸 950、危险区 850
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
@@ -751,11 +728,10 @@ public class AgentLoopCompactTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         ContextManager cm = new ContextManager(100000, llm, 0); // 大窗口：不触发压缩，纯看校准
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm,
+                ui, cm,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);

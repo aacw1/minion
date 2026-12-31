@@ -13,7 +13,7 @@ import java.nio.file.Path;
  * 只读数据库工具（按 DbType 参数化，三处实例化：DbMysql / DbPostgres / DbOracle）。
  * description 每轮由 AgentLoop 重新取，故动态拼接「当前数据源名称」——设置页切下拉框后无需重建工具即生效。
  * 只暴露可读名称，不把 JDBC URL（可能含内部主机、参数甚至凭据）发给模型。
- * 只用当前选中数据源，不向模型暴露 datasource 参数；查询不弹高危确认窗。
+ * 只用当前选中数据源，不向模型暴露 datasource 参数。
  */
 public class DbTool implements Tool {
 
@@ -120,10 +120,6 @@ public class DbTool implements Tool {
         schema.add("required", required);
         return schema;
     }
-
-    /** 只读查询不打断心流：不弹确认窗 */
-    @Override
-    public boolean isHighRisk(JsonObject args) { return false; }
 
     @Override
     public ToolResult execute(JsonObject args) {

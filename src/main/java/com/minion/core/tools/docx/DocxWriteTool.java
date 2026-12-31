@@ -18,7 +18,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 新建/覆盖 .docx：用 Markdown 生成正文，自动 A4/宋体/1.5 倍行距排版。
- * 覆盖已存在文件属高危操作；写入先落同目录临时文件再原子替换，失败不破坏原文件。
+ * 写入先落同目录临时文件再原子替换，失败不破坏原文件。
  */
 public class DocxWriteTool extends DocxTool {
 
@@ -40,7 +40,7 @@ public class DocxWriteTool extends DocxTool {
                 + "无序/有序列表（可嵌套）、GFM 表格、围栏代码块、> 引用、--- 分隔线、"
                 + "单独一行 <!-- pagebreak --> 分页；图片以 [图片：alt] 占位。"
                 + "自动排版 A4、宋体/Times New Roman、两端对齐、1.5 倍行距；表格带边框和表头底色。"
-                + "只支持 .docx（不写 .doc/.docm）；覆盖已有文件可能需确认。"
+                + "只支持 .docx（不写 .doc/.docm）。"
                 + "生成后可直接用 DocxRead 回读。上限：" + DocxSupport.MAX_MARKDOWN_CHARS
                 + " 字符、" + DocxSupport.MAX_BLOCKS + " 个块。";
     }
@@ -67,13 +67,6 @@ public class DocxWriteTool extends DocxTool {
     }
 
     @Override
-    public boolean isHighRisk(JsonObject args) {
-        if (args == null || !args.has("path") || !args.get("path").isJsonPrimitive()) return false;
-        Path p = resolvePath(args.get("path").getAsString());
-        return p != null && Files.exists(p);
-    }
-
-    @Override
     public ToolResult execute(JsonObject args) {
         if (args == null || !args.has("path") || !args.get("path").isJsonPrimitive()) {
             return ToolResult.error("缺少 path 参数（字符串）");
@@ -93,9 +86,6 @@ public class DocxWriteTool extends DocxTool {
             return ToolResult.error(e.getMessage());
         }
         if (Files.isDirectory(path)) return ToolResult.error("目标是目录，无法写入: " + path);
-        ToolResult guard = guardWrite(args, path);
-        if (guard != null) return guard;
-
         String markdown = args.get("markdown").getAsString();
         String title = args.has("title") && !args.get("title").isJsonNull()
                 ? args.get("title").getAsString().trim() : null;

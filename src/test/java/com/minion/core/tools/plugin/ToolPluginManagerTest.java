@@ -97,7 +97,7 @@ public class ToolPluginManagerTest {
     public void registryGateHidesDisabledPluginToolsEndToEnd() throws Exception {
         ToolPluginManager m = new ToolPluginManager(ToolStore.load(dir()));
         ToolRegistry reg = new ToolRegistry();
-        ToolContext ctx = new ToolContext(new Workspace("."), "./skills", null, null);
+        ToolContext ctx = new ToolContext(new Workspace("."), null);
         for (ToolPlugin p : m.plugins()) {
             for (Tool t : p.createTools(ctx)) reg.register(p.id(), t);
         }
@@ -126,7 +126,7 @@ public class ToolPluginManagerTest {
     public void excelGateHidesAndShowsThreeTools() throws Exception {
         ToolPluginManager m = new ToolPluginManager(ToolStore.load(dir()));
         ToolRegistry reg = new ToolRegistry();
-        ToolContext ctx = new ToolContext(new Workspace("."), "./skills", null, null);
+        ToolContext ctx = new ToolContext(new Workspace("."), null);
         for (ToolPlugin p : m.plugins()) {
             for (Tool t : p.createTools(ctx)) reg.register(p.id(), t);
         }
@@ -151,7 +151,7 @@ public class ToolPluginManagerTest {
     public void docxGateHidesAndShowsThreeTools() throws Exception {
         ToolPluginManager m = new ToolPluginManager(ToolStore.load(dir()));
         ToolRegistry reg = new ToolRegistry();
-        ToolContext ctx = new ToolContext(new Workspace("."), "./skills", null, null);
+        ToolContext ctx = new ToolContext(new Workspace("."), null);
         for (ToolPlugin p : m.plugins()) {
             for (Tool t : p.createTools(ctx)) reg.register(p.id(), t);
         }

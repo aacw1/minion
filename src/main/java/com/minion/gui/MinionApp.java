@@ -45,7 +45,7 @@ public class MinionApp extends Application {
                         + "以获得最佳界面兼容性。此提示不影响使用，可关闭后继续。",
                 ButtonType.OK);
         alert.initModality(Modality.NONE);   // 非模态：主界面可继续交互
-        Theme.style(alert);                  // 深色样式表挂载（同 SettingsDialog/ConfirmSheet）
+        Theme.style(alert);                  // 深色样式表挂载（同 SettingsDialog）
         alert.show();
     }
 

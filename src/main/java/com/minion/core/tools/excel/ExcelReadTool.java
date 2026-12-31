@@ -69,9 +69,6 @@ public class ExcelReadTool extends ExcelTool {
     }
 
     @Override
-    public boolean isHighRisk(JsonObject args) { return false; }
-
-    @Override
     public ToolResult execute(JsonObject args) {
         if (args == null || !args.has("path") || !args.get("path").isJsonPrimitive()) {
             return ToolResult.error("缺少 path 参数（字符串）");
@@ -95,9 +92,6 @@ public class ExcelReadTool extends ExcelTool {
         } catch (Exception e) {
             return ToolResult.error("无法读取文件属性: " + ExcelSupport.firstLine(e.getMessage()));
         }
-
-        ToolResult guard = guardRead(args, p);
-        if (guard != null) return guard;
 
         int maxRows;
         int maxCols;

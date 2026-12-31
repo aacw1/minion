@@ -7,7 +7,6 @@ import com.minion.core.skills.Skill;
 import com.minion.core.skills.SkillManager;
 import com.minion.gui.MainWindow;
 import com.minion.gui.MinionApp;
-import com.minion.gui.confirm.GuiConfirmUi;
 import com.minion.gui.session.SessionHandle;
 import com.minion.gui.session.SessionManager;
 import javafx.application.Application;
@@ -41,7 +40,7 @@ public class BenchSwitch extends Application {
         WorkspaceManager workspaces = WorkspaceManager.load(dir);
         ModelManager models = ModelManager.load(dir);
         List<Skill> skills = new SkillManager(config.skillsDir()).scan();
-        SessionManager manager = new SessionManager(new GuiConfirmUi(), config, dir,
+        SessionManager manager = new SessionManager(config, dir,
                 workspaces, models, skills, null, null);
         // MainWindow 内 InputView 走 MinionApp.config() 静态注入（Main 启动时赋值），基准需反射补上
         try {

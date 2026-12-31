@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 命令执行：工作路径内、默认超时 120s、输出头尾截断（头 18k + 尾 12k，超限落盘）。危险命令需确认。 */
+/** 命令执行：默认超时 120s、输出头尾截断（头 18k + 尾 12k，超限落盘）。 */
 public class BashTool implements Tool {
 
     public static final int DEFAULT_TIMEOUT = 120;
@@ -53,7 +53,7 @@ public class BashTool implements Tool {
     @Override
     public String description() {
         return "执行 shell 命令（默认超时 " + DEFAULT_TIMEOUT + " 秒；大输出截断并落盘）。"
-                + "纯 cd 会改变会话当前目录，cd x && ... 不会持久化。危险命令可能需确认。";
+                + "纯 cd 会改变会话当前目录，cd x && ... 不会持久化。";
     }
 
     @Override
@@ -63,11 +63,6 @@ public class BashTool implements Tool {
                 .integer("timeoutSeconds", "超时秒数（默认 " + DEFAULT_TIMEOUT + "，最小 1）")
                 .required("command")
                 .build();
-    }
-
-    @Override
-    public boolean isHighRisk(JsonObject args) {
-        return args.has("command") && DangerousCommands.isDangerous(args.get("command").getAsString());
     }
 
     @Override
@@ -88,7 +83,7 @@ public class BashTool implements Tool {
         if (cdM.matches()) {
             Path target = workspace.cd(cdM.group(1));
             if (target == null) {
-                return ToolResult.error("cd 失败: 目录不存在或在工作路径之外(cd 仅限工作区内),当前目录: " + workspace.cwd());
+                return ToolResult.error("cd 失败: 目录不存在或不是目录，当前目录: " + workspace.cwd());
             }
             return ToolResult.success("当前目录: " + target);
         }

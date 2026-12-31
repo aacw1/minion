@@ -1,7 +1,6 @@
 package com.minion.core.tools;
 
 import com.google.gson.JsonObject;
-import com.minion.core.tools.confirm.ConfirmGate;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -11,27 +10,13 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
-/** 精确字符串替换。始终为高危操作（修改现有文件）。 */
+/** 精确字符串替换。 */
 public class EditTool implements Tool {
 
     private final Workspace workspace;
-    private final String skillsDir;
-    private final String tmpDir;
-    private final ConfirmGate confirm;
 
-    public EditTool(Workspace workspace) { this(workspace, null); }
-
-    public EditTool(Workspace workspace, String skillsDir) { this(workspace, skillsDir, null); }
-
-    public EditTool(Workspace workspace, String skillsDir, String tmpDir) {
-        this(workspace, skillsDir, tmpDir, null);
-    }
-
-    public EditTool(Workspace workspace, String skillsDir, String tmpDir, ConfirmGate confirm) {
+    public EditTool(Workspace workspace) {
         this.workspace = workspace;
-        this.skillsDir = skillsDir;
-        this.tmpDir = tmpDir;
-        this.confirm = confirm;
     }
 
     @Override
@@ -56,9 +41,6 @@ public class EditTool implements Tool {
     }
 
     @Override
-    public boolean isHighRisk(JsonObject args) { return true; }
-
-    @Override
     public ToolResult execute(JsonObject args) throws IOException {
         if (args == null) args = new JsonObject();
         List<String> missing = new ArrayList<String>();
@@ -70,14 +52,9 @@ public class EditTool implements Tool {
                     + "。Edit 必须同时提供 path（文件路径）、oldString（原文片段）、newString（替换文本，可为空串）三个参数。"
                     + "例如 {\"path\":\"src/A.java\",\"oldString\":\"旧文本\",\"newString\":\"新文本\"}；请补全后重试。");
         }
-        Path p = PathsGuard.resolve(workspace.cwd().toString(), args.get("path").getAsString());
-        // T8 约定：存在性/目录检查在守卫之前；守卫的 toRealPath 对不存在的路径会误报越界
+        Path p = workspace.resolve(args.get("path").getAsString());
         if (!Files.exists(p)) return ToolResult.error("文件不存在: " + p);
         if (Files.isDirectory(p)) return ToolResult.error("是目录: " + p);
-        ToolResult guard = PathsGuard.errorIfOutside(workspace, skillsDir, tmpDir, p);
-        if (guard != null && (confirm == null || !confirm.checkEscapeWrite(this, args, p.toString()))) {
-            return guard;
-        }
 
         String oldString = args.get("oldString").getAsString();
         if (oldString.isEmpty()) {
@@ -87,7 +64,6 @@ public class EditTool implements Tool {
 
         // 锁覆盖"读-改-写"全周期：同一轮里的多个 tool_call 会并行执行（AgentLoop:661-665），
         // 若读取阶段不受锁保护，两次 read 都早于任一 write 时后写者会整份覆盖先写者，静默丢更新。
-        // 锁必须在所有 confirm 调用之后获取 —— 越界确认会阻塞等待用户点击，持锁等待会挂死其他写者。
         ReentrantLock lock = PathLocks.forPath(p);
         try {
             if (!lock.tryLock(PathLocks.WAIT_SECONDS, TimeUnit.SECONDS)) {
@@ -105,8 +81,7 @@ public class EditTool implements Tool {
             } catch (RuntimeException e) {
                 // UTF-8 与 GBK 均不可解码（如事故残留的孤立字节 0x89）并非"不应发生"：
                 // 转为明确的失败结果交给模型自救，避免 unchecked 异常穿透到 AgentLoop 报出误导性错误
-                return ToolResult.error("文件编码已损坏（UTF-8 与 GBK 均无法解码），无法安全编辑；"
-                        + "请先用 Read 或 Bash 确认文件状态: " + p);
+                return ToolResult.error("文件编码已损坏（UTF-8 与 GBK 均无法解码），无法安全编辑: " + p);
             }
             String content = d.text;
 
@@ -121,7 +96,8 @@ public class EditTool implements Tool {
 
             int count = countOccurrences(matchContent, matchOld);
             if (count == 0) {
-                return ToolResult.error("未找到待替换内容，请先 Read 确认当前内容。oldString=" + preview(oldString));
+                return ToolResult.error("未找到与 oldString 匹配的内容，请检查空白/缩进是否与文件一致。oldString="
+                        + preview(oldString));
             }
             boolean replaceAll = args.has("replaceAll") && args.get("replaceAll").getAsBoolean();
             if (count > 1 && !replaceAll) {

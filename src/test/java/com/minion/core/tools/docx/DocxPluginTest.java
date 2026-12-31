@@ -43,7 +43,7 @@ public class DocxPluginTest {
     @Test
     public void createToolsProducesReadWriteEdit() throws Exception {
         DocxPlugin p = new DocxPlugin(new DocxConfig(), null);
-        ToolContext ctx = new ToolContext(new Workspace(dir().toString()), null, null, null);
+        ToolContext ctx = new ToolContext(new Workspace(dir().toString()), null);
         List<Tool> tools = p.createTools(ctx);
         assertEquals(3, tools.size());
         assertEquals("DocxRead", tools.get(0).name());

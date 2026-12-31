@@ -6,13 +6,9 @@ import com.minion.core.agent.AgentLoop;
 import com.minion.core.agent.RecordingUi;
 import com.minion.core.agent.Session;
 import com.minion.core.agent.SystemPromptBuilder;
-import com.minion.core.config.Config;
 import com.minion.core.llm.FakeLlmClient;
 import com.minion.core.llm.Message;
 import com.minion.core.skills.Skill;
-import com.minion.core.tools.confirm.ConfirmGate;
-import com.minion.core.tools.confirm.ConfirmUi;
-import com.minion.core.tools.confirm.FakeConfirmUi;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -35,14 +31,12 @@ public class SkillToolTest {
 
     @Before
     public void setup() {
-        Config config = Config.load(tmp.getRoot().toPath());
         llm = new FakeLlmClient();
         registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, new RecordingUi(), null,
+                new RecordingUi(), null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.setAllSkills(Collections.singletonList(SKILL));

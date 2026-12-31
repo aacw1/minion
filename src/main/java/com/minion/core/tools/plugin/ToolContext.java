@@ -1,7 +1,6 @@
 package com.minion.core.tools.plugin;
 
 import com.minion.core.tools.Workspace;
-import com.minion.core.tools.confirm.ConfirmGate;
 
 /**
  * 插件创建工具时需要的会话级依赖（由 SessionManager.newRegistry 每会话构造一次）。
@@ -11,15 +10,11 @@ import com.minion.core.tools.confirm.ConfirmGate;
 public class ToolContext {
 
     public final Workspace workspace;
-    public final String skillsDir;
     /** 会话临时目录 jarDir/.session/tmp/&lt;sessionId&gt;，可为 null（测试） */
     public final String tmpDir;
-    public final ConfirmGate confirmGate;
 
-    public ToolContext(Workspace workspace, String skillsDir, String tmpDir, ConfirmGate confirmGate) {
+    public ToolContext(Workspace workspace, String tmpDir) {
         this.workspace = workspace;
-        this.skillsDir = skillsDir;
         this.tmpDir = tmpDir;
-        this.confirmGate = confirmGate;
     }
 }

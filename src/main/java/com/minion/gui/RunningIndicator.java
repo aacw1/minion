@@ -21,8 +21,7 @@ import java.util.Random;
  * 运行状态指示器（v3）：正文列左缘底部 Dock 内的胶囊（不随正文滚动；齿轮旋转 + 文案轮换 + 已用时）。
  * 齿轮 2s/圈旋转；文案每 10s 随机轮换（正在加载中.../可随时补充信息...）；右侧 m:ss 为本次运行已用时；
  * 上下文压缩中固定显示「上下文压缩中...」（不参与轮换，压缩结束恢复）。
- * 停止收尾期固定显示「正在停止...」（优先于重试/压缩与轮换）；等待用户（提问挂起/确认卡片）时隐藏但保留运行态。
- * 弹窗遮挡（suspend/resume）与等待用户是两个独立隐藏原因，任一存在即隐藏，互不覆盖。
+ * 停止收尾期固定显示「正在停止...」（优先于重试/压缩与轮换）；等待用户（提问挂起）时隐藏但保留运行态。
  * 动画规约同 StatusDot：隐藏前必须停全部 Timeline，防动画引用节点泄漏。
  * 挂载方式：放入底部居中的 `.indicator-dock` HBox（与正文列同宽对齐，由 MainWindow 管理）。
  */
@@ -55,8 +54,7 @@ public class RunningIndicator extends HBox {
     private boolean running;
     private boolean compressing;
     private boolean stopping;    // 停止请求已发出（等待收尾）：显示固定文案、暂停轮换
-    private boolean waitingUser; // 等待用户（提问挂起/确认卡片）：隐藏但保留运行态
-    private boolean pausedByModal; // 弹窗遮挡（suspend/resume）：独立于等待用户的隐藏原因
+    private boolean waitingUser; // 等待用户（提问挂起）：隐藏但保留运行态
     private String retryBase;          // 进入重试态时冻结的基础文案；null = 非重试态
     private RetryProgress retryProgress; // 最近一次进度（挂起/恢复时重绘重试文案用）
     private PauseTransition copyFeedback; // 「已复制 ✓」反馈计时（隐藏/状态更新时停，防过期回调）
@@ -73,7 +71,7 @@ public class RunningIndicator extends HBox {
         elapsed.setText("0:00");
         getChildren().addAll(gear, text, separator, elapsed);
         setVisible(false); // 初始隐藏（空闲）；位置由挂载方 StackPane 对齐决定
-        // 可见性自洽：手动隐藏（弹窗遮挡等）时停动画防泄漏；恢复可见且运行中时重启动画
+        // 可见性自洽：隐藏时停动画防泄漏；恢复可见且运行中时重启动画
         visibleProperty().addListener((obs, ov, nv) -> {
             if (!nv) {
                 stopAnimations();
@@ -110,10 +108,9 @@ public class RunningIndicator extends HBox {
         return displayText(compressing, current);
     }
 
-    /** 可见性口径（纯静态可单测）：仅运行中、且非等待用户、且无弹窗遮挡时显示。
-     *  waitingUser 与 pausedByModal 是彼此独立的隐藏原因，任一都不能被另一方的恢复动作覆盖 */
-    static boolean visibleFor(boolean running, boolean waitingUser, boolean pausedByModal) {
-        return running && !waitingUser && !pausedByModal;
+    /** 可见性口径（纯静态可单测）：仅运行中且非等待用户时显示 */
+    static boolean visibleFor(boolean running, boolean waitingUser) {
+        return running && !waitingUser;
     }
 
     /** 重试文案：冻结基础文案 + 错误标签/次数/详情 + 等待时长后缀 */
@@ -199,8 +196,8 @@ public class RunningIndicator extends HBox {
     }
 
     /** 运行状态（带会话本轮开始时刻，epoch 毫秒）：false → 整体隐藏 + 停止全部动画（防泄漏）+ 复位压缩/重试/
-     *  停止/等待/遮挡态，已用时清 0:00；true → 以 startedAtMillis 为起点（<=0 = 未提供：沿用当前起点，
-     *  原本未运行则取当前时刻）重算已用时并显示 + 启动动画（收敛到可见性监听；等待用户/弹窗遮挡下保持隐藏）。
+     *  停止/等待态，已用时清 0:00；true → 以 startedAtMillis 为起点（<=0 = 未提供：沿用当前起点，
+     *  原本未运行则取当前时刻）重算已用时并显示 + 启动动画（收敛到可见性监听；等待用户时保持隐藏）。
      *  起点来自 SessionHandle，切换会话（先 setRunning(false) 整体复位）后再按新句柄起点恢复，计时不归零。 */
     public void setRunning(boolean running, long startedAtMillis) {
         boolean wasRunning = this.running;
@@ -211,9 +208,6 @@ public class RunningIndicator extends HBox {
             retryProgress = null;
             stopping = false;
             waitingUser = false;
-            // 兜底自愈：遮挡态的复位回调可能因会话删除/切走被丢弃（旧调用方按 chatView 过滤），
-            // 每回合结束统一清遮挡，避免下一回合 setRunning(true) 恒隐藏
-            pausedByModal = false;
             setCursor(null);
             stopAnimations();
             runStartedAt = 0L;
@@ -227,7 +221,7 @@ public class RunningIndicator extends HBox {
             runStartedAt = start;
             elapsed.setText(formatElapsed(System.currentTimeMillis() - runStartedAt));
         }
-        setVisible(visibleFor(true, waitingUser, pausedByModal)); // 触发 visibleProperty 监听：显示文案 + 启动动画
+        setVisible(visibleFor(true, waitingUser)); // 触发 visibleProperty 监听：显示文案 + 启动动画
     }
 
     /** 已用时格式（纯函数，供单测）：毫秒 → m:ss；负值按 0 处理 */
@@ -251,32 +245,12 @@ public class RunningIndicator extends HBox {
         }
     }
 
-    /** 等待用户（提问挂起/确认卡片）：隐藏但保留运行态；false 时按 running 与弹窗遮挡恢复显示。
+    /** 等待用户（提问挂起）：隐藏但保留运行态；false 时按 running 恢复显示。
      *  未运行时忽略（不写字段，避免跨回合残留） */
     public void setWaitingUser(boolean waitingUser) {
         if (!running) return; // 未运行：字段保持复位值
         this.waitingUser = waitingUser;
-        setVisible(visibleFor(running, waitingUser, pausedByModal));
-    }
-
-    /** 弹窗遮挡（提问挂起/确认卡片等模态 UI）：置位后按统一口径刷新可见性
-     *  （未运行 / 等待用户 / 已遮挡均隐藏）。调用方无需按「是否当前会话」过滤——
-     *  复位事件即使来自已删除/切走的会话也必须能清掉遮挡，否则指示器会永久隐藏 */
-    public void setPausedByModal(boolean paused) {
-        pausedByModal = paused;
-        setVisible(visibleFor(running, waitingUser, pausedByModal));
-    }
-
-    /** 弹窗遮挡期间挂起：仅隐藏（visible 监听自动停动画），保留 running/compressing 状态；
-     *  与等待用户标志独立，不会覆盖等待用户态（等价于 setPausedByModal(true)） */
-    public void suspend() {
-        setPausedByModal(true);
-    }
-
-    /** 弹窗关闭后恢复：仅清除遮挡，仍运行且不在等待用户时才重新显示（visible 监听重启动画）；
-     *  否则保持隐藏（防弹窗期间会话已结束/仍在等待用户时误显示）（等价于 setPausedByModal(false)） */
-    public void resume() {
-        setPausedByModal(false);
+        setVisible(visibleFor(running, waitingUser));
     }
 
     /** 压缩状态：true → 固定压缩文案并暂停轮换；false → 恢复轮换（仅运行态生效） */
@@ -331,14 +305,14 @@ public class RunningIndicator extends HBox {
     }
 
     private void startRotateText() {
-        // 隐藏态（等待用户/弹窗遮挡/切到别的会话）不得启动轮换：可见性变化由 visible 监听统一停/启动，
+        // 隐藏态（等待用户/切到别的会话）不得启动轮换：可见性变化由 visible 监听统一停/启动，
         // 否则 setStopping/setCompressing/setRetryProgress 的复位分支会在隐藏节点上重新起 Timeline 泄漏
         if (!isVisible() || compressing || retryBase != null
                 || rotateText != null && rotateText.getStatus() == Animation.Status.RUNNING) return;
         rotateText = new Timeline(new KeyFrame(Duration.millis(ROTATE_INTERVAL_MS),
                 e -> {
                     // 轮换 tick 走统一重绘口径（renderText），但重试文案/复制反馈优先、不抢占：
-                    // 重试态经 suspend/resume 可能重启轮换表，若直接 setText 会在 10s 后覆盖重试文案/「已复制 ✓」
+                    // 重试态若直接 setText 会在 10s 后覆盖重试文案/「已复制 ✓」
                     if (retryBase != null || copyFeedback != null) return;
                     renderText();
                 }));

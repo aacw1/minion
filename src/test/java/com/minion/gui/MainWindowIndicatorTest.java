@@ -6,27 +6,22 @@ import org.junit.Test;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/** 指示器显示条件：运行中且不在等待用户（提问挂起/确认卡片）；且只接受当前归属会话的事件 */
+/** 指示器显示条件：运行中且不在等待用户（提问挂起）；且只接受当前归属会话的事件 */
 public class MainWindowIndicatorTest {
 
     @Test
     public void running_alone_allowed() {
-        assertTrue(MainWindow.indicatorAllowed(true, false, false));
+        assertTrue(MainWindow.indicatorAllowed(true, false));
     }
 
     @Test
     public void idle_neverAllowed() {
-        assertFalse(MainWindow.indicatorAllowed(false, false, false));
+        assertFalse(MainWindow.indicatorAllowed(false, false));
     }
 
     @Test
     public void askPending_hidesIndicator() {
-        assertFalse(MainWindow.indicatorAllowed(true, true, false));
-    }
-
-    @Test
-    public void confirmSheetShowing_hidesIndicator() {
-        assertFalse(MainWindow.indicatorAllowed(true, false, true));
+        assertFalse(MainWindow.indicatorAllowed(true, true));
     }
 
     /** 指示器归属会话隔离：A 的 running/重试事件不能改动已切到 B 的指示器 */

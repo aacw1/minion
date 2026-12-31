@@ -21,7 +21,6 @@ import java.util.concurrent.locks.ReentrantLock;
 /**
  * 就地修改已有 Excel（.xlsx / .xls）：按 A1 地址改单元格、追加行、按需新建工作表。
  * 未修改的单元格/样式/公式/其它工作表原样保留；保存走同目录临时文件 + 原子替换。
- * 修改现有文件恒为高危操作（覆盖确认由 ConfirmGate 统一处理）。
  */
 public class ExcelEditTool extends ExcelTool {
 
@@ -36,7 +35,7 @@ public class ExcelEditTool extends ExcelTool {
                 + "（value 必须显式给出，null 表示清空）；append 是二维数组，追加到当前数据末行之后。"
                 + "单元格值与 ExcelWrite 相同（字符串/数字/布尔/公式/日期对象）。"
                 + "未修改的内容原样保留；autoWidth 默认 false（保留原列宽）。"
-                + "修改已有文件可能需确认；不支持 .xlsm（会丢宏）。";
+                + "不支持 .xlsm（会丢宏）。";
     }
 
     @Override
@@ -98,9 +97,6 @@ public class ExcelEditTool extends ExcelTool {
     }
 
     @Override
-    public boolean isHighRisk(JsonObject args) { return true; }
-
-    @Override
     public ToolResult execute(JsonObject args) {
         if (args == null || !args.has("path") || !args.get("path").isJsonPrimitive()) {
             return ToolResult.error("缺少 path 参数（字符串）");
@@ -121,9 +117,6 @@ public class ExcelEditTool extends ExcelTool {
         } catch (ExcelException e) {
             return ToolResult.error(e.getMessage());
         }
-        ToolResult guard = guardWrite(args, path);
-        if (guard != null) return guard;
-
         String sheetArg = args.get("sheet").getAsString().trim();
         boolean createSheet = args.has("createSheet") && !args.get("createSheet").isJsonNull()
                 && bool(args.get("createSheet"), false);

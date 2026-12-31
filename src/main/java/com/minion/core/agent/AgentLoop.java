@@ -17,7 +17,6 @@ import com.minion.core.tools.AskUserQuestionTool;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.ToolResult;
 import com.minion.core.tools.Workspace;
-import com.minion.core.tools.confirm.ConfirmGate;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,7 +35,6 @@ public class AgentLoop {
     /** 工具注册表（供 MCP 连接完成后的补注册：SessionManager 经会话句柄访问） */
     public ToolRegistry registry() { return registry; }
     private final SystemPromptBuilder promptBuilder;
-    private final ConfirmGate confirmGate;
     private final AgentUi ui;
     private ContextManager contextManager; // null = 不启用压缩；final 移除
     private final Workspace workspace;
@@ -69,8 +67,6 @@ public class AgentLoop {
     public int roundLimit = DEFAULT_ROUND_LIMIT;
     /** 瞬时错误长重试策略（429/超时/网络 5s、500 类 30s；墙钟总时长 12 分钟；测试可覆写小参数） */
     public RetryPolicy retryPolicy = RetryPolicy.transientErrors();
-    /** 工具空输出占位（配置 agent.emptyOutput.placeholder 注入；开启时成功空输出发「输出内容为空」占位） */
-    public boolean emptyOutputPlaceholder = false;
     /** 连续失败工具计数（成功即清零；注入提醒后重置） */
     private int consecutiveToolErrors = 0;
     public int threads = 4;
@@ -84,12 +80,11 @@ public class AgentLoop {
             new java.util.concurrent.atomic.AtomicInteger();
 
     public AgentLoop(LlmClient llm, ToolRegistry registry,
-                     SystemPromptBuilder promptBuilder, ConfirmGate confirmGate, AgentUi ui,
+                     SystemPromptBuilder promptBuilder, AgentUi ui,
                      ContextManager contextManager, Workspace workspace, Session session) {
         this.llm = llm;
         this.registry = registry;
         this.promptBuilder = promptBuilder;
-        this.confirmGate = confirmGate;
         this.ui = ui;
         this.contextManager = contextManager;
         this.workspace = workspace;
@@ -128,8 +123,7 @@ public class AgentLoop {
                     : session.sessionUuid + "-sub-" + no;
             LlmClient subLlm = new SessionScopedLlmClient(this.llm, subSessionId);
             SubAgentLoop sub = new SubAgentLoop(buildSystemPrompt(), desc, workspace.workDir(),
-                    subLlm, registry, confirmGate, ui, sessionTmpDir, no, session.usage);
-            sub.emptyOutputPlaceholder = emptyOutputPlaceholder; // 与主循环同开关（子 agent 同请求体风险）
+                    subLlm, registry, ui, sessionTmpDir, no, session.usage);
             sub.contextManager = buildSubContextManager(subLlm); // 子代理压缩接线（同用子代理 session-id）
             sub.roundLimit = roundLimit; // 与主代理同一预算（P2-3：子代理不再无上限）
             sub.stuckThreshold = ToolBatch.STUCK_THRESHOLD; // 与其他止损同阈值
@@ -784,7 +778,6 @@ public class AgentLoop {
     /** 主代理的工具批次上下文：并行池 + inFlight 登记，供 interrupt() 取消。 */
     private final class MainToolBatchContext implements ToolBatch.Context {
         @Override public ToolRegistry registry() { return registry; }
-        @Override public ConfirmGate confirmGate() { return confirmGate; }
         @Override public AgentUi ui() { return ui; }
         @Override public ExecutorService pool() { return pool; }
         @Override public List<Future<ToolResult>> inFlight() { return inFlight; }
@@ -794,7 +787,6 @@ public class AgentLoop {
         @Override public java.nio.file.Path outputDir() { return sessionTmpDirPath(); }
         @Override public ToolCallExecutor.Policy policy() { return ToolCallExecutor.ALLOW_ALL; }
         @Override public List<Message> messages() { return session.messages; }
-        @Override public boolean emptyOutputPlaceholder() { return emptyOutputPlaceholder; }
         @Override public void toolStarted() { activeTools.incrementAndGet(); }
         @Override public void toolFinished() { activeTools.decrementAndGet(); }
     }

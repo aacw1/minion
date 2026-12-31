@@ -34,7 +34,7 @@ public class ExcelToolTest {
     public void setUp() throws Exception {
         dir = Files.createTempDirectory("excel-tool-test");
         Workspace ws = new Workspace(dir.toString());
-        ctx = new ToolContext(ws, null, dir.resolve(".tmp").toString(), null);
+        ctx = new ToolContext(ws, dir.resolve(".tmp").toString());
         write = new ExcelWriteTool(ctx);
         read = new ExcelReadTool(ctx);
         edit = new ExcelEditTool(ctx);
@@ -265,28 +265,19 @@ public class ExcelToolTest {
         assertTrue(rr.output, rr.ok);
         assertTrue(rr.output.contains("hello"));
 
-        assertTrue("修改已有文件恒高危", edit.isHighRisk(new JsonObject()));
-        JsonObject newFile = new JsonObject();
-        newFile.addProperty("path", "new.xlsx");
-        assertFalse("新文件不触发覆盖确认", write.isHighRisk(newFile));
-        JsonObject existing = new JsonObject();
-        existing.addProperty("path", "create.xlsx");
-        assertTrue("覆盖已有文件触发确认", write.isHighRisk(existing));
     }
 
     @Test
-    public void outsidePathRejected() throws Exception {
+    public void outsidePathAllowed() throws Exception {
         Path outside = dir.getParent().resolve("outside-excel-" + System.nanoTime() + ".xlsx");
-        Files.write(outside, new byte[]{1, 2, 3});
         try {
             JsonObject w = writeArgs("../" + outside.getFileName(), sheet("x", new JsonArray()));
             ToolResult wr = write.execute(w);
-            assertFalse(wr.ok);
-            assertTrue(wr.output, wr.output.contains("工作路径之外"));
+            assertTrue(wr.output, wr.ok);
+            assertTrue(Files.exists(outside));
 
             ToolResult rr = read.execute(readArgs("../" + outside.getFileName()));
-            assertFalse(rr.ok);
-            assertTrue(rr.output, rr.output.contains("工作路径之外"));
+            assertTrue(rr.output, rr.ok);
         } finally {
             Files.deleteIfExists(outside);
         }

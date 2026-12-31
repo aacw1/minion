@@ -24,7 +24,7 @@ public class EventList {
     public enum Kind {
         USER_MESSAGE, USER_SUPPLEMENT, THINKING, CONTENT, TOOL_CALL, TOOL_RESULT,
         SUB_AGENT_START, SUB_AGENT_DONE, STATS, SYSTEM, ERROR, WARNING,
-        /** 回合引擎自动续跑提示（模型只输出正文且未调用工具/FinishTask）：显示为【系统】提示，
+        /** 回合引擎自动续跑提示（模型只输出正文且未调用工具/FinishTurn）：显示为【系统】提示，
          *  并作为流式回复的轮次边界（下一轮正文另起一段）。subAgentId 恒为 0。 */
         NUDGE,
         /** 界面用标记：历史重放时紧跟在「最终回答」的 CONTENT 之后（有正文且无 toolCalls 的

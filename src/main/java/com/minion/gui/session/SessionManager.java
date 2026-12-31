@@ -26,7 +26,7 @@ import com.minion.core.skills.SkillSet;
 import com.minion.core.storage.SessionStore;
 import com.minion.core.tools.BashTool;
 import com.minion.core.tools.EditTool;
-import com.minion.core.tools.FinishTaskTool;
+import com.minion.core.tools.FinishTurnTool;
 import com.minion.core.tools.GlobTool;
 import com.minion.core.tools.GrepTool;
 import com.minion.core.tools.ReadTool;
@@ -37,8 +37,6 @@ import com.minion.core.tools.WriteTool;
 import com.minion.core.tools.plugin.ToolContext;
 import com.minion.core.tools.plugin.ToolPlugin;
 import com.minion.core.tools.plugin.ToolPluginManager;
-import com.minion.core.tools.confirm.ConfirmGate;
-import com.minion.core.tools.confirm.ConfirmUi;
 import com.minion.gui.command.CommandDispatcher;
 
 import java.io.IOException;
@@ -54,7 +52,7 @@ import java.util.stream.Stream;
 
 /**
  * 会话外壳：每会话一个 AgentLoop + 独占工作线程（真并行）；
- * 每工作空间一套上下文（Workspace/SessionStore/ConfirmGate 空间级共享，
+ * 每工作空间一套上下文（Workspace/SessionStore 空间级共享，
  * ToolRegistry 每会话独立——AgentLoop 构造按名注册 TaskTool 绑定本会话 loop）；
  * 切换不打断后台运行，EventList 事件缓冲由 UI 重放。
  */
@@ -86,7 +84,6 @@ public class SessionManager {
     /** 删除工作空间时等待会话退出的总超时（秒）：AgentLoop 中断后走退出落盘路径，正常远快于此 */
     private static final long DELETE_TERMINATE_TIMEOUT_SECONDS = 5;
 
-    private final ConfirmUi confirmUi;
     private final Config config;
     private final Path jarDir;
     private final WorkspaceManager workspaces;
@@ -120,26 +117,21 @@ public class SessionManager {
         String name;
         final Workspace workspace;
         SessionStore store;
-        final ConfirmGate confirmGate;
-        final String skillsDir;
         /** 延迟恢复时由后台线程追加、FX 线程遍历/删除：用写时复制列表保证并发安全 */
         final List<SessionHandle> sessions = new java.util.concurrent.CopyOnWriteArrayList<SessionHandle>();
 
-        WorkspaceCtx(String name, Workspace workspace, SessionStore store,
-                     ConfirmGate confirmGate, String skillsDir) {
+        WorkspaceCtx(String name, Workspace workspace, SessionStore store) {
             this.name = name;
             this.workspace = workspace;
             this.store = store;
-            this.confirmGate = confirmGate;
-            this.skillsDir = skillsDir;
         }
     }
 
-    public SessionManager(ConfirmUi confirmUi, Config config, Path jarDir,
+    public SessionManager(Config config, Path jarDir,
                           WorkspaceManager workspaces, ModelManager models,
                           List<Skill> allSkills, ToolPluginManager plugins,
                           McpManager mcp) {
-        this(confirmUi, config, jarDir, workspaces, models, allSkills, plugins, mcp, false);
+        this(config, jarDir, workspaces, models, allSkills, plugins, mcp, false);
     }
 
     /**
@@ -148,11 +140,10 @@ public class SessionManager {
      *                      避免把按会话数线性增长的恢复成本压在首屏之前。
      *                      false = 同步恢复（单测/基准默认，行为与旧版一致）
      */
-    public SessionManager(ConfirmUi confirmUi, Config config, Path jarDir,
+    public SessionManager(Config config, Path jarDir,
                           WorkspaceManager workspaces, ModelManager models,
                           List<Skill> allSkills, ToolPluginManager plugins,
                           McpManager mcp, boolean deferRestore) {
-        this.confirmUi = confirmUi;
         this.config = config;
         this.jarDir = jarDir;
         this.workspaces = workspaces;
@@ -183,7 +174,7 @@ public class SessionManager {
         return currentWorkspaceName == null ? null : ctxByName.get(currentWorkspaceName);
     }
 
-    /** 只装工作空间上下文（Workspace/SessionStore/ConfirmGate），不恢复历史会话（毫秒级） */
+    /** 只装工作空间上下文（Workspace/SessionStore），不恢复历史会话（毫秒级） */
     private void buildWorkspaceContexts() {
         for (WorkspaceConfig w : workspaces.list()) {
             ctxByName.put(w.workSpaceName, buildCtx(w));
@@ -309,16 +300,13 @@ public class SessionManager {
                 LlmClient llm = scoped(newLlm(mc), s.sessionUuid);
                 ContextManager cm = new ContextManager(mc.maxContextTokens, llm,
                         TokenCounter.estimate(new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
-                                tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                                () -> true, () -> true, config.finishProtocolEnabled())
+                                tmpDirOf(meta.id).toString(), projSkills)
                                 .build(sk.skills)));
                 SessionController controller = new SessionController();
                 AgentLoop loop = new AgentLoop(llm, newRegistry(ctx, s.id),
                         new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
-                                tmpDirOf(meta.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                                () -> true, () -> true, config.finishProtocolEnabled()),
-                        ctx.confirmGate, controller, cm, ctx.workspace, s);
-                loop.emptyOutputPlaceholder = config.emptyOutputPlaceholder(); // 工具空输出占位开关注入
+                                tmpDirOf(meta.id).toString(), projSkills),
+                        controller, cm, ctx.workspace, s);
                 loop.setAllSkills(sk.skills); // 会话级快照：本会话独享、不可变
                 loop.setSessionStore(ctx.store); // 落盘接线：恢复后随每轮/退出兜底落盘
                 loop.setSessionTmpDir(tmpDirOf(meta.id).toString()); // 子代理报告落盘目录（会话 tmp；Task 2）
@@ -375,18 +363,10 @@ public class SessionManager {
     }
 
     private WorkspaceCtx buildCtx(WorkspaceConfig w) {
-        String skillsDir = WorkspacePaths.resolve(jarDir.toString(), config.skillsDir());
         Workspace workspace = new Workspace(w.workDir);
         String projSkills = WorkspacePaths.projectSkillsDir(w);
-        workspace.setExtraAllowedDirs(projSkills == null
-                ? new ArrayList<String>() : java.util.Collections.singletonList(projSkills));
-        // 会话存储目录只读放行：模型可 Read/Grep/Glob 会话落盘文件；写入仍受守卫拒绝（只读语义）
-        workspace.setExtraReadDirs(java.util.Collections.singletonList(
-                WorkspaceManager.sessionDirFor(jarDir, w.workSpaceName).toString()));
-        ConfirmGate gate = new ConfirmGate(config, confirmUi);
         return new WorkspaceCtx(w.workSpaceName, workspace,
-                new SessionStore(WorkspaceManager.sessionDirFor(jarDir, w.workSpaceName)),
-                gate, skillsDir);
+                new SessionStore(WorkspaceManager.sessionDirFor(jarDir, w.workSpaceName)));
     }
 
     /** 会话临时目录：jarDir/.session/tmp/<sessionId>（工具落盘与模型临时文件统一位置） */
@@ -414,21 +394,19 @@ public class SessionManager {
      */
     private ToolRegistry newRegistry(WorkspaceCtx ctx, String sessionId) {
         ToolRegistry registry = new ToolRegistry();
-        String skillsDir = ctx.skillsDir;
         Workspace workspace = ctx.workspace;
-        ConfirmGate gate = ctx.confirmGate;
         String tmpDir = tmpDirOf(sessionId).toString();
-        registry.register(new ReadTool(workspace, skillsDir, tmpDir, gate));
-        registry.register(new WriteTool(workspace, skillsDir, tmpDir, gate));
-        registry.register(new EditTool(workspace, skillsDir, tmpDir, gate));
-        registry.register(new GlobTool(workspace, skillsDir, tmpDir, gate));
-        registry.register(new GrepTool(workspace, skillsDir, tmpDir, gate));
+        registry.register(new ReadTool(workspace));
+        registry.register(new WriteTool(workspace));
+        registry.register(new EditTool(workspace));
+        registry.register(new GlobTool(workspace));
+        registry.register(new GrepTool(workspace, tmpDir));
         registry.register(new BashTool(workspace, tmpDirOf(sessionId)));
-        if (config.finishProtocolEnabled()) registry.register(new FinishTaskTool());
+        registry.register(new FinishTurnTool());
         // 可插拔工具：无条件注册并打插件标签，可见性交给 gate 在 schemas()/get() 时判定
         // （拉模式——改开关无需遍历会话，AgentLoop 下一轮 registry.schemas() 自动生效）
         if (plugins != null) {
-            ToolContext tc = new ToolContext(workspace, skillsDir, tmpDir, gate);
+            ToolContext tc = new ToolContext(workspace, tmpDir);
             for (ToolPlugin p : plugins.plugins()) {
                 for (Tool t : p.createTools(tc)) registry.register(p.id(), t);
             }
@@ -505,16 +483,13 @@ public class SessionManager {
         String projSkills = projectSkillsDirOf(currentWorkspaceName);
         ContextManager cm = new ContextManager(mc.maxContextTokens, llm,
                 TokenCounter.estimate(new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
-                        tmpDirOf(s.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                        () -> true, () -> true, config.finishProtocolEnabled())
+                        tmpDirOf(s.id).toString(), projSkills)
                         .build(sk.skills)));
         SessionController controller = new SessionController();
         AgentLoop loop = new AgentLoop(llm, newRegistry(ctx, s.id),
                 new SystemPromptBuilder(mdAbs, ctx.workspace.workDir(),
-                        tmpDirOf(s.id).toString(), config.emptyOutputPlaceholder(), projSkills,
-                        () -> true, () -> true, config.finishProtocolEnabled()),
-                ctx.confirmGate, controller, cm, ctx.workspace, s);
-        loop.emptyOutputPlaceholder = config.emptyOutputPlaceholder(); // 工具空输出占位开关注入
+                        tmpDirOf(s.id).toString(), projSkills),
+                controller, cm, ctx.workspace, s);
         loop.setAllSkills(sk.skills);   // 会话级快照：本会话独享、不可变
         loop.setSessionStore(ctx.store); // 落盘接线：每轮/退出兜底落盘生效
         loop.setSessionTmpDir(tmpDirOf(s.id).toString()); // 子代理报告落盘目录（会话 tmp；Task 2）
@@ -761,7 +736,7 @@ public class SessionManager {
     /**
      * 重命名：配置迁移 + 会话目录迁移（WorkspaceManager.rename 内部完成）+ ctx 换键 + 当前名同步
      * + 全部会话 workspaceName 同步（否则 activateSession 守卫「非当前空间不激活」拒绝页签切换、
-     * send/persist 按旧名查 ctx 落空）+ store 与只读放行目录重建指向新目录。false=新名非法/重名
+     * send/persist 按旧名查 ctx 落空）+ store 重建指向新目录。false=新名非法/重名
      */
     public boolean renameWorkspace(String oldName, String newName) {
         if (!workspaces.rename(oldName, newName)) return false;
@@ -771,8 +746,6 @@ public class SessionManager {
         ctxByName.put(newName, ctx);
         Path newSessionDir = WorkspaceManager.sessionDirFor(jarDir, newName);
         ctx.store = new SessionStore(newSessionDir); // 目录已迁移，store 跟随
-        ctx.workspace.setExtraReadDirs(              // 只读放行目录同步新路径（防旧目录复活）
-                java.util.Collections.singletonList(newSessionDir.toString()));
         for (SessionHandle h : ctx.sessions) {
             h.workspaceName = newName;
             // AgentLoop 捕获的是 SessionStore 对象而非 ctx 的间接引用；不替换的话，
@@ -793,9 +766,9 @@ public class SessionManager {
 
     /**
      * 修改工作空间：配置落盘 + workDir 热更新（所有会话共享同一 workspace 实例，
-     * setWorkDir 后下一轮工具调用即按新根守卫，无需重启）；projectMd 对新会话生效（运行中会话
-     * 的 system prompt 在创建时构建，不热换）。技能放行目录同样按新配置刷新，
-     * 但已存活会话的技能快照与提示词不刷新（新会话才用新配置）。
+     * setWorkDir 后下一轮工具调用即使用新的初始目录，无需重启）；projectMd 对新会话生效
+     * （运行中会话的 system prompt 在创建时构建，不热换）。已存活会话的技能快照与提示词不刷新
+     * （新会话才用新配置）。
      * false = 空间不存在或项目路径为空（core 已拒绝，此处不产生任何副作用）。
      */
     public boolean updateWorkspace(String name, String workDir, String projectMd, String projectSkillsDir) {
@@ -804,9 +777,6 @@ public class SessionManager {
         WorkspaceCtx ctx = ctxByName.get(name);
         if (ctx == null) return true;
         ctx.workspace.setWorkDir(workDir);
-        String abs = projectSkillsDirOf(name);   // 按更新后的配置重新解析
-        ctx.workspace.setExtraAllowedDirs(abs == null
-                ? new ArrayList<String>() : java.util.Collections.singletonList(abs));
         return true;
     }
 

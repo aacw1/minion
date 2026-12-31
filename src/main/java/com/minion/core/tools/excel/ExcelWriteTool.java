@@ -29,7 +29,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 新建/覆盖 .xlsx 工作簿：多工作表、表头样式、列宽、公式与日期单元格。
- * 覆盖已存在文件属高危操作；写入先落同目录临时文件再原子替换，失败不破坏原文件。
+ * 写入先落同目录临时文件再原子替换，失败不破坏原文件。
  */
 public class ExcelWriteTool extends ExcelTool {
 
@@ -47,7 +47,7 @@ public class ExcelWriteTool extends ExcelTool {
                 + "编号/前导零/超长数字请用字符串写入（数字会按 Excel 数值精度存储）。"
                 + "header 默认 true（首行加粗浅灰、冻结首行）；autoWidth 默认 true。"
                 + "公式会计算缓存值，生成后可直接用 ExcelRead 读取。"
-                + "只支持 .xlsx（不写 .xls/.xlsm）；覆盖已有文件可能需确认。"
+                + "只支持 .xlsx（不写 .xls/.xlsm）。"
                 + "上限：" + ExcelSupport.MAX_WRITE_ROWS + " 行/表、"
                 + ExcelSupport.MAX_WRITE_COLS + " 列/表、"
                 + ExcelSupport.MAX_WRITE_CELLS + " 单元格/次。";
@@ -110,13 +110,6 @@ public class ExcelWriteTool extends ExcelTool {
     }
 
     @Override
-    public boolean isHighRisk(JsonObject args) {
-        if (args == null || !args.has("path")) return false;
-        Path p = resolvePath(args.get("path").getAsString());
-        return p != null && Files.exists(p);
-    }
-
-    @Override
     public ToolResult execute(JsonObject args) {
         if (args == null || !args.has("path") || !args.get("path").isJsonPrimitive()) {
             return ToolResult.error("缺少 path 参数（字符串）");
@@ -135,9 +128,6 @@ public class ExcelWriteTool extends ExcelTool {
             return ToolResult.error(e.getMessage());
         }
         if (Files.isDirectory(path)) return ToolResult.error("目标是目录，无法写入: " + path);
-        ToolResult guard = guardWrite(args, path);
-        if (guard != null) return guard;
-
         JsonArray sheets = args.getAsJsonArray("sheets");
         if (sheets.size() == 0) return ToolResult.error("sheets 至少需要一个工作表");
         if (sheets.size() > ExcelSupport.MAX_WRITE_SHEETS) {

@@ -14,7 +14,7 @@ public class SshConnection {
     public String user = "";
     /** 认证方式=密码时使用；保存不 trim（首尾空格可能是密码一部分） */
     public String password = "";
-    /** 认证方式=私钥时使用；绝对路径或相对工作区路径 */
+    /** 认证方式=私钥时使用；绝对路径或相对会话当前目录 */
     public String privateKeyPath = "";
     /** 私钥口令，可空 */
     public String passphrase = "";

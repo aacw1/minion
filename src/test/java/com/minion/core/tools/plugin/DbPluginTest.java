@@ -113,7 +113,7 @@ public class DbPluginTest {
     @Test
     public void createsSingleToolNamedByType() {
         DbConfig c = new DbConfig();
-        ToolContext ctx = new ToolContext(new Workspace("."), "./skills", null, null);
+        ToolContext ctx = new ToolContext(new Workspace("."), null);
         List<Tool> tools = plugin(DbType.MYSQL, c, null).createTools(ctx);
         assertEquals(1, tools.size());
         assertEquals("DbMysql", tools.get(0).name());

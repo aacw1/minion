@@ -91,7 +91,7 @@ public class FakeLlmClient implements LlmClient {
         turns.add(new ScriptedTurn(toolCalls, content, thinking));
     }
 
-    /** 同一轮响应既有正文又有工具调用（例如 最终答复 + FinishTask）：先 onContent 再 onFinish(toolCalls) */
+    /** 同一轮响应既有正文又有工具调用（例如 最终答复 + FinishTurn）：先 onContent 再 onFinish(toolCalls) */
     public void addTurnWithContentAndTools(List<ToolCall> toolCalls, String content) {
         ScriptedTurn t = new ScriptedTurn(toolCalls, content);
         t.streamContentWithTools = true;

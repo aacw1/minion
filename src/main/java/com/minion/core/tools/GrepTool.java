@@ -1,7 +1,6 @@
 package com.minion.core.tools;
 
 import com.google.gson.JsonObject;
-import com.minion.core.tools.confirm.ConfirmGate;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -9,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.regex.Pattern;
@@ -31,29 +29,21 @@ public class GrepTool implements Tool {
     static final int BINARY_PROBE_BYTES = 8192;
 
     private final Workspace workspace;
-    private final String skillsDir;
     /** 会话临时目录（jarDir/.session/tmp/<sessionId>；null = 落盘降级） */
     private final Path tmpDir;
-    private final ConfirmGate confirm;
     /** 遍历预算工厂（单测注入小预算；默认 {@link WalkBudget#defaults()}） */
     java.util.function.Supplier<WalkBudget> budgetFactory =
             new java.util.function.Supplier<WalkBudget>() {
                 @Override public WalkBudget get() { return WalkBudget.defaults(); }
             };
 
-    public GrepTool(Workspace workspace) { this(workspace, null); }
-
-    public GrepTool(Workspace workspace, String skillsDir) { this(workspace, skillsDir, null); }
-
-    public GrepTool(Workspace workspace, String skillsDir, ConfirmGate confirm) {
-        this(workspace, skillsDir, null, confirm);
+    public GrepTool(Workspace workspace) {
+        this(workspace, (String) null);
     }
 
-    public GrepTool(Workspace workspace, String skillsDir, String tmpDir, ConfirmGate confirm) {
+    public GrepTool(Workspace workspace, String tmpDir) {
         this.workspace = workspace;
-        this.skillsDir = skillsDir;
-        this.tmpDir = tmpDir == null ? null : Paths.get(tmpDir);
-        this.confirm = confirm;
+        this.tmpDir = tmpDir == null || tmpDir.trim().isEmpty() ? null : java.nio.file.Paths.get(tmpDir);
     }
 
     @Override
@@ -89,14 +79,9 @@ public class GrepTool implements Tool {
             return ToolResult.error("正则语法错误: " + e.getMessage());
         }
         String start = args.has("path") ? args.get("path").getAsString() : ".";
-        final Path root = PathsGuard.resolve(workspace.cwd().toString(), start);
+        final Path root = workspace.resolve(start);
         if (!Files.exists(root)) return ToolResult.error("路径不存在: " + root);
-        ToolResult guard = PathsGuard.errorIfOutsideRead(workspace, skillsDir,
-                tmpDir == null ? null : tmpDir.toString(), root);
-        if (guard != null) {
-            if (confirm == null || !confirm.checkReadOutside(this, args, root.toString())) return guard;
-        }
-        // 结果路径格式：cwd 内输出相对路径（模型可直接 Read）；cwd 外（技能目录等）输出绝对路径
+        // 结果路径格式：cwd 内输出相对路径（模型可直接 Read）；cwd 外输出绝对路径
         final Path rootAbs = workspace.cwd().toAbsolutePath().normalize();
         final boolean rootInWork = root.toAbsolutePath().normalize().startsWith(rootAbs);
         final int max;

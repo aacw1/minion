@@ -71,8 +71,6 @@ public class DocxReadTool extends DocxTool {
         return schema;
     }
 
-    @Override public boolean isHighRisk(JsonObject args) { return false; }
-
     @Override
     public ToolResult execute(JsonObject args) {
         if (args == null || !args.has("path") || !args.get("path").isJsonPrimitive()) {
@@ -90,9 +88,6 @@ public class DocxReadTool extends DocxTool {
         } catch (DocxException e) {
             return ToolResult.error(e.getMessage());
         }
-        ToolResult guard = guardRead(args, p);
-        if (guard != null) return guard;
-
         int maxChars;
         boolean includeHeaderFooter;
         try {

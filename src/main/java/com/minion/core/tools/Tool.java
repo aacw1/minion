@@ -7,5 +7,4 @@ public interface Tool {
     String description();
     JsonObject schema();
     ToolResult execute(JsonObject args) throws Exception;
-    default boolean isHighRisk(JsonObject args) { return false; }
 }

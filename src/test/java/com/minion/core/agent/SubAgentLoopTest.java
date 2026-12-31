@@ -10,11 +10,8 @@ import com.minion.core.llm.Message;
 import com.minion.core.llm.SessionScopedLlmClient;
 import com.minion.core.llm.ToolCall;
 import com.minion.core.llm.UsageTracker;
-import com.minion.core.tools.confirm.ConfirmGate;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.Workspace;
-import com.minion.core.tools.confirm.ConfirmUi;
-import com.minion.core.tools.confirm.FakeConfirmUi;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -38,8 +35,6 @@ public class SubAgentLoopTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         // 子 agent 无 task 工具
         assertNull(registry.get("task"));
-        FakeConfirmUi confirmUi = new FakeConfirmUi(ConfirmUi.Decision.APPROVE);
-        ConfirmGate confirm = new ConfirmGate(config, confirmUi);
         RecordingUi ui = new RecordingUi();
 
         // 子 agent 内部：工具调用一轮（带 thinking）→ 总结
@@ -51,7 +46,7 @@ public class SubAgentLoopTest {
         llm.addTurn("子任务结果：完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui, null, 1);
+                tmp.getRoot().getPath(), llm, registry, ui, null, 1);
         String result = sub.run();
         assertEquals("子任务结果：完成", result);
         // 子 agent 请求 = [system, user(任务描述)]
@@ -92,11 +87,10 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         ContextManager cm = new ContextManager(1200, llm, 0); // 阈值 828、门槛 60、预算 240、危险区 1020
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.contextManager = cm;
         Message pin = Message.user(ascii(3000)); // 750 token
         pin.pinned = true;
@@ -137,11 +131,10 @@ public class SubAgentLoopTest {
         llm.compressResult = "【摘要】子代理历史";
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         ContextManager cm = new ContextManager(50, llm, 0);
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.contextManager = cm;
         sub.retryPolicy = new RetryPolicy(10, 10, 60000);
         for (int i = 0; i < 4; i++) { // 8 组历史 = 48 token
@@ -185,11 +178,10 @@ public class SubAgentLoopTest {
         llm.compressResult = "【摘要】要点";
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         ContextManager cm = new ContextManager(1200, llm, 0); // 危险区 1020
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.contextManager = cm;
         Message pin = Message.user(ascii(3000)); // 750 + 4 开销 = 754 token（不进原子组）
         pin.pinned = true;
@@ -226,7 +218,6 @@ public class SubAgentLoopTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         AgentLoop loop = new AgentLoop(new FakeLlmClient(), registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE)),
                 new RecordingUi(), null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
@@ -242,12 +233,10 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        FakeConfirmUi confirmUi = new FakeConfirmUi(ConfirmUi.Decision.APPROVE);
-        ConfirmGate confirm = new ConfirmGate(config, confirmUi);
         RecordingUi ui = new RecordingUi();
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
@@ -302,7 +291,6 @@ public class SubAgentLoopTest {
         // 构造 AgentLoop 让 registry 真实含 task（生产中即此状态）
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE)),
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
@@ -315,7 +303,7 @@ public class SubAgentLoopTest {
         llm.addTurnWithTools(Collections.singletonList(tc), null);
         llm.addTurn("只做了自己的事");
         SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(), llm, registry,
-                new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE)), ui, null, 1);
+                ui, null, 1);
         assertEquals("只做了自己的事", sub.run());
         // 防御拦截：task 调用作为错误 tool 结果回传（子代理通道）
         assertTrue(ui.subToolResults.contains("1:task"));
@@ -336,7 +324,6 @@ public class SubAgentLoopTest {
         registry.register(new com.minion.core.tools.example.ExampleTool());
         llm.addTurn("直接回答");
         SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(), llm, registry,
-                new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE)),
                 new RecordingUi());
         assertEquals("直接回答", sub.run());
     }
@@ -347,17 +334,15 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        FakeConfirmUi confirmUi = new FakeConfirmUi(ConfirmUi.Decision.APPROVE);
-        ConfirmGate confirm = new ConfirmGate(config, confirmUi);
         RecordingUi ui = new RecordingUi();
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.setSubAgentRunner(args ->
                 new SubAgentLoop("sys", args.get("description").getAsString(),
-                        tmp.getRoot().getPath(), llm, registry, confirm, ui).run());
+                        tmp.getRoot().getPath(), llm, registry, ui).run());
 
         com.minion.core.tools.TaskTool task = new com.minion.core.tools.TaskTool(loop);
         llm.addTurn("子agent结果");
@@ -375,8 +360,6 @@ public class SubAgentLoopTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         registry.register(new com.minion.core.tools.AskUserQuestionTool(new RecordingUi()));
-        FakeConfirmUi confirmUi = new FakeConfirmUi(ConfirmUi.Decision.APPROVE);
-        ConfirmGate confirm = new ConfirmGate(config, confirmUi);
         RecordingUi ui = new RecordingUi();
 
         com.minion.core.llm.ToolCall tc = new com.minion.core.llm.ToolCall();
@@ -387,7 +370,7 @@ public class SubAgentLoopTest {
         llm.addTurn("子任务完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui, null, 1);
+                tmp.getRoot().getPath(), llm, registry, ui, null, 1);
         sub.run();
         // schema 已剔除（模型不可见）
         for (com.google.gson.JsonObject s : llm.requests.get(0).tools) {
@@ -408,13 +391,11 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        FakeConfirmUi confirmUi = new FakeConfirmUi(ConfirmUi.Decision.APPROVE);
-        ConfirmGate confirm = new ConfirmGate(config, confirmUi);
         RecordingUi ui = new RecordingUi();
         // 构造 AgentLoop 让 registry 真实含 Skill（生产中即此状态）
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
 
@@ -426,7 +407,7 @@ public class SubAgentLoopTest {
         llm.addTurn("子任务完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui, null, 1);
+                tmp.getRoot().getPath(), llm, registry, ui, null, 1);
         sub.run();
         // schema 已剔除（模型不可见）
         for (com.google.gson.JsonObject s : llm.requests.get(0).tools) {
@@ -449,11 +430,10 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.session().todos.replace(Collections.singletonList(new TodoList.TodoItem("主任务", true)));
@@ -466,7 +446,7 @@ public class SubAgentLoopTest {
         llm.addTurn("子任务完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui, null, 1);
+                tmp.getRoot().getPath(), llm, registry, ui, null, 1);
         sub.run();
         for (com.google.gson.JsonObject s : llm.requests.get(0).tools) {
             String name = s.getAsJsonObject("function").get("name").getAsString();
@@ -491,12 +471,10 @@ public class SubAgentLoopTest {
         FakeLlmClient newLlm = new FakeLlmClient();  // setLlm 切换后的模型（事故中的 qwen）
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        FakeConfirmUi confirmUi = new FakeConfirmUi(ConfirmUi.Decision.APPROVE);
-        ConfirmGate confirm = new ConfirmGate(config, confirmUi);
         RecordingUi ui = new RecordingUi();
         AgentLoop loop = new AgentLoop(oldLlm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null,
+                ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
@@ -529,15 +507,13 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        FakeConfirmUi confirmUi = new FakeConfirmUi(ConfirmUi.Decision.APPROVE);
-        ConfirmGate confirm = new ConfirmGate(config, confirmUi);
         RecordingUi ui = new RecordingUi();
 
         llm.addTurnThrow(new LlmException(LlmException.Type.RATE_LIMIT, "请求过于频繁(429)", true));
         llm.addTurn("子任务结果：完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 10, 60000); // 测试短退避
         String result = sub.run();
         assertEquals("子任务结果：完成", result);
@@ -558,14 +534,12 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         llm.addTurnThrow(new LlmException(LlmException.Type.RATE_LIMIT, "请求过于频繁(429)", true));
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 20, 50); // 快速耗尽
         long start = System.currentTimeMillis();
         String result = sub.run();
@@ -587,8 +561,6 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         llm.addTurnThrow(new LlmException(LlmException.Type.RATE_LIMIT, "请求过于频繁(429)", true));
@@ -596,7 +568,7 @@ public class SubAgentLoopTest {
                 "网络错误: no-host.invalid（域名无法解析，请检查设置中的 API 地址）", false));
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 20, 60000);
         String result = sub.run();
         // 永久性网络错误：不继续退避，立即失败返回，错误文案准确（非"429 重试超时"）
@@ -617,15 +589,13 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         llm.addTurnThrow(new LlmException(LlmException.Type.TIMEOUT, "请求超时：60 秒内未收到模型输出", true));
         llm.addTurn("子任务结果：完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 10, 60000);
         String result = sub.run();
         assertEquals("子任务结果：完成", result);
@@ -642,15 +612,13 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         llm.addTurnPartialThenThrow("半截正文",
                 new LlmException(LlmException.Type.NETWORK, "网络错误: Connection reset", true));
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 10, 60000);
         sub.run();
         assertEquals(1, llm.requests.size());
@@ -669,14 +637,12 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         llm.addTurnThrow(new LlmException(LlmException.Type.TIMEOUT, "请求超时", true));
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 10, 50);
         String result = sub.run();
         assertEquals(2, ui.subNotices.size());
@@ -693,15 +659,13 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         llm.addTurnThrow(new LlmException(LlmException.Type.RATE_LIMIT, "请求过于频繁(429)", true));
         llm.addTurnError("连接中断"); // 重试请求：streamChat 正常返回但 handler 走 onError 回调
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 10, 60000); // 测试短退避
         String result = sub.run();
         assertEquals(2, llm.requests.size()); // 原始请求 + 1 次重试
@@ -722,15 +686,13 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         llm.addTurnThrow(LlmException.of(500, "{\"error\":\"internal\"}"));
         llm.addTurn("子任务结果：完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 10, 60000); // 测试短固定间隔
         String result = sub.run();
         assertEquals("子任务结果：完成", result);
@@ -748,15 +710,13 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         llm.addTurnThrow(LlmException.of(503, "unavailable"));
         llm.addTurn("子任务结果：完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 10, 60000);
         String result = sub.run();
         assertEquals("子任务结果：完成", result);
@@ -774,8 +734,6 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         String raw = "{\"error\":{\"code\":\"UnavailableError\",\"message\":\"连接API网关错误\",\"type\":\"server_error\"}}";
         llm.addTurnThrow(new LlmException(LlmException.Type.SERVER_ERROR,
@@ -783,7 +741,7 @@ public class SubAgentLoopTest {
         llm.addTurn("子任务结果：完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 1234, 60000); // LONG 用可辨认值
         String result = sub.run();
         assertEquals("子任务结果：完成", result);
@@ -802,8 +760,6 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
                 + "\"message\":\"当前模型服务拥挤，响应超时，请稍后再试!\",\"type\":\"server_error\"}}";
@@ -811,7 +767,7 @@ public class SubAgentLoopTest {
                 "服务异常: 当前模型服务拥挤，响应超时，请稍后再试!", true, 0, raw));
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 20, 50);
         String result = sub.run();
         assertEquals(2, ui.subNotices.size()); // 进入重试提示 + 耗尽提示
@@ -831,8 +787,6 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config,
-                new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         llm.addTurnThrow(LlmException.of(429, null));
@@ -841,7 +795,7 @@ public class SubAgentLoopTest {
         llm.addTurn("子任务结果：完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
-                tmp.getRoot().getPath(), llm, registry, confirm, ui);
+                tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 10, 60000);
         String result = sub.run();
         assertEquals("子任务结果：完成", result);
@@ -863,13 +817,12 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         llm.addTurn("调研结论：ok");
 
         java.nio.file.Path reportDir = tmp.newFolder("tmp-session").toPath();
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, reportDir.toString(), 3);
+                llm, registry, ui, reportDir.toString(), 3);
         String result = sub.run();
 
         assertTrue("返回应含完整正文", result.startsWith("调研结论：ok"));
@@ -894,7 +847,6 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         StringBuilder big = new StringBuilder();
         for (int i = 0; i < 9000; i++) big.append('x');
@@ -902,7 +854,7 @@ public class SubAgentLoopTest {
 
         java.nio.file.Path reportDir = tmp.newFolder("tmp-session").toPath();
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "长报告", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, reportDir.toString(), 1);
+                llm, registry, ui, reportDir.toString(), 1);
         String result = sub.run();
 
         assertTrue("头部 8000 字符保留", result.startsWith(big.substring(0, 8000)));
@@ -923,13 +875,12 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         llm.addTurn("短报告");
 
         java.nio.file.Path notADir = tmp.newFile("not-a-dir").toPath();
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, notADir.toString(), 0);
+                llm, registry, ui, notADir.toString(), 0);
         String result = sub.run();
 
         assertTrue(result.startsWith("短报告"));
@@ -943,12 +894,11 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         llm.addTurn("短报告");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui); // 旧构造器
+                llm, registry, ui); // 旧构造器
         assertEquals("短报告", sub.run());
     }
 
@@ -959,13 +909,12 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         llm.addTurn("");
 
         java.nio.file.Path reportDir = tmp.newFolder("tmp-session").toPath();
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, reportDir.toString(), 2);
+                llm, registry, ui, reportDir.toString(), 2);
         String result = sub.run();
 
         // 数据异常（空报告）自动继续 2 次仍空 → 失败返回；空报告不落盘
@@ -983,14 +932,13 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         // 脚本只放一轮：后续请求会重复最后一轮（FakeLlmClient 语义）→ 连续 3 次都是灵豆限额
         llm.addTurnQuota("RateLimitError", "流量控制###灵豆达到限额");
 
         java.nio.file.Path reportDir = tmp.newFolder("quota-session").toPath();
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, reportDir.toString(), 2);
+                llm, registry, ui, reportDir.toString(), 2);
         String result = sub.run();
 
         assertEquals("子代理失败: 灵豆达到限额", result);
@@ -1012,11 +960,10 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         java.nio.file.Path reportDir = tmp.newFolder("tmp-session").toPath();
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, reportDir.toString(), 1);
+                llm, registry, ui, reportDir.toString(), 1);
         String result;
         Thread.currentThread().interrupt(); // 模拟主循环 interrupt() 已取消该子代理
         try {
@@ -1042,17 +989,15 @@ public class SubAgentLoopTest {
         llm.compressResult = "【摘要】子代理历史";
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         llm.addTurn("压缩后继续完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
-        // 子代理压缩器：同参数 + 子代理定制指令。max=200（阈值 138、保留区预算 0.2001×max = 40）：
-        // system 34 + 任务提示词 9 + 12 轮小消息 144 = 187 ≥ 阈值 138 触发压缩；保留区预算 40 → 最近 6 组 36，
-        // 压后 = 34 + 9 + 摘要 17 + 36 = 96 < 138 → 真能降到阈值下
+                llm, registry, ui, null, 1);
+        // 子代理压缩器：同参数 + 子代理定制指令。max=240（阈值 165.6、保留区预算 0.2001×max = 48）：
+        // 含 FinishTurn 的 system + 任务提示词 + 12 轮小消息已超阈值；压后保留区组更少，能降到阈值下。
         sub.contextManager = new com.minion.core.context.ContextManager(
-                200, llm, 0, com.minion.core.context.ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
+                240, llm, 0, com.minion.core.context.ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
         for (int i = 0; i < 12; i++) { // 12 组历史（保底 4 组：12 组中至少 8 组可压）
             sub.messages().add(Message.user("步骤" + i));
             sub.messages().add(Message.assistant("结论" + i));
@@ -1091,11 +1036,10 @@ public class SubAgentLoopTest {
         llm.compressResult = "【摘要】子代理历史";
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         ContextManager cm = new ContextManager(200000, llm, 0);
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.contextManager = cm;
         sub.retryPolicy = new RetryPolicy(10, 10, 60000);
         for (int i = 0; i < 3; i++) sub.messages().add(Message.user("H" + i + ascii(180000))); // 每组 ≈45k
@@ -1129,11 +1073,10 @@ public class SubAgentLoopTest {
                 new SessionScopedLlmClient(raw, "uuid-main-sub-1");
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                scoped, registry, confirm, ui, null, 1);
+                scoped, registry, ui, null, 1);
         sub.retryPolicy = new RetryPolicy(5, 5, 1000); // 重试用小参数
         // 选足够大的窗口：触发压缩，但压后能降到硬闸以下，后续请求仍会发出用于验证 session-id。
         sub.contextManager = new ContextManager(300, scoped, 0, ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
@@ -1164,11 +1107,10 @@ public class SubAgentLoopTest {
         llm.throwOnCompleteChat = true; // 压缩请求异常（不可重试）
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.contextManager = new com.minion.core.context.ContextManager(
                 50, llm, 0, com.minion.core.context.ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
         for (int i = 0; i < 4; i++) {
@@ -1193,11 +1135,10 @@ public class SubAgentLoopTest {
         llm.compressResult = ""; // 恒空摘要 → 恒 EMPTY_RESPONSE（可重试），重试至墙钟耗尽
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.retryPolicy = new RetryPolicy(10, 10, 50); // 小参数快速耗尽（防真等）
         sub.contextManager = new com.minion.core.context.ContextManager(
                 50, llm, 0, com.minion.core.context.ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
@@ -1237,11 +1178,10 @@ public class SubAgentLoopTest {
         InterruptingLlm llm = new InterruptingLlm();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.retryPolicy = new RetryPolicy(10, 10, 50); // 小参数：等待切片 10ms（中断检查立即可达）
         sub.contextManager = new com.minion.core.context.ContextManager(
                 50, llm, 0, com.minion.core.context.ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
@@ -1270,12 +1210,11 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         llm.addTurn("完成");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.messages().add(Message.user("很多历史")); // 即便消息多也不判断
         String result = sub.run();
 
@@ -1291,12 +1230,11 @@ public class SubAgentLoopTest {
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         com.minion.core.context.ContextManager cm =
                 new com.minion.core.context.ContextManager(50, llm, 0);
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, cm, new Workspace(tmp.getRoot().getPath()),
+                ui, cm, new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
 
         com.minion.core.context.ContextManager sub = loop.buildSubContextManager();
@@ -1307,7 +1245,7 @@ public class SubAgentLoopTest {
 
         AgentLoop noCm = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null, new Workspace(tmp.getRoot().getPath()),
+                ui, null, new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         assertNull("主未启用压缩时子代理不压缩", noCm.buildSubContextManager());
     }
@@ -1320,10 +1258,9 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         RecordingUi ui = new RecordingUi();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         AgentLoop loop = new AgentLoop(llm, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
-                confirm, ui, null, new Workspace(tmp.getRoot().getPath()),
+                ui, null, new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         com.minion.core.tools.TaskTool tool = new com.minion.core.tools.TaskTool(loop);
         JsonObject props = tool.schema().getAsJsonObject("properties");
@@ -1345,7 +1282,6 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         StringBuilder big = new StringBuilder();
         for (int i = 0; i < 7999; i++) big.append('x');
@@ -1354,7 +1290,7 @@ public class SubAgentLoopTest {
 
         java.nio.file.Path reportDir = tmp.newFolder("tmp-session").toPath();
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "长报告", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, reportDir.toString(), 1);
+                llm, registry, ui, reportDir.toString(), 1);
         String result = sub.run();
 
         String head = result.substring(0, result.indexOf('\n'));
@@ -1380,8 +1316,7 @@ public class SubAgentLoopTest {
         llm.addTurnWithToolsAndFinish(Collections.singletonList(tc), null, "stop");
         llm.addTurn("完成");
         SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
-                llm, registry, new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE)),
-                ui, null, 1);
+                llm, registry, ui, null, 1);
         assertEquals("完成", sub.run());
         assertTrue("工具应执行: " + ui.subToolCalls, ui.subToolCalls.contains("1:example"));
     }
@@ -1392,13 +1327,12 @@ public class SubAgentLoopTest {
         Config config = Config.load(tmp.getRoot().toPath());
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         llm.addTurnWithTools(null, "", "只想不写");
         llm.addTurn("子任务完成");
 
         SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         String r = sub.run();
 
         assertEquals("子任务完成", r);
@@ -1422,13 +1356,12 @@ public class SubAgentLoopTest {
         Config config = Config.load(tmp.getRoot().toPath());
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         UsageTracker tracker = new UsageTracker();
         llm.addTurn("报告");
 
         SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1, tracker);
+                llm, registry, ui, null, 1, tracker);
         assertEquals("报告", sub.run());
         assertEquals(10, tracker.sessionInput());  // FakeLlmClient: inputTokens=10
         assertEquals(5, tracker.sessionOutput());  // FakeLlmClient: outputTokens=5
@@ -1441,7 +1374,6 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new com.minion.core.tools.example.ExampleTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         ToolCall tc = new ToolCall();
         tc.id = "s1";
@@ -1450,7 +1382,7 @@ public class SubAgentLoopTest {
         llm.addTurnWithTools(Collections.singletonList(tc), null);
 
         SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.roundLimit = 1;
         String r = sub.run();
 
@@ -1466,7 +1398,6 @@ public class SubAgentLoopTest {
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
         registry.register(new AgentLoopTest.FailingTool());
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         ToolCall tc = new ToolCall();
         tc.id = "s1";
@@ -1477,7 +1408,7 @@ public class SubAgentLoopTest {
         llm.addTurn("结束");
 
         SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.stuckThreshold = 2;
         String r = sub.run();
 
@@ -1497,12 +1428,11 @@ public class SubAgentLoopTest {
         Config config = Config.load(tmp.getRoot().toPath());
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
-        ConfirmGate confirm = new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE));
         RecordingUi ui = new RecordingUi();
         llm.addTurn("不会用到");
 
         SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
-                llm, registry, confirm, ui, null, 1);
+                llm, registry, ui, null, 1);
         sub.contextManager = new ContextManager(10, llm, 0); // 任务/system 已超 95%
         String r = sub.run();
 
@@ -1521,8 +1451,7 @@ public class SubAgentLoopTest {
         RecordingUi ui = new RecordingUi();
         llm.addTurn("");
         SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
-                llm, registry, new ConfirmGate(config, new FakeConfirmUi(ConfirmUi.Decision.APPROVE)),
-                ui, null, 1);
+                llm, registry, ui, null, 1);
         String r = sub.run();
         assertTrue("空报告应报失败: " + r, r.startsWith("子代理失败"));
         assertTrue("不得发 DONE: " + ui.subDones, ui.subDones.isEmpty());

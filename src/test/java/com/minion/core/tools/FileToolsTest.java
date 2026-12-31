@@ -35,7 +35,7 @@ public class FileToolsTest {
         tmpDir = tmp.newFolder("jar", ".session", "tmp", "s1").toPath();
         read = new ReadTool(ws);
         glob = new GlobTool(ws);
-        grep = new GrepTool(ws, null, tmpDir.toString(), null);
+        grep = new GrepTool(ws, tmpDir.toString());
     }
 
     private JsonObject args(String json) {
@@ -52,13 +52,16 @@ public class FileToolsTest {
     }
 
     @Test
-    public void read_outsideWorkDir_rejected() throws Exception {
-        File outside = new File(System.getProperty("java.io.tmpdir"), "minion-outside-test.txt");
-        outside.deleteOnExit();
-        Files.write(outside.toPath(), "secret".getBytes(StandardCharsets.UTF_8));
-        ToolResult r = read.execute(args("{\"path\":\"" + outside.getAbsolutePath().replace("\\", "\\\\") + "\"}"));
-        assertFalse(r.ok);
-        assertTrue(r.output.contains("工作路径之外"));
+    public void read_outsideWorkDir_allowed() throws Exception {
+        Path outsideDir = Files.createTempDirectory("minion-read-outside-");
+        try {
+            Path outside = Files.write(outsideDir.resolve("secret.txt"), "secret".getBytes(StandardCharsets.UTF_8));
+            ToolResult r = read.execute(args("{\"path\":\"" + outside.toString().replace("\\", "\\\\") + "\"}"));
+            assertTrue(r.output, r.ok);
+            assertTrue(r.output.contains("secret"));
+        } finally {
+            deleteRecursively(outsideDir);
+        }
     }
 
     @Test
@@ -66,16 +69,6 @@ public class FileToolsTest {
         ToolResult r = read.execute(args("{\"path\":\"nope.txt\"}"));
         assertFalse(r.ok);
         assertTrue(r.output.contains("文件不存在"));
-    }
-
-    /** 文件不存在且路径在工作区外：错误需提示"工作目录"，引导模型自纠（曾实测模型编造旧项目路径） */
-    @Test
-    public void read_missingOutsideWorkDir_hintsWorkDir() throws Exception {
-        String missing = new File(System.getProperty("java.io.tmpdir"), "minion-no-such-file-xyz.txt").getAbsolutePath();
-        ToolResult r = read.execute(args("{\"path\":\"" + missing.replace("\\", "\\\\") + "\"}"));
-        assertFalse(r.ok);
-        assertTrue(r.output.contains("文件不存在"));
-        assertTrue(r.output.contains("工作目录"));
     }
 
     /** GBK 编码文件（如记事本 ANSI 保存）：UTF-8 解码失败后自动降级 GBK，内容正确并标注转码 */
@@ -338,13 +331,17 @@ public class FileToolsTest {
     // ---- Round 1 review regression tests ----
 
     @Test
-    public void read_traversal_rejected() throws Exception {
-        File outside = new File(System.getProperty("java.io.tmpdir"), "minion-outside-traversal.txt");
-        outside.deleteOnExit();
-        Files.write(outside.toPath(), "secret".getBytes(StandardCharsets.UTF_8));
-        ToolResult r = read.execute(args("{\"path\":\"../minion-outside-traversal.txt\"}"));
-        assertFalse(r.ok);
-        assertTrue(r.output.contains("工作路径之外"));
+    public void read_traversal_allowed() throws Exception {
+        Path parent = Paths.get(work).getParent();
+        Path outside = parent.resolve("minion-outside-traversal-" + System.nanoTime() + ".txt");
+        Files.write(outside, "secret".getBytes(StandardCharsets.UTF_8));
+        try {
+            ToolResult r = read.execute(args("{\"path\":\"../" + outside.getFileName().toString() + "\"}"));
+            assertTrue(r.output, r.ok);
+            assertTrue(r.output.contains("secret"));
+        } finally {
+            Files.deleteIfExists(outside);
+        }
     }
 
     @Test
@@ -370,17 +367,17 @@ public class FileToolsTest {
     }
 
     @Test
-    public void grep_outsideRejected() throws Exception {
-        File outside = new File(System.getProperty("java.io.tmpdir"), "minion-grep-outside.txt");
-        outside.deleteOnExit();
-        Files.write(outside.toPath(), "secret count value".getBytes(StandardCharsets.UTF_8));
-        ToolResult r = grep.execute(args("{\"pattern\":\"count\",\"path\":\"../minion-grep-outside.txt\"}"));
-        assertFalse(r.ok);
-        assertTrue(r.output.contains("工作路径之外"));
-        ToolResult abs = grep.execute(args("{\"pattern\":\"count\",\"path\":\""
-                + outside.getAbsolutePath().replace("\\", "\\\\") + "\"}"));
-        assertFalse(abs.ok);
-        assertTrue(abs.output.contains("工作路径之外"));
+    public void grep_outside_allowed() throws Exception {
+        Path outsideDir = Files.createTempDirectory("minion-grep-outside-");
+        try {
+            Files.write(outsideDir.resolve("a.txt"), "secret count value".getBytes(StandardCharsets.UTF_8));
+            ToolResult r = grep.execute(args("{\"pattern\":\"count\",\"path\":\""
+                    + outsideDir.toString().replace("\\", "\\\\") + "\"}"));
+            assertTrue(r.output, r.ok);
+            assertTrue(r.output.contains("a.txt"));
+        } finally {
+            deleteRecursively(outsideDir);
+        }
     }
 
     @Test
@@ -400,123 +397,7 @@ public class FileToolsTest {
         assertTrue(r.output.contains("语法错误"));
     }
 
-    // ---- 技能目录（工作路径外）放行 ----
-
-    @Test
-    public void skillsDir_allowsReadGlobGrep() throws Exception {
-        Path skillsDir = java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"),
-                "minion-skills-test-" + System.nanoTime());
-        Path skillFile = skillsDir.resolve("debug").resolve("SKILL.md");
-        Files.createDirectories(skillFile.getParent());
-        Files.write(skillFile, "调试技能正文".getBytes(StandardCharsets.UTF_8));
-        try {
-            ReadTool r = new ReadTool(ws, skillsDir.toString());
-            GlobTool g = new GlobTool(ws, skillsDir.toString());
-            GrepTool gr = new GrepTool(ws, skillsDir.toString());
-            String esc = skillFile.toString().replace("\\", "\\\\");
-
-            ToolResult read = r.execute(args("{\"path\":\"" + esc + "\"}"));
-            assertTrue(read.output, read.ok);
-            assertTrue(read.output.contains("调试技能正文"));
-
-            ToolResult glob = g.execute(args("{\"pattern\":\"**/SKILL.md\"}"));
-            assertTrue(glob.output, glob.ok);
-            assertTrue(glob.output, glob.output.contains("debug/SKILL.md")); // 技能目录内输出绝对路径
-
-            ToolResult grep = gr.execute(args("{\"pattern\":\"技能\",\"path\":\""
-                    + skillsDir.toString().replace("\\", "\\\\") + "\"}"));
-            assertTrue(grep.output, grep.ok);
-            assertTrue(grep.output, grep.output.contains("SKILL.md"));
-        } finally {
-            deleteRecursively(skillsDir);
-        }
-    }
-
-    @Test
-    public void skillsDir_notAllowed_whenNotConfigured() throws Exception {
-        Path skillsDir = java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"),
-                "minion-skills-test-" + System.nanoTime());
-        Path skillFile = skillsDir.resolve("SKILL.md");
-        Files.createDirectories(skillsDir);
-        Files.write(skillFile, "secret".getBytes(StandardCharsets.UTF_8));
-        try {
-            // 未配置技能目录（单参构造）时，工作路径外的文件仍被拒绝
-            ToolResult r = read.execute(args("{\"path\":\""
-                    + skillFile.toString().replace("\\", "\\\\") + "\"}"));
-            assertFalse(r.ok);
-            assertTrue(r.output.contains("工作路径之外"));
-        } finally {
-            deleteRecursively(skillsDir);
-        }
-    }
-
-    /** 读逃逸确认：构造可注入 ConfirmGate 的 Config（开关开/关由 allowOutside 控制） */
-    private com.minion.core.config.Config readConfig(boolean allowOutside) throws Exception {
-        com.minion.core.config.Config c = com.minion.core.config.Config.load(tmp.getRoot().toPath());
-        if (allowOutside) {
-            Files.write(c.externalFile(),
-                    "\npaths.read.allowOutside=true\n".getBytes(StandardCharsets.UTF_8),
-                    java.nio.file.StandardOpenOption.APPEND);
-            c = com.minion.core.config.Config.load(tmp.getRoot().toPath());
-        }
-        return c;
-    }
-
-    // ---- 读逃逸：越界读确认放行 / 拒绝 / 开关自动放行 ----
-
-    @Test
-    public void read_outside_confirmApprove_allows() throws Exception {
-        File outside = new File(System.getProperty("java.io.tmpdir"), "minion-read-approve.txt");
-        outside.deleteOnExit();
-        Files.write(outside.toPath(), "secret".getBytes(StandardCharsets.UTF_8));
-        ReadTool r = new ReadTool(ws, null, new com.minion.core.tools.confirm.ConfirmGate(
-                readConfig(false), new com.minion.core.tools.confirm.FakeConfirmUi(
-                        com.minion.core.tools.confirm.ConfirmUi.Decision.APPROVE)));
-        ToolResult res = r.execute(args("{\"path\":\"" + outside.getAbsolutePath().replace("\\", "\\\\") + "\"}"));
-        assertTrue(res.output, res.ok);
-        assertTrue(res.output.contains("secret"));
-    }
-
-    @Test
-    public void read_outside_ignoresLegacyRejectUi() throws Exception {
-        File outside = new File(System.getProperty("java.io.tmpdir"), "minion-read-reject.txt");
-        outside.deleteOnExit();
-        Files.write(outside.toPath(), "secret".getBytes(StandardCharsets.UTF_8));
-        ReadTool r = new ReadTool(ws, null, new com.minion.core.tools.confirm.ConfirmGate(
-                readConfig(false), new com.minion.core.tools.confirm.FakeConfirmUi(
-                        com.minion.core.tools.confirm.ConfirmUi.Decision.REJECT)));
-        ToolResult res = r.execute(args("{\"path\":\"" + outside.getAbsolutePath().replace("\\", "\\\\") + "\"}"));
-        assertTrue(res.output, res.ok);
-        assertTrue(res.output.contains("secret"));
-    }
-
-    @Test
-    public void read_outside_switchOn_autoAllows() throws Exception {
-        File outside = new File(System.getProperty("java.io.tmpdir"), "minion-read-switchon.txt");
-        outside.deleteOnExit();
-        Files.write(outside.toPath(), "secret".getBytes(StandardCharsets.UTF_8));
-        ReadTool r = new ReadTool(ws, null, new com.minion.core.tools.confirm.ConfirmGate(
-                readConfig(true), new com.minion.core.tools.confirm.FakeConfirmUi()));
-        ToolResult res = r.execute(args("{\"path\":\"" + outside.getAbsolutePath().replace("\\", "\\\\") + "\"}"));
-        assertTrue(res.output, res.ok);
-        assertTrue(res.output.contains("secret"));
-    }
-
-    @Test
-    public void grep_outside_confirmApprove_allows() throws Exception {
-        File outside = new File(System.getProperty("java.io.tmpdir"), "minion-grep-approve.txt");
-        outside.deleteOnExit();
-        Files.write(outside.toPath(), "secret count value".getBytes(StandardCharsets.UTF_8));
-        GrepTool g = new GrepTool(ws, null, new com.minion.core.tools.confirm.ConfirmGate(
-                readConfig(false), new com.minion.core.tools.confirm.FakeConfirmUi(
-                        com.minion.core.tools.confirm.ConfirmUi.Decision.APPROVE)));
-        ToolResult res = g.execute(args("{\"pattern\":\"count\",\"path\":\""
-                + outside.getAbsolutePath().replace("\\", "\\\\") + "\"}"));
-        assertTrue(res.output, res.ok);
-        assertTrue(res.output.contains("secret count value"));
-    }
-
-    // ---- Glob path 参数：指定搜索根（工作区内直搜，工作区外走确认） ----
+    // ---- Glob path 参数：指定搜索根（任意本地路径） ----
 
     @Test
     public void glob_pathParam_insideWork_finds() throws Exception {
@@ -528,14 +409,11 @@ public class FileToolsTest {
     }
 
     @Test
-    public void glob_pathParam_outside_confirmApprove_allows() throws Exception {
+    public void glob_pathParam_outside_finds() throws Exception {
         Path outside = java.nio.file.Files.createTempDirectory("minion-glob-outside");
         try {
             Files.write(outside.resolve("Z.java"), "x".getBytes(StandardCharsets.UTF_8));
-            GlobTool g = new GlobTool(ws, null, new com.minion.core.tools.confirm.ConfirmGate(
-                    readConfig(false), new com.minion.core.tools.confirm.FakeConfirmUi(
-                            com.minion.core.tools.confirm.ConfirmUi.Decision.APPROVE)));
-            ToolResult res = g.execute(args("{\"pattern\":\"*.java\",\"path\":\""
+            ToolResult res = glob.execute(args("{\"pattern\":\"*.java\",\"path\":\""
                     + outside.toString().replace("\\", "\\\\") + "\"}"));
             assertTrue(res.output, res.ok);
             assertTrue(res.output.contains("Z.java"));
@@ -544,22 +422,6 @@ public class FileToolsTest {
         }
     }
 
-    @Test
-    public void glob_pathParam_outside_ignoresLegacyRejectUi() throws Exception {
-        Path outside = java.nio.file.Files.createTempDirectory("minion-glob-outside2");
-        try {
-            Files.write(outside.resolve("Z.java"), "x".getBytes(StandardCharsets.UTF_8));
-            GlobTool g = new GlobTool(ws, null, new com.minion.core.tools.confirm.ConfirmGate(
-                    readConfig(false), new com.minion.core.tools.confirm.FakeConfirmUi(
-                            com.minion.core.tools.confirm.ConfirmUi.Decision.REJECT)));
-            ToolResult res = g.execute(args("{\"pattern\":\"*.java\",\"path\":\""
-                    + outside.toString().replace("\\", "\\\\") + "\"}"));
-            assertTrue(res.output, res.ok);
-            assertTrue(res.output.contains("Z.java"));
-        } finally {
-            deleteRecursively(outside);
-        }
-    }
 
     @Test
     public void glob_pathParam_missingPath_error() throws Exception {
@@ -651,141 +513,19 @@ public class FileToolsTest {
         assertTrue(props.getAsJsonObject("path").get("description").getAsString().contains("绝对路径"));
     }
 
-    // ---- 「有权限路径」文件不存在：不加越界拒绝提示（放行目录未创建 / 开关开 / 会话放行） ----
+    // ---- 任意路径不存在时统一报纯「文件不存在」 ----
 
-    /** 会话临时目录尚未创建时，读其下不存在文件应报纯「文件不存在」，不得误报越界拒绝 */
     @Test
-    public void read_missingFileUnderMissingTmpDir_plainMissing() throws Exception {
+    public void read_missingExternalFile_plainMissing() throws Exception {
         Path work2 = tmp.newFolder("work-mt").toPath();
         Path missingTmp = tmp.getRoot().toPath().resolve("jarM").resolve(".session")
                 .resolve("tmp").resolve("s9"); // 不创建：惰性创建目录的读场景
-        ReadTool r = new ReadTool(new Workspace(work2.toString()), null, missingTmp.toString(), null);
+        ReadTool r = new ReadTool(new Workspace(work2.toString()));
         ToolResult res = r.execute(args("{\"path\":\""
                 + missingTmp.resolve("report.md").toString().replace("\\", "\\\\") + "\"}"));
         assertFalse(res.ok);
         assertTrue(res.output.contains("文件不存在"));
-        assertFalse("不应误报越界: " + res.output, res.output.contains("访问将被拒绝"));
-    }
-
-    /** 技能目录尚未创建时，读其下不存在文件同样报纯「文件不存在」 */
-    @Test
-    public void read_missingFileUnderMissingSkillsDir_plainMissing() throws Exception {
-        Path work2 = tmp.newFolder("work-ms").toPath();
-        Path missingSkills = tmp.getRoot().toPath().resolve("skillsM"); // 不创建
-        ReadTool r = new ReadTool(new Workspace(work2.toString()), missingSkills.toString(), null, null);
-        ToolResult res = r.execute(args("{\"path\":\""
-                + missingSkills.resolve("SKILL.md").toString().replace("\\", "\\\\") + "\"}"));
-        assertFalse(res.ok);
-        assertTrue(res.output.contains("文件不存在"));
-        assertFalse("不应误报越界: " + res.output, res.output.contains("访问将被拒绝"));
-    }
-
-    /** 越界读开关开启：不存在的越界文件直接报「文件不存在」，不再提示越界拒绝（开关=全盘可读） */
-    @Test
-    public void read_missingOutside_switchOn_plainMissing() throws Exception {
-        String missing = new File(System.getProperty("java.io.tmpdir"),
-                "minion-missing-switchon-" + System.nanoTime() + ".txt").getAbsolutePath();
-        ReadTool r = new ReadTool(ws, null, new com.minion.core.tools.confirm.ConfirmGate(
-                readConfig(true), new com.minion.core.tools.confirm.FakeConfirmUi()));
-        ToolResult res = r.execute(args("{\"path\":\"" + missing.replace("\\", "\\\\") + "\"}"));
-        assertFalse(res.ok);
-        assertTrue(res.output.contains("文件不存在"));
-        assertFalse("开关开不应再提示越界: " + res.output, res.output.contains("访问将被拒绝"));
-    }
-
-    /** 会话内已按 A/W 放行越界读后，不存在的越界文件同样报纯「文件不存在」 */
-    @Test
-    public void read_missingOutside_sessionApproved_plainMissing() throws Exception {
-        File outside = new File(System.getProperty("java.io.tmpdir"),
-                "minion-approve-sess-" + System.nanoTime() + ".txt");
-        outside.deleteOnExit();
-        Files.write(outside.toPath(), "secret".getBytes(StandardCharsets.UTF_8));
-        ReadTool r = new ReadTool(ws, null, new com.minion.core.tools.confirm.ConfirmGate(
-                readConfig(false), new com.minion.core.tools.confirm.FakeConfirmUi(
-                        com.minion.core.tools.confirm.ConfirmUi.Decision.APPROVE_SESSION)));
-        ToolResult first = r.execute(args("{\"path\":\""
-                + outside.getAbsolutePath().replace("\\", "\\\\") + "\"}"));
-        assertTrue(first.output, first.ok); // 首次：弹确认 → 会话放行
-        String missing = new File(System.getProperty("java.io.tmpdir"),
-                "minion-missing-sess-" + System.nanoTime() + ".txt").getAbsolutePath();
-        ToolResult res = r.execute(args("{\"path\":\"" + missing.replace("\\", "\\\\") + "\"}"));
-        assertFalse(res.output.contains("访问将被拒绝"));
-    }
-
-    /** 权限常开：不存在的越界文件统一报纯「文件不存在」，不再提示访问将被拒绝。 */
-    @Test
-    public void read_missingOutside_plainMissingMessage() throws Exception {
-        String missing = new File(System.getProperty("java.io.tmpdir"),
-                "minion-missing-switchoff-" + System.nanoTime() + ".txt").getAbsolutePath();
-        ReadTool r = new ReadTool(ws, null, new com.minion.core.tools.confirm.ConfirmGate(
-                readConfig(false), new com.minion.core.tools.confirm.FakeConfirmUi()));
-        ToolResult res = r.execute(args("{\"path\":\"" + missing.replace("\\", "\\\\") + "\"}"));
-        assertFalse(res.ok);
-        assertTrue(res.output.contains("文件不存在"));
-        assertFalse("已固定允许空间外读，不应再提示越界拒绝: " + res.output, res.output.contains("访问将被拒绝"));
-    }
-
-    // ---- 会话存储目录（只读放行） ----
-
-    /** 会话存储目录：已存在文件读放行（无需确认）；其下不存在文件报纯「文件不存在」；目录未创建同样放行 */
-    @Test
-    public void read_sessionStoreDir_readAllowed() throws Exception {
-        Path work2 = tmp.newFolder("work-ss").toPath();
-        Path sessionDir = tmp.newFolder("session-ss", "wsA").toPath();
-        Workspace w2 = new Workspace(work2.toString());
-        w2.setExtraReadDirs(java.util.Collections.singletonList(sessionDir.toString()));
-        ReadTool r = new ReadTool(w2, null, null, null);
-        Path f = Files.write(sessionDir.resolve("s1.json"), "{\"k\":1}".getBytes(StandardCharsets.UTF_8));
-        ToolResult ok = r.execute(args("{\"path\":\"" + f.toString().replace("\\", "\\\\") + "\"}"));
-        assertTrue(ok.output, ok.ok);
-        assertTrue(ok.output.contains("\"k\""));
-
-        ToolResult missing = r.execute(args("{\"path\":\""
-                + sessionDir.resolve("nope.json").toString().replace("\\", "\\\\") + "\"}"));
-        assertFalse(missing.ok);
-        assertTrue(missing.output.contains("文件不存在"));
-        assertFalse("不应误报越界: " + missing.output, missing.output.contains("访问将被拒绝"));
-
-        // 会话存储目录尚未创建（惰性创建）：配置为只读放行目录后，其下不存在文件同样报纯「文件不存在」
-        Path missingSessionDir = tmp.getRoot().toPath().resolve("session-ss-missing");
-        Workspace w3 = new Workspace(work2.toString());
-        w3.setExtraReadDirs(java.util.Collections.singletonList(missingSessionDir.toString()));
-        ReadTool r3 = new ReadTool(w3, null, null, null);
-        ToolResult missing2 = r3.execute(args("{\"path\":\""
-                + missingSessionDir.resolve("x.json").toString().replace("\\", "\\\\") + "\"}"));
-        assertTrue(missing2.output.contains("文件不存在"));
-        assertFalse("目录未创建也不应误报越界: " + missing2.output, missing2.output.contains("访问将被拒绝"));
-    }
-
-    /** 空间外写固定允许：旧的会话存储目录只读限制不再生效。 */
-    @Test
-    public void write_sessionStoreDir_allowedUnderFixedOutsideWrite() throws Exception {
-        Path work2 = tmp.newFolder("work-sw").toPath();
-        Path sessionDir = tmp.newFolder("session-sw").toPath();
-        Workspace w2 = new Workspace(work2.toString());
-        w2.setExtraReadDirs(java.util.Collections.singletonList(sessionDir.toString()));
-        WriteTool w = new WriteTool(w2, null, null, new com.minion.core.tools.confirm.ConfirmGate(
-                readConfig(false), new com.minion.core.tools.confirm.FakeConfirmUi()));
-        ToolResult res = w.execute(args("{\"path\":\""
-                + sessionDir.resolve("hack.json").toString().replace("\\", "\\\\")
-                + "\",\"content\":\"x\"}"));
-        assertTrue("空间外写固定允许: " + res.output, res.ok);
-    }
-
-    /** 会话存储目录：Grep 指定该目录为搜索根放行（与 Read 同口径） */
-    @Test
-    public void grep_sessionStoreDir_allowed() throws Exception {
-        Path work2 = tmp.newFolder("work-sg").toPath();
-        Path sessionDir = tmp.newFolder("session-sg").toPath();
-        Files.write(sessionDir.resolve("s1.json"),
-                "{\"note\":\"findme-session\"}".getBytes(StandardCharsets.UTF_8));
-        Workspace w2 = new Workspace(work2.toString());
-        w2.setExtraReadDirs(java.util.Collections.singletonList(sessionDir.toString()));
-        GrepTool g = new GrepTool(w2, null, null, null);
-        ToolResult res = g.execute(args("{\"pattern\":\"findme-session\",\"path\":\""
-                + sessionDir.toString().replace("\\", "\\\\") + "\"}"));
-        assertTrue(res.output, res.ok);
-        assertTrue(res.output.contains("s1.json"));
+        assertFalse(res.output.contains("拒绝"));
     }
 
     private static void deleteRecursively(Path dir) throws Exception {
@@ -900,7 +640,7 @@ public class FileToolsTest {
                 .resolve("tmp").resolve("s1");
         Files.createDirectories(tmpDirAsFile.getParent());
         Files.write(tmpDirAsFile, "x".getBytes()); // 占位成普通文件 → 目录创建失败 → 落盘失败
-        GrepTool g = new GrepTool(ws, null, tmpDirAsFile.toString(), null);
+        GrepTool g = new GrepTool(ws, tmpDirAsFile.toString());
         for (int i = 0; i < 300; i++) {
             Files.write(Paths.get(work, "h" + i + ".txt"), ("needle line " + i).getBytes("UTF-8"));
         }
@@ -911,35 +651,33 @@ public class FileToolsTest {
         assertFalse("不应提示可 Read 查看: " + r.output, r.output.contains("可用 Read 查看"));
     }
 
-    /** tmpDir 白名单：模型 Read 会话临时目录内文件免确认（jar 目录在工作路径之外，无 confirm 时直接放行） */
+    /** 任意本地路径均可读取（包括会话临时目录） */
     @Test
-    public void read_sessionTmpDir_allowedWithoutConfirm() throws Exception {
+    public void read_externalTempDir_allowed() throws Exception {
         Path workDir = tmp.newFolder("work3").toPath();
         Path jar = tmp.newFolder("jar3").toPath();
         Path tmpDir = jar.resolve(".session").resolve("tmp").resolve("s1");
         Files.createDirectories(tmpDir);
         Path dump = Files.write(tmpDir.resolve("bash-1.txt"), "hi".getBytes(StandardCharsets.UTF_8));
-        ReadTool r = new ReadTool(new Workspace(workDir.toString()), null, tmpDir.toString(), null);
+        ReadTool r = new ReadTool(new Workspace(workDir.toString()));
         ToolResult res = r.execute(args("{\"path\":\"" + dump.toAbsolutePath().toString().replace("\\", "\\\\") + "\"}"));
         assertTrue(res.ok);
         assertTrue(res.output.contains("hi"));
     }
 
-    /** Grep 路径指向会话临时目录：守卫放行且可搜索（SKIP_SUBTREE 豁免搜索根自身；
-     *  落盘文件本身单独跳过防自噬），不被拒绝 */
+    /** Grep 可搜索任意本地目录（包括会话临时目录） */
     @Test
-    public void grep_sessionTmpDirPath_allowedWithoutConfirm() throws Exception {
+    public void grep_externalTempDir_allowed() throws Exception {
         Path workDir = tmp.newFolder("work-grep").toPath();
         Path jar = tmp.newFolder("jar-grep").toPath();
         Path sessionTmp = jar.resolve(".session").resolve("tmp").resolve("s1");
         Files.createDirectories(sessionTmp);
         Files.write(sessionTmp.resolve("note.txt"), "hello world".getBytes(StandardCharsets.UTF_8));
-        GrepTool grep = new GrepTool(new Workspace(workDir.toString()), null, sessionTmp.toString(), null); // confirm=null：被拒则硬拒绝
+        GrepTool grep = new GrepTool(new Workspace(workDir.toString()), sessionTmp.toString());
         JsonObject args = new JsonObject();
         args.addProperty("pattern", "hello");
         args.addProperty("path", sessionTmp.toAbsolutePath().toString());
         ToolResult r = grep.execute(args);
-        assertFalse("tmp 目录内路径不应被守卫拒绝: " + r.output, r.output.contains("路径在工作路径之外"));
         assertTrue("root==tmpDir 应可搜索到内容: " + r.output, r.output.contains("note.txt"));
     }
 
