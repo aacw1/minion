@@ -36,10 +36,12 @@ public class SystemPromptBuilderTest {
         assertTrue(p, p.contains("复杂任务可用 task 工具派发子 agent"));
         assertTrue(p, p.contains("多步骤任务用 TodoWrite 维护清单：每次提交完整 items，完成项设 done=true"));
         assertTrue(p, p.contains("工具执行成功但无输出时，返回「输出内容为空」"));
-        assertTrue(p, p.contains("【本轮结束】【重要：必须执行】"));
-        assertTrue(p, p.contains("只有任务真正完成、不再需要调用任何工具时"));
-        assertTrue(p, p.contains("才在输出最终答复的同一条回复中调用 FinishTurn（无参数）结束本轮"));
-        assertTrue(p, p.contains("任务未完成、仍需调用工具时，必须继续调用下一步工具，禁止调用 FinishTurn"));
+        assertTrue(p, p.contains("【重要：必须执行】轮次结束规则"));
+        assertTrue(p, p.contains("必须在输出最终答复的同一条回复中调用 FinishTurn 标记结束"));
+        assertTrue(p, p.contains("则必须调用 AskUserQuestion 进行提问"));
+        assertTrue(p, p.contains("只要是轮次结束，两个工具(FinishTurn、AskUserQuestion)必须调用其中一个"));
+        assertTrue(p, p.contains("未调用 FinishTurn 的纯正文会被判定为未结束并自动回复一条提醒要求继续"));
+        assertTrue(p, p.contains("任务未完成、还要继续调用工具时，禁止调用 FinishTurn"));
         assertTrue(p, p.contains("文件工具的相对路径以会话当前目录为基准"));
         assertTrue(p, p.contains("Bash 纯 cd 可改变"));
         assertTrue(p, p.contains("绝对路径"));
