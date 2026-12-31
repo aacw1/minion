@@ -24,9 +24,9 @@ public class SystemPromptBuilder {
           + "5.工具执行成功但无输出时，返回「输出内容为空」表示成功、无输出内容，不要视为失败或重复调用。\n";
 
     private static final String FINISH_RULE =
-            "\n【本轮结束】本轮答复写完后，必须在同一条回复中调用 FinishTurn（无参数）结束本轮；"
-          + "未调用 FinishTurn 的纯正文会被判定为本轮未结束并自动要求继续。"
-          + "仍需调用工具或等待用户回答时不要调用 FinishTurn。\n";
+            "\n【本轮结束】【重要：必须执行】只有任务真正完成、不再需要调用任何工具时，"
+          + "才在输出最终答复的同一条回复中调用 FinishTurn（无参数）结束本轮。"
+          + "任务未完成、仍需调用工具时，必须继续调用下一步工具，禁止调用 FinishTurn。\n";
 
     private final String projectMdPath;
     /** 初始工作目录（可空=不注入） */
