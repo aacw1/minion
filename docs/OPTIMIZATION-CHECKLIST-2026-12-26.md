@@ -4,8 +4,8 @@
 
 ## 1. 当前基线
 
-- 源码：182 个主源码 Java 文件；测试：134 个测试类 / **1439 个用例**。
-- 验证（2026-12-31 最新）：`mvn -o test` → **134 suites / 1439 tests，0 failures、0 errors、0 skipped**；`mvn -o package -DskipTests` 成功。
+- 源码：182 个主源码 Java 文件；测试：134 个测试类 / **1436 个用例**。
+- 验证（2026-12-31 最新）：`mvn -o test` → **134 suites / 1436 tests，0 failures、0 errors、0 skipped**；`mvn -o package -DskipTests` 成功。
 - 未做真实外网/数据库/MCP/SSH 集成、低端机 soak、完整读屏/色盲实测；下文已注明具体未覆盖点。
 
 ### 运行现场修复（2026-12-26）
