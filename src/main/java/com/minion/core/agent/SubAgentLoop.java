@@ -29,8 +29,7 @@ public class SubAgentLoop {
     /** 启用结束协议时的子代理后缀：显式要求 FinishTask，避免子代理也出现“只输出报告不调工具”的停轮 */
     private static final String SUB_SYSTEM_SUFFIX_FINISH =
             "\n\n你是一个子 agent。只负责完成上述任务，完成后用最终文本总结结果（不要客套），"
-                    + "并在同一条回复中调用 " + FinishTaskTool.NAME + " 结束；"
-                    + "如果只调用 " + FinishTaskTool.NAME + "，请把最终报告放在 summary 参数里。";
+                    + "并在同一条回复中调用 " + FinishTaskTool.NAME + "（无参数）结束；最终报告写在正文中。";
 
     /** 报告返回上限（字符）：超长报告只把头部返回主代理，完整内容落盘（硬编码常量，不进配置） */
     static final int REPORT_MAX_CHARS = 8000;

@@ -19,22 +19,15 @@ public class FinishTaskTool implements Tool {
 
     @Override
     public String description() {
-        return "任务全部完成、要给用户最终答复时调用以结束本回合；必须与最终答复同时出现"
-                + "（同条回复正文，或只调用本工具时用 summary）。未完成、还要调工具或需要用户回答时不要调用；"
-                + "不要与其它工具同时调用。";
+        return "【重要：必须执行】任务全部完成后，必须调用本工具（无参数）结束本回合；最终答复写在正文中。"
+                + "未完成、还要调用工具或需要用户回答时禁止调用；不要与其它工具同时调用。";
     }
 
     @Override
     public JsonObject schema() {
         JsonObject schema = new JsonObject();
         schema.addProperty("type", "object");
-        JsonObject props = new JsonObject();
-        JsonObject summary = new JsonObject();
-        summary.addProperty("type", "string");
-        summary.addProperty("description", "可选：最终答复。若同条回复正文已给出最终答复则无需提供；"
-                + "只调用 FinishTask 时用本参数给出最终答复。");
-        props.add("summary", summary);
-        schema.add("properties", props);
+        schema.add("properties", new JsonObject()); // 无参数：只作本轮结束标记
         return schema;
     }
 

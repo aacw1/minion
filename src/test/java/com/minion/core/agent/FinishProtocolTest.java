@@ -57,13 +57,11 @@ public class FinishProtocolTest {
         return loop;
     }
 
-    private static ToolCall finish(String summary) {
+    private static ToolCall finish() {
         ToolCall tc = new ToolCall();
         tc.id = "finish-" + System.nanoTime();
         tc.name = FinishTaskTool.NAME;
-        JsonObject args = new JsonObject();
-        if (summary != null) args.addProperty("summary", summary);
-        tc.arguments = args.toString();
+        tc.arguments = "{}";
         return tc;
     }
 
@@ -81,7 +79,7 @@ public class FinishProtocolTest {
 
     @Test
     public void finishWithContent_endsWithoutNudgeOrToolHistory() {
-        llm.addTurnWithContentAndTools(Collections.singletonList(finish(null)), "最终答复");
+        llm.addTurnWithContentAndTools(Collections.singletonList(finish()), "最终答复");
         AgentLoop loop = newLoop();
         loop.runUserTurn("干活");
         assertEquals(1, llm.requests.size());
@@ -99,39 +97,48 @@ public class FinishProtocolTest {
     }
 
     @Test
-    public void finishSummaryOnly_endsWithSummaryAsFinal() {
-        llm.addTurnWithTools(Collections.singletonList(finish("摘要里的最终答复")), null);
+    public void finishAfterFinalText_reusesLastTextAndEnds() {
+        llm.addTurn("最终答复");
+        llm.addTurnWithTools(Collections.singletonList(finish()), null);
         AgentLoop loop = newLoop();
         loop.runUserTurn("干活");
-        assertEquals(1, llm.requests.size());
-        assertEquals(2, loop.messages().size());
-        assertEquals("摘要里的最终答复", loop.messages().get(1).content);
-        assertTrue("summary 来源的最终答复需补发显示: " + ui.contentParts,
-                ui.contentParts.contains("摘要里的最终答复"));
+        assertEquals("正文被 nudge 后只补结束标记：请求 2 次即结束", 2, llm.requests.size());
+        assertEquals(1, ui.nudges.size());
+        List<Message> msgs = loop.messages();
+        assertEquals(3, msgs.size()); // user, assistant 正文, nudge；不得重复追加 assistant
+        assertEquals("最终答复", msgs.get(1).content);
+        assertTrue(hasNudge(msgs.get(2)));
+        long occurrences = 0;
+        for (String part : ui.contentParts) if ("最终答复".equals(part)) occurrences++;
+        assertEquals("不得补发重复正文", 1, occurrences);
         assertTrue(ui.toolCalls.isEmpty());
-        assertTrue(ui.nudges.isEmpty());
+        assertTrue(ui.warnings.isEmpty());
     }
 
     @Test
-    public void finishContentBeatsSummary() {
-        llm.addTurnWithContentAndTools(Collections.singletonList(finish("不应显示的摘要")), "正文最终答复");
+    public void finishOnlyWithoutAnyText_endsWithoutNudge() {
+        llm.addTurnWithTools(Collections.singletonList(finish()), null);
         AgentLoop loop = newLoop();
-        loop.runUserTurn("干活");
-        assertEquals("正文最终答复", loop.messages().get(1).content);
-        assertFalse(ui.contentParts.contains("不应显示的摘要"));
+        loop.runUserTurn("收尾");
+        assertEquals("结束标记一到即结束，不再追问正文", 1, llm.requests.size());
+        assertEquals(1, loop.messages().size()); // 只有 user，不写空 assistant
+        assertTrue(ui.nudges.isEmpty());
+        assertTrue(ui.warnings.isEmpty());
     }
 
     @Test
     public void plainTextStop_nudgesThenToolCallContinues() {
         llm.addTurn("现在提交修改");
         llm.addTurnWithTools(Collections.singletonList(example("编辑完成")), null);
-        llm.addTurnWithContentAndTools(Collections.singletonList(finish(null)), "全部完成");
+        llm.addTurnWithContentAndTools(Collections.singletonList(finish()), "全部完成");
         AgentLoop loop = newLoop();
         loop.runUserTurn("改文件");
         assertEquals(3, llm.requests.size());
         assertEquals(1, ui.nudges.size());
         String nudge = ui.nudges.get(0);
+        assertTrue(nudge, nudge.contains("【重要：必须执行】"));
         assertTrue(nudge, nudge.contains("[系统提示 1/3]"));
+        assertTrue(nudge, nudge.contains("（无参数）"));
         assertTrue(nudge, nudge.contains("没有调用任何工具"));
         assertTrue(nudge, nudge.contains(FinishTaskTool.NAME));
         assertTrue("要覆盖认错/承诺型停轮: " + nudge, nudge.contains("参数遗漏"));
@@ -151,6 +158,16 @@ public class FinishProtocolTest {
         assertEquals("下一次请求必须带 nudge", nudge, nextReq.get(nextReq.size() - 1).content);
         assertEquals(Collections.singletonList("example"), ui.toolCalls);
         assertTrue(ui.warnings.isEmpty());
+    }
+
+    @Test
+    public void finishToolPrompt_isMandatoryAndMarkedImportant() {
+        FinishTaskTool tool = new FinishTaskTool();
+        assertTrue(tool.description(), tool.description().contains("【重要：必须执行】"));
+        assertTrue(tool.description(), tool.description().contains("必须调用本工具（无参数）结束本回合"));
+        assertFalse(tool.description(), tool.description().contains("summary"));
+        assertEquals("FinishTask 必须无参数（properties 为空）",
+                0, tool.schema().getAsJsonObject("properties").entrySet().size());
     }
 
     @Test
@@ -183,7 +200,7 @@ public class FinishProtocolTest {
         llm.addTurn("先看");
         llm.addTurnWithTools(Collections.singletonList(example("改")), null);
         llm.addTurn("改完说明");
-        llm.addTurnWithContentAndTools(Collections.singletonList(finish(null)), "最终完成");
+        llm.addTurnWithContentAndTools(Collections.singletonList(finish()), "最终完成");
         AgentLoop loop = newLoop();
         loop.runUserTurn("做");
         assertEquals(4, llm.requests.size());
@@ -198,8 +215,8 @@ public class FinishProtocolTest {
     @Test
     public void finishMixedWithOtherTools_isIgnoredAndToolsStillRun() {
         ToolCall ex = example("hi");
-        llm.addTurnWithTools(Arrays.asList(ex, finish("不该提前结束")), null);
-        llm.addTurnWithContentAndTools(Collections.singletonList(finish(null)), "收尾完成");
+        llm.addTurnWithTools(Arrays.asList(ex, finish()), null);
+        llm.addTurnWithContentAndTools(Collections.singletonList(finish()), "收尾完成");
         AgentLoop loop = newLoop();
         loop.runUserTurn("做");
         assertEquals(2, llm.requests.size());
@@ -213,35 +230,6 @@ public class FinishProtocolTest {
                 "FinishTask".equalsIgnoreCase(msgs.get(1).toolCalls.get(0).name));
         assertEquals("收尾完成", msgs.get(3).content);
         assertTrue(ui.nudges.isEmpty());
-    }
-
-    @Test
-    public void invalidFinishWithoutFinalText_isNudgedNotCompleted() {
-        llm.addTurnWithTools(Collections.singletonList(finish(null)), null);
-        llm.addTurnWithContentAndTools(Collections.singletonList(finish(null)), "这次给了答复");
-        AgentLoop loop = newLoop();
-        loop.runUserTurn("做");
-        assertEquals(2, llm.requests.size());
-        assertEquals(1, ui.nudges.size());
-        List<Message> msgs = loop.messages();
-        assertEquals(3, msgs.size()); // user, nudge, assistant；不得出现空 assistant
-        assertTrue(hasNudge(msgs.get(1)));
-        assertEquals("这次给了答复", msgs.get(2).content);
-    }
-
-    @Test
-    public void emptyFinishRepeated_consumesBudgetAndStops() {
-        for (int i = 0; i < 4; i++) {
-            llm.addTurnWithTools(Collections.singletonList(finish(null)), null);
-        }
-        AgentLoop loop = newLoop();
-        loop.runUserTurn("做");
-        assertEquals(4, llm.requests.size());
-        assertEquals(3, ui.nudges.size());
-        assertTrue(ui.warnings.stream().anyMatch(w -> w.contains("未给出有效结束")));
-        List<Message> msgs = loop.messages();
-        assertEquals(4, msgs.size()); // user + 3 nudge，无 assistant 空壳
-        for (int i = 1; i < msgs.size(); i++) assertTrue(hasNudge(msgs.get(i)));
     }
 
     @Test
@@ -263,7 +251,7 @@ public class FinishProtocolTest {
     @Test
     public void blankReplyStillUsesDataAnomalyRetry_notNudge() {
         llm.addTurn("");
-        llm.addTurnWithContentAndTools(Collections.singletonList(finish(null)), "好的");
+        llm.addTurnWithContentAndTools(Collections.singletonList(finish()), "好的");
         AgentLoop loop = newLoop();
         loop.runUserTurn("你好");
         assertEquals(2, llm.requests.size());
@@ -276,7 +264,7 @@ public class FinishProtocolTest {
     @Test
     public void subAgent_usesFinishProtocolAndNudges() {
         llm.addTurn("子任务准备");
-        llm.addTurnWithTools(Collections.singletonList(finish("子任务完成")), null);
+        llm.addTurnWithContentAndTools(Collections.singletonList(finish()), "子任务完成");
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "子任务",
                 tmp.getRoot().getPath(), llm, registry, confirm, ui, null, 1);
         assertEquals("子任务完成", sub.run());

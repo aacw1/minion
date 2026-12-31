@@ -5,7 +5,6 @@ import com.google.gson.JsonElement;
 import com.minion.core.context.ContextManager;
 import com.minion.core.llm.LlmClient;
 import com.minion.core.llm.Message;
-import com.minion.core.llm.ToolArguments;
 import com.minion.core.llm.ToolCall;
 import com.minion.core.llm.Usage;
 import com.minion.core.tools.FinishTaskTool;
@@ -154,29 +153,27 @@ final class TurnEngine {
             if (finishEnabled) {
                 List<ToolCall> remaining = new ArrayList<ToolCall>();
                 boolean hasFinish = false;
-                String summary = "";
                 for (ToolCall tc : calls) {
                     if (tc != null && isFinishTask(tc)) {
                         hasFinish = true;
-                        if (summary.trim().isEmpty()) summary = finishSummary(tc);
                     } else if (tc != null) {
                         remaining.add(tc);
                     }
                 }
                 if (hasFinish && remaining.isEmpty()) {
-                    // 仅结束工具调用（FinishTask 不上屏、不进 tool_calls 历史、不执行）
-                    String finalContent = blankContent ? summary.trim() : m.content;
-                    if (!finalContent.trim().isEmpty()) {
-                        Message assistantMsg = Message.assistant(finalContent);
+                    // 仅结束标记（无参数，不上屏、不进 tool_calls 历史、不执行、不占 nudge）
+                    if (!blankContent) {
+                        Message assistantMsg = Message.assistant(m.content);
                         assistantMsg.reasoningContent = m.thinking.length() == 0 ? null : m.thinking;
                         host.messages().add(assistantMsg);
                         host.messagesChanged();
                         if (host.stopped()) return Outcome.interrupted();
-                        if (blankContent) ui.onContent(finalContent); // summary 不在流里，补发成最终回答
-                        return Outcome.done(finalContent);
+                        return Outcome.done(m.content);
                     }
-                    // 正文与 summary 皆空：无效结束，不写空 assistant，按纯正文停轮处理
-                    calls = Collections.emptyList();
+                    // 模型只补了结束标记（典型：上一条已是最终答复、被 nudge 后补标记）：
+                    // 复用本轮最近一条非空正文作最终答复，不重复写 assistant、不再 nudge。
+                    if (host.stopped()) return Outcome.interrupted();
+                    return Outcome.done(lastAssistantText);
                 } else if (hasFinish) {
                     // 与其它工具同批：忽略 FinishTask，只执行真实工具（不提前结束）
                     calls = remaining;
@@ -250,29 +247,13 @@ final class TurnEngine {
         return tc.name != null && FinishTaskTool.NAME.equalsIgnoreCase(tc.name.trim());
     }
 
-    /** 宽松解析 FinishTask.summary；参数畸形/缺省/非字符串一律当空（有正文时仍可正常结束） */
-    private static String finishSummary(ToolCall tc) {
-        try {
-            JsonObject args = ToolArguments.parse(tc.arguments);
-            JsonElement s = args.get("summary");
-            if (s != null && s.isJsonPrimitive() && s.getAsJsonPrimitive().isString()) {
-                return s.getAsString();
-            }
-        } catch (Exception ignored) {
-            // 参数损坏：若同条回复有正文仍可结束；否则走无效结束 nudge
-        }
-        return "";
-    }
-
     private static String nudgeText(int attempt, int max) {
-        return "[系统提示 " + attempt + "/" + max + "] 你上一条回复既没有调用任何工具，也没有有效调用 "
+        return "【重要：必须执行】[系统提示 " + attempt + "/" + max + "] 你上一条回复没有调用任何工具，也没有调用 "
                 + FinishTaskTool.NAME + " 结束任务。\n"
-                + "如果任务还没有完成：不要只输出计划、道歉、承诺或“接下来/让我/重新提交”之类的说明；"
-                + "现在立即调用所需工具执行下一步。即使你刚发现参数遗漏或调用失败，也要立即实际调用工具重试。"
-                + "未完成时不要调用 " + FinishTaskTool.NAME + "。\n"
-                + "如果任务已经全部完成：在给用户最终答复的同一条回复中调用 " + FinishTaskTool.NAME
-                + "；如果只调用 " + FinishTaskTool.NAME + "，请在 summary 参数中给出最终答复。\n"
-                + "如果需要用户决策或补充信息：调用 AskUserQuestion，不要只用文字提问。";
+                + "任务未完成：必须立即调用所需工具执行下一步；禁止只输出计划、道歉、承诺或“接下来/让我/重新提交”之类的说明。"
+                + "即使刚发现参数遗漏或调用失败，也必须立即实际调用工具重试；未完成时禁止调用 " + FinishTaskTool.NAME + "。\n"
+                + "任务已完成：必须调用 " + FinishTaskTool.NAME + "（无参数）结束；最终答复写在正文中（不需要放进工具）。\n"
+                + "需要用户决策或补充信息：必须调用 AskUserQuestion，禁止只用文字提问。";
     }
 
     /** 中断时把已收到的流式内容补进历史；不含 toolCalls（切断的 tool_calls 流不可信）。

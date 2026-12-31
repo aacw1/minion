@@ -30,10 +30,12 @@ public class SystemPromptBuilder {
           + "需要用户决策、补充信息，或用户明确要求先审查时，调用 AskUserQuestion 工具，不能只用正文提问后结束回复；"
           + "技能中要求等待用户回复/审查/批准的步骤也必须实际调用 AskUserQuestion 工具。"
           + "用户发送“继续/继续执行”视为授权继续当前任务：直接执行剩余步骤，不要复述计划或再次请求确认。";
-    /** 规则 6 的结束协议补充：仅开启任务结束协议时拼接；关闭/回退后系统提示与旧版一致 */
+    /** 结束协议重要规则块：仅开启任务结束协议时拼接；关闭/回退后系统提示与旧版一致。
+     *  独立成段并标【重要：必须执行】，避免埋在很长的规则 6 里被弱模型忽略。 */
     private static final String FINISH_RULE =
-            "任务真正完成时，必须在输出最终答复的同一条回复中调用 FinishTask 结束；只调用 FinishTask 时"
-          + "把最终答复放进 summary 参数。未完成、还要继续调用工具或等待用户处理时不得调用 FinishTask。";
+            "\n\n【重要：必须执行】任务结束规则：任务全部完成后，必须在输出最终答复的同一条回复中调用 FinishTask（无参数）结束；"
+          + "未调用 FinishTask 的纯正文会被判定为未完成并自动要求继续。"
+          + "任务未完成、还要继续调用工具或等待用户处理时，禁止调用 FinishTask。";
     private static final String BUILTIN_REST =
               "\n7.处理需要多个步骤的任务时，优先用 TodoWrite 工具维护任务清单："
           + "开始时用 items 列出具体步骤；每完成一项，用 action=mark（index 从 0 开始）标记完成；"
@@ -98,8 +100,8 @@ public class SystemPromptBuilder {
 
     public String build(List<Skill> allSkills) {
         StringBuilder sb = new StringBuilder(BUILTIN);
-        if (finishProtocolEnabled) sb.append(FINISH_RULE);
         sb.append(BUILTIN_REST);
+        if (finishProtocolEnabled) sb.append(FINISH_RULE);
         if (emptyOutputPlaceholder) {
             sb.append("\n8.工具执行成功但无输出时，返回结果将为「输出内容为空」（如 mvn -q 输出重定向、读取空文件）：")
               .append("表示命令成功、无输出内容，请按成功结果处理，不要视为失败或重复调用同一工具。\n");

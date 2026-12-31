@@ -18,13 +18,14 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * 内置工具顶层描述预算：删 WebFetch 后 10 个工具合计 939 字符；2026-12-30 新增
- * FinishTask 结束控制工具（弱模型兼容，81 字符）后基线明确上调为 1020。
+ * FinishTask 结束控制工具（弱模型兼容）；2026-12-31 改为无参数结束标记并强化
+ * “必须执行”提示后，该工具描述为 80 字符，基线为 1019。
  * 其它新增/修改仍应尽量压缩描述，把细节放字段说明/错误结果。
  * 详细约束放字段说明/错误结果，不要重新把长清单塞回顶层描述。
  */
 public class ToolDescriptionBudgetTest {
 
-    private static final int BASELINE_CHARS = 1020;
+    private static final int BASELINE_CHARS = 1019;
     private static final String[] BUILTINS = {
             "Read", "Write", "Edit", "Glob", "Grep", "Bash",
             "task", "Skill", "TodoWrite", "AskUserQuestion", "FinishTask"

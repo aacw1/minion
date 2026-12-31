@@ -126,14 +126,16 @@ public class SystemPromptBuilderTest {
         assertFalse(legacy.contains("「输出内容为空」"));
     }
 
-    /** 任务结束协议开关：开启时规则 6 追加 FinishTask/summary；关闭后完全回到旧提示且不丢规则 7 */
+    /** 任务结束协议开关：开启时追加独立的【重要：必须执行】结束规则块；关闭后完全回到旧提示且不丢规则 7 */
     @Test
-    public void build_finishProtocol_togglesRule6Suffix() {
+    public void build_finishProtocol_addsImportantRule() {
         String on = new SystemPromptBuilder("nonexistent.md", "C:/work", "C:/tmp",
                 false, null, null, null, true).build(Collections.emptyList());
-        assertTrue(on, on.contains("在输出最终答复的同一条回复中调用 FinishTask 结束"));
-        assertTrue(on, on.contains("把最终答复放进 summary 参数"));
-        assertTrue(on, on.contains("未完成、还要继续调用工具或等待用户处理时不得调用 FinishTask"));
+        assertTrue(on, on.contains("【重要：必须执行】任务结束规则"));
+        assertTrue(on, on.contains("必须在输出最终答复的同一条回复中调用 FinishTask（无参数）结束"));
+        assertTrue(on, on.contains("未调用 FinishTask 的纯正文会被判定为未完成并自动要求继续"));
+        assertFalse("无参结束标记不应再提 summary: " + on, on.contains("summary"));
+        assertTrue(on, on.contains("任务未完成、还要继续调用工具或等待用户处理时，禁止调用 FinishTask"));
         assertTrue(on, on.contains("7.处理需要多个步骤的任务时"));
 
         String off = new SystemPromptBuilder("nonexistent.md", "C:/work", "C:/tmp",
