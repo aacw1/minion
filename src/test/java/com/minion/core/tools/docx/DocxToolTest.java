@@ -418,7 +418,7 @@ public class DocxToolTest {
         assertTrue(r.output.contains("不是有效的 .docx"));
     }
 
-    /** path 字段统一说明必填/绝对路径/会话当前目录；描述不再用 cwd 缩写 */
+    /** path 字段保留必填与路径类型；相对路径基准由系统提示词统一说明，不在每个字段重复 */
     @Test
     public void pathSchemaSaysRequiredAndAbsolute() {
         for (DocxTool t : new DocxTool[]{read, write, edit}) {
@@ -426,8 +426,22 @@ public class DocxToolTest {
                     .get("description").getAsString();
             assertTrue(t.name() + ": " + d, d.contains("必填"));
             assertTrue(t.name() + ": " + d, d.contains("绝对路径"));
-            assertTrue(t.name() + ": " + d, d.contains("会话当前目录"));
+            assertFalse(t.name() + " 不应逐字段重复会话当前目录口径: " + d, d.contains("会话当前目录"));
             assertFalse(t.name() + " 描述不应再用 cwd 缩写", t.description().contains("cwd"));
         }
+    }
+
+    /** 顶层描述只留用途；Markdown 语法/上限与编辑细则必须已迁到字段说明里 */
+    @Test
+    public void schemaCarriesDetailsMovedOutOfTopLevelDescription() {
+        assertTrue("DocxWrite 顶层描述应精简", write.description().length() < 120);
+        JsonObject writeProps = write.schema().getAsJsonObject("properties");
+        String md = writeProps.getAsJsonObject("markdown").get("description").getAsString();
+        assertTrue(md, md.contains("pagebreak") && md.contains("上限"));
+        JsonObject editProps = edit.schema().getAsJsonObject("properties");
+        String replaceDesc = editProps.getAsJsonObject("replace").get("description").getAsString();
+        assertTrue(replaceDesc, replaceDesc.contains("跨 run"));
+        String cellsDesc = editProps.getAsJsonObject("tableCells").get("description").getAsString();
+        assertTrue(cellsDesc, cellsDesc.contains("顶层表格"));
     }
 }

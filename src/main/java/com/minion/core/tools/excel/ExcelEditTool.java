@@ -30,12 +30,7 @@ public class ExcelEditTool extends ExcelTool {
 
     @Override
     public String description() {
-        return "修改已有 Excel 文件（.xlsx / .xls）并就地保存。path 为文件；sheet 为工作表名或 1-based 序号，"
-                + "不存在时可设 createSheet=true 按名称新建。updates 数组 [{cell:\"B2\", value:...}] 按地址改单元格"
-                + "（value 必须显式给出，null 表示清空）；append 是二维数组，追加到当前数据末行之后。"
-                + "单元格值与 ExcelWrite 相同（字符串/数字/布尔/公式/日期对象）。"
-                + "未修改的内容原样保留；autoWidth 默认 false（保留原列宽）。"
-                + "不支持 .xlsm（会丢宏）。";
+        return "修改已有 Excel（.xlsx / .xls）：改单元格、追加行或新建工作表；未修改内容原样保留。";
     }
 
     @Override
@@ -45,7 +40,7 @@ public class ExcelEditTool extends ExcelTool {
         schema.addProperty("description", "修改已有 Excel 文件并保存");
 
         JsonObject props = new JsonObject();
-        props.add("path", stringProp("必填：已存在的 .xlsx / .xls 路径（相对路径以会话当前目录为基准，也可用绝对路径）"));
+        props.add("path", stringProp("必填：已存在的 .xlsx / .xls 路径（相对或绝对路径均可；不支持 .xlsm，会丢宏）"));
         props.add("sheet", stringProp("工作表名或 1-based 序号；配合 createSheet 可按名称新建"));
         props.add("updates", updatesSchema());
         JsonObject append = new JsonObject();
@@ -82,14 +77,18 @@ public class ExcelEditTool extends ExcelTool {
     private static JsonObject updatesSchema() {
         JsonObject updates = new JsonObject();
         updates.addProperty("type", "array");
-        updates.addProperty("description", "单元格修改列表；每项 {cell, value}（也接受 address）");
+        updates.addProperty("description", "单元格修改列表；每项 {cell, value}（也接受 address）；"
+                + "value 必须显式给出，null 表示清空");
         JsonObject item = new JsonObject();
         item.addProperty("type", "object");
         JsonObject p = new JsonObject();
         p.add("cell", stringProp("A1 地址，如 B2 / $C$3"));
         p.add("address", stringProp("cell 的别名"));
         JsonObject value = new JsonObject();
-        value.addProperty("description", "新值；字符串/数字/布尔/null/公式/日期对象，规则同 ExcelWrite");
+        value.addProperty("description", "新值：字符串/数字/布尔/null 直接写；以 = 开头的字符串按公式；"
+                + "对象形式支持 {\"formula\":\"SUM(B2:B10)\"}、{\"text\":\"=字面量\"}、"
+                + "{\"date\":\"2026-01-02\"}、{\"dateTime\":\"2026-01-02 13:30:00\"}；"
+                + "编号/前导零/超长数字用字符串");
         p.add("value", value);
         item.add("properties", p);
         updates.add("items", item);

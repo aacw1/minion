@@ -44,13 +44,17 @@ public class DbToolTest {
         DbConfig c = new DbConfig();
         c.dataSources.add(new DataSourceConfig("prod", "jdbc:mysql://h:3306/shop", "u", "s3cr3t!"));
         c.current = "prod";
-        String d = new DbTool(DbType.MYSQL, c, (java.nio.file.Path) null).description();
+        DbTool tool = new DbTool(DbType.MYSQL, c, (java.nio.file.Path) null);
+        String d = tool.description();
         assertTrue(d, d.contains("当前数据源: prod"));
         assertFalse("描述不得暴露 JDBC URL / 内部主机名", d.contains("jdbc:") || d.contains("h:3306"));
         assertFalse("密码不得出现在描述里", d.contains("s3cr3t!"));
-        assertTrue(d, d.contains("action=schema 列出表与视图"));
-        assertTrue(d, d.contains("action=describe 查看表字段"));
+        assertFalse("动作列表由 action 字段承载，顶层不重复", d.contains("action=schema 列出表与视图"));
         assertTrue(d, d.contains("仅允许 SELECT/WITH/SHOW/DESC/DESCRIBE/EXPLAIN"));
+        String actionDesc = tool.schema().getAsJsonObject("properties").getAsJsonObject("action")
+                .get("description").getAsString();
+        assertTrue(actionDesc, actionDesc.contains("schema 列出表与视图"));
+        assertTrue(actionDesc, actionDesc.contains("describe 查看表字段"));
     }
 
     /** 顶层描述保持简短，大字段/全文规则只在 full 字段与运行结果提示中给一次。 */

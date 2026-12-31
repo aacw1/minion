@@ -20,20 +20,18 @@ public class SftpGetTool extends SshTool {
     public String description() {
         SshConnection c = current();
         if (c == null) {
-            return "从 ssh 当前连接的远端下载文件到本地（当前未选择连接，调用会返回提示，请在 设置 → 工具 → ssh 中选择）。"
-                    + "remotePath 远端文件路径；localPath 本地保存路径。";
+            return "从 ssh 当前连接的远端下载文件到本地（当前未选择 ssh 连接）。";
         }
-        return "从 ssh 当前连接（" + c.label() + "）下载远端文件到本地"
-                + "（localPath 相对会话目录解析，也可用绝对路径）。"
-                + "remotePath 为远端文件路径，localPath 为本地保存路径"
-                + "（本地同名文件默认拒绝覆盖，请先改名或删除旧文件）。"
-                + "下载完成后可用 Read 工具查看文件内容。";
+        return "从 ssh 当前连接（" + c.label() + "）下载远端文件到本地。";
     }
 
     @Override
     public JsonObject schema() {
         return SchemaGenerator.objectSchema("SFTP 下载远端文件到本地",
-                new String[]{"remotePath", "localPath"}, new String[]{"remotePath", "localPath"});
+                new String[][]{
+                        {"remotePath", "远端文件路径"},
+                        {"localPath", "本地保存路径（相对会话当前目录解析，也可用绝对路径；本地已存在则拒绝覆盖）"}},
+                new String[]{"remotePath", "localPath"});
     }
 
     @Override

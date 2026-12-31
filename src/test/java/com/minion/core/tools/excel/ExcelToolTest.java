@@ -422,7 +422,7 @@ public class ExcelToolTest {
         assertTrue(r.output, r.output.contains("A1"));
     }
 
-    /** path 字段统一说明必填/绝对路径/会话当前目录；描述不再用 cwd 缩写 */
+    /** path 字段保留必填与路径类型；相对路径基准由系统提示词统一说明，不在每个字段重复 */
     @Test
     public void pathSchemaSaysRequiredAndAbsolute() {
         for (ExcelTool t : new ExcelTool[]{read, write, edit}) {
@@ -430,9 +430,27 @@ public class ExcelToolTest {
                     .get("description").getAsString();
             assertTrue(t.name() + ": " + d, d.contains("必填"));
             assertTrue(t.name() + ": " + d, d.contains("绝对路径"));
-            assertTrue(t.name() + ": " + d, d.contains("会话当前目录"));
+            assertFalse(t.name() + " 不应逐字段重复会话当前目录口径: " + d, d.contains("会话当前目录"));
             assertFalse(t.name() + " 描述不应再用 cwd 缩写", t.description().contains("cwd"));
         }
+    }
+
+    /** 顶层描述只留用途；单元格值写法/上限等调用细节必须已迁到字段说明里 */
+    @Test
+    public void writeSchemaCarriesCellValueRules() {
+        assertTrue("ExcelWrite 顶层描述应精简", write.description().length() < 80);
+        JsonObject props = write.schema().getAsJsonObject("properties");
+        JsonObject sheetItems = props.getAsJsonObject("sheets").getAsJsonObject("items");
+        String desc = sheetItems.getAsJsonObject("properties").getAsJsonObject("rows")
+                .get("description").getAsString();
+        assertTrue(desc, desc.contains("formula") && desc.contains("dateTime"));
+        assertTrue(desc, desc.contains("前导零"));
+        JsonObject editProps = edit.schema().getAsJsonObject("properties");
+        String valueDesc = editProps.getAsJsonObject("updates").getAsJsonObject("items")
+                .getAsJsonObject("properties").getAsJsonObject("value").get("description").getAsString();
+        assertTrue(valueDesc, valueDesc.contains("formula") && valueDesc.contains("dateTime"));
+        assertTrue("updates 字段必须说明 value 显式给出与 null 清空",
+                editProps.getAsJsonObject("updates").get("description").getAsString().contains("null 表示清空"));
     }
 
     @Test

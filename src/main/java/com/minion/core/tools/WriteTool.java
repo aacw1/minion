@@ -30,7 +30,7 @@ public class WriteTool implements Tool {
     @Override
     public JsonObject schema() {
         return SchemaGenerator.builder("写入文件（整文件覆盖）")
-                .string("path", "必填：目标文件路径（相对路径以会话当前目录为基准；也可用绝对路径）")
+                .string("path", "必填：目标文件路径（相对或绝对路径均可；已存在则覆盖）")
                 .string("content", "必填：完整文件内容（UTF-8）；不是追加内容")
                 .required("path", "content")
                 .build();

@@ -53,6 +53,16 @@ public class SystemPromptBuilderTest {
         assertFalse(p.contains("项目级技能目录:"));
     }
 
+    /** 工作目录是会话初始值（纯 cd 会改变当前目录）；Bash 平台提醒不得依赖 tmpDir 是否注入 */
+    @Test
+    public void build_initialWorkDirAndBashGuidanceWithoutTmpDir() {
+        String p = new SystemPromptBuilder("nonexistent.md", "C:/work").build(Collections.emptyList());
+        assertTrue(p.contains("=== 初始工作目录 ==="));
+        assertFalse(p.contains("=== 当前工作目录 ==="));
+        assertTrue("即使未注入 tmpDir，也要提示 Bash 在 Git Bash 中执行", p.contains("Git Bash"));
+        assertTrue(p.contains("/dev/null"));
+    }
+
     /**
      * 主说明文件未配置（null/空白）：不抛 NPE、不注入「项目介绍」段；
      * 只有指向真实文件时才注入。

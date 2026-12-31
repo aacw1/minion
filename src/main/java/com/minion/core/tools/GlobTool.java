@@ -50,7 +50,7 @@ public class GlobTool implements Tool {
         return SchemaGenerator.objectSchema("按 glob 模式查找文件",
                 new String[][]{
                         {"pattern", "glob 模式；可写会话当前目录相对路径（如 src/**/*.java）或绝对路径"},
-                        {"path", "搜索起点目录（相对路径以会话当前目录为基准；也可用绝对路径；默认当前目录）"}},
+                        {"path", "搜索起点目录（相对或绝对路径均可；默认当前目录）"}},
                 new String[]{"pattern"});
     }
 

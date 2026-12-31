@@ -39,18 +39,7 @@ public class ExcelWriteTool extends ExcelTool {
 
     @Override
     public String description() {
-        return "新建或覆盖 .xlsx 工作簿。path 为目标文件；sheets 为工作表数组（1-"
-                + ExcelSupport.MAX_WRITE_SHEETS + " 个），每项 {name, rows, header, autoWidth}，"
-                + "rows 是二维数组。单元格值：字符串/数字/布尔/null 直接写；以 = 开头的字符串按公式；"
-                + "对象形式支持 {\"formula\":\"SUM(B2:B10)\"}、{\"text\":\"=字面量\"}、"
-                + "{\"date\":\"2026-01-02\"}、{\"dateTime\":\"2026-01-02 13:30:00\"}。"
-                + "编号/前导零/超长数字请用字符串写入（数字会按 Excel 数值精度存储）。"
-                + "header 默认 true（首行加粗浅灰、冻结首行）；autoWidth 默认 true。"
-                + "公式会计算缓存值，生成后可直接用 ExcelRead 读取。"
-                + "只支持 .xlsx（不写 .xls/.xlsm）。"
-                + "上限：" + ExcelSupport.MAX_WRITE_ROWS + " 行/表、"
-                + ExcelSupport.MAX_WRITE_COLS + " 列/表、"
-                + ExcelSupport.MAX_WRITE_CELLS + " 单元格/次。";
+        return "新建或覆盖 .xlsx 工作簿；单元格值写法见 rows 字段说明，生成后可用 ExcelRead 回读。";
     }
 
     @Override
@@ -60,7 +49,7 @@ public class ExcelWriteTool extends ExcelTool {
         schema.addProperty("description", "新建或覆盖 .xlsx 工作簿");
 
         JsonObject props = new JsonObject();
-        props.add("path", stringProp("必填：目标 .xlsx 路径（相对路径以会话当前目录为基准，也可用绝对路径；已存在则覆盖）"));
+        props.add("path", stringProp("必填：目标 .xlsx 路径（相对或绝对路径均可；已存在则覆盖；只支持 .xlsx）"));
         props.add("sheets", sheetsSchema());
         schema.add("properties", props);
         JsonArray required = new JsonArray();
@@ -80,14 +69,20 @@ public class ExcelWriteTool extends ExcelTool {
     private static JsonObject sheetsSchema() {
         JsonObject sheets = new JsonObject();
         sheets.addProperty("type", "array");
-        sheets.addProperty("description", "工作表数组（至少 1 个）");
+        sheets.addProperty("description", "工作表数组（1-" + ExcelSupport.MAX_WRITE_SHEETS + " 个）；上限 "
+                + ExcelSupport.MAX_WRITE_ROWS + " 行/表、" + ExcelSupport.MAX_WRITE_COLS + " 列/表、"
+                + ExcelSupport.MAX_WRITE_CELLS + " 单元格/次");
         JsonObject item = new JsonObject();
         item.addProperty("type", "object");
         JsonObject p = new JsonObject();
         p.add("name", stringProp("工作表名（缺省 Sheet1/Sheet2…；不可重复）"));
         JsonObject rows = new JsonObject();
         rows.addProperty("type", "array");
-        rows.addProperty("description", "二维数组：每个元素是一行，行内元素是单元格值");
+        rows.addProperty("description", "二维数组：每个元素是一行，行内元素是单元格值。"
+                + "字符串/数字/布尔/null 直接写；以 = 开头的字符串按公式；"
+                + "对象形式支持 {\"formula\":\"SUM(B2:B10)\"}、{\"text\":\"=字面量\"}、"
+                + "{\"date\":\"2026-01-02\"}、{\"dateTime\":\"2026-01-02 13:30:00\"}；"
+                + "编号/前导零/超长数字请用字符串写入（数字会按 Excel 数值精度存储）；公式会计算缓存值");
         JsonObject row = new JsonObject();
         row.addProperty("type", "array");
         rows.add("items", row);

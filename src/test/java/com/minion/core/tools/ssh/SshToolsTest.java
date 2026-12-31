@@ -89,6 +89,25 @@ public class SshToolsTest {
         }
     }
 
+    /** SFTP 的路径/覆盖/递归等细则在各字段说明里，不再只堆在顶层描述 */
+    @Test
+    public void sftpSchemasCarryFieldDescriptions() throws Exception {
+        Path work = Files.createTempDirectory("ssh-tool-test");
+        ToolContext c = ctx(work, null);
+        SshConfig cfg = new SshConfig();
+        SshTool[] tools = {
+                new SftpGetTool(cfg, c, new SshExecutor()), new SftpPutTool(cfg, c, new SshExecutor()),
+                new SftpMkdirTool(cfg, c, new SshExecutor()), new SftpRenameTool(cfg, c, new SshExecutor()),
+                new SftpRmTool(cfg, c, new SshExecutor())};
+        for (SshTool t : tools) {
+            JsonObject props = t.schema().getAsJsonObject("properties");
+            for (String name : props.keySet()) {
+                assertTrue(t.name() + "." + name + " 必须有字段说明",
+                        props.getAsJsonObject(name).has("description"));
+            }
+        }
+    }
+
     @Test
     public void schemaDeclaresTimeoutTypeAndSftpLsPathOptional() throws Exception {
         Path work = Files.createTempDirectory("ssh-tool-test");

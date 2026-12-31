@@ -62,13 +62,10 @@ public class DbTool implements Tool {
         }
         sb.append("）。action=query 执行只读 SQL，返回 Markdown 表格（最多 ")
           .append(DbExecutor.MAX_ROWS).append(" 行）；大字段被截断时见 full 参数说明。");
-        if (type.supports("schema")) {
-            sb.append("；action=schema 列出表与视图；action=describe 查看表字段");
-        } else {
-            sb.append("。仅支持 action=query；schema/describe 在本类型下不可用，会返回提示，")
-              .append("表结构请用 SELECT * FROM 表名 LIMIT 1 自行推断");
+        if (!type.supports("schema")) {
+            sb.append("仅支持 action=query；表结构请用 SELECT * FROM 表名 LIMIT 1 自行推断。");
         }
-        sb.append("。仅允许 SELECT/WITH/SHOW/DESC/DESCRIBE/EXPLAIN，禁止多语句与写操作。");
+        sb.append("仅允许 SELECT/WITH/SHOW/DESC/DESCRIBE/EXPLAIN，禁止多语句与写操作。");
         return sb.toString();
     }
 

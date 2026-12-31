@@ -17,7 +17,7 @@ public class TodoWriteTool implements Tool {
     @Override
     public String description() {
         return "整体更新任务清单：传入完整 items，每项为 {text, done}；每次调用都会用本次 items 替换旧清单，"
-                + "完成项设 done=true。任务全部完成后清单会保留到用户下一条消息。";
+                + "完成项设 done=true。";
     }
 
     @Override

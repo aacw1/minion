@@ -32,7 +32,7 @@ public class EditTool implements Tool {
     @Override
     public JsonObject schema() {
         return SchemaGenerator.builder("编辑已有文本文件（path、oldString、newString 均为必填）")
-                .string("path", "必填：要编辑的已有文件路径（相对路径以会话当前目录为基准；也可用绝对路径）")
+                .string("path", "必填：要编辑的已有文件路径（相对或绝对路径均可）")
                 .string("oldString", "必填：待替换的原文字面量（不能为空；非正则；须与文件原文精确匹配，含空白与缩进）")
                 .string("newString", "必填：替换后的字面量；空串表示删除（不能省略该参数）")
                 .booleanProp("replaceAll", "是否替换全部匹配，默认 false；oldString 多处匹配时必须为 true")

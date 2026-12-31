@@ -39,20 +39,13 @@ public class ExcelReadTool extends ExcelTool {
 
     @Override
     public String description() {
-        return "读取 Excel 工作簿（.xlsx / .xls / .xlsm）的单元格数据，返回带行号与列标的 Markdown 表格。"
-                + "path 为文件路径（相对会话当前目录或绝对路径）；sheet 可选工作表名或 1-based 序号（缺省第一个）；"
-                + "range 可选 A1 范围（如 A1:F20，缺省为已用区域）。"
-                + "默认最多显示 " + DEFAULT_MAX_ROWS + " 行 × " + DEFAULT_MAX_COLS + " 列，"
-                + "可用 maxRows/maxCols 调整（上限 " + MAX_ROWS + " × " + MAX_COLS + "）。"
-                + "公式默认显示缓存值，formulas=true 显示公式文本；"
-                + "单元格超 " + CELL_MAX + " 字符会截断，full=true 放宽到 " + FULL_CELL_MAX + " 字符。"
-                + "输出超 " + CHAR_BUDGET + " 字符会提示用 range 分页。";
+        return "读取 Excel 工作簿（.xlsx / .xls / .xlsm）为带行号与列标的 Markdown 表格；默认显示公式缓存值。";
     }
 
     @Override
     public JsonObject schema() {
         JsonObject schema = SchemaGenerator.objectSchema("读取 Excel 工作簿为 Markdown 表格", new String[][]{
-                {"path", "必填：Excel 文件路径（.xlsx / .xls / .xlsm；相对路径以会话当前目录为基准，也可用绝对路径）"},
+                {"path", "必填：Excel 文件路径（.xlsx / .xls / .xlsm；相对或绝对路径均可）"},
                 {"sheet", "工作表名或 1-based 序号；缺省第一个工作表"},
                 {"range", "A1 范围，如 A1:F20 或 B2；缺省为已用区域"},
                 {"maxRows", "最多显示行数，默认 " + DEFAULT_MAX_ROWS + "，上限 " + MAX_ROWS},

@@ -18,12 +18,10 @@ public class SftpLsTool extends SshTool {
     public String description() {
         SshConnection c = current();
         if (c == null) {
-            return "用 SFTP 列出 ssh 当前连接的远端目录（当前未选择连接，调用会返回提示，请在 设置 → 工具 → ssh 中选择）。"
-                    + "参数 path 为远端目录路径，如 /etc/nginx/conf.d。";
+            return "用 SFTP 列出 ssh 当前连接的远端目录（当前未选择 ssh 连接）。";
         }
         return "用 SFTP 列出 ssh 当前连接（" + c.label() + "）的远端目录，返回 Markdown 表"
-                + "（名称/类型/权限/大小/修改时间），不经过远端 shell。"
-                + "path 为远端目录路径（默认当前目录）；项数多会自动截断，需要精确列表请用 SshExec 执行 ls 过滤。";
+                + "（名称/类型/权限/大小/修改时间），不经过远端 shell；项数多会自动截断，需要精确列表可用 SshExec 执行 ls 过滤。";
     }
 
     @Override

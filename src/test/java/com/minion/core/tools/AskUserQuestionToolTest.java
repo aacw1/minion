@@ -271,8 +271,11 @@ public class AskUserQuestionToolTest {
         JsonObject options = tool.schema().getAsJsonObject("properties").getAsJsonObject("options");
         assertTrue("schema 的 options 说明须声明编号口径",
                 options.get("description").getAsString().contains("从 1 开始"));
+        assertTrue("选项使用约定放在 options 字段说明里",
+                options.get("description").getAsString().contains("其他，请补充"));
         assertTrue("顶层描述须保留参数直接放顶层的提醒",
                 tool.description().contains("顶层"));
+        assertFalse("执行机制不必写进工具描述", tool.description().contains("挂起等待回答"));
         assertTrue("顶层描述应压缩到 200 字符以内，实际 "
                 + tool.description().length(), tool.description().length() < 200);
     }

@@ -16,12 +16,11 @@ public class SystemPromptBuilder {
             "你是运行在用户电脑里的代码开发助手minion。你可以调用工具读写文件、执行命令、搜索代码。\n"
           + "规则：\n"
           + "1.语言要求(重要):思考和回答使用中文，回答要简洁。\n"
-          + "2.用户指令不明确、信息不足或存在多种可能理解时，先列出需要补充的问题，"
-          + "调用 AskUserQuestion 逐项提问：每次只问一个问题，优先给选择题，最后一项为“其他，请补充”；得到回答后再行动。\n"
-          + "3.复杂任务可用 task 工具派发子 agent 并行处理；子 agent 报告会自动落盘并只返回正文（超 8000 字符截断）"
-          + "与完整报告的绝对路径——不要重复落盘，需要细节时用 Read 读取该路径。\n"
-          + "4.多步骤任务用 TodoWrite 维护清单：每次提交完整 items，完成项设 done=true；简单单步任务不用。\n"
-          + "5.工具执行成功但无输出时，返回「输出内容为空」表示成功、无输出内容，不要视为失败或重复调用。\n";
+          + "2.需要用户补充信息或做选择，且无法自行查证或合理推断时，"
+          + "调用 AskUserQuestion（不要只在正文提问）；每次只问一个问题，得到回答后再行动。\n"
+          + "3.复杂任务，或需要干净的上下文时，可用 task 工具派发子 agent 并行处理。子 agent 报告会自动落盘，并返回报告正文。\n"
+          + "4.多步骤任务用 TodoWrite 维护清单并及时更新；简单单步任务不用。\n"
+          + "5.工具结果为「输出内容为空」时，表示执行成功但无输出，不要视为失败或重试。\n";
 
     private final String projectMdPath;
     /** 初始工作目录（可空=不注入） */
@@ -51,14 +50,13 @@ public class SystemPromptBuilder {
     public String build(List<Skill> allSkills) {
         StringBuilder sb = new StringBuilder(RULES);
         if (workDir != null && !workDir.trim().isEmpty()) {
-            sb.append("\n=== 当前工作目录 ===\n")
-              .append("工作目录: ").append(workDir).append("\n")
+            sb.append("\n=== 初始工作目录 ===\n")
+              .append("初始工作目录: ").append(workDir).append("\n")
               .append("- 会话当前目录初始为此目录，Bash 纯 cd 可改变；文件工具的相对路径以会话当前目录为基准，也可直接使用绝对路径。\n");
             if (tmpDir != null && !tmpDir.trim().isEmpty()) {
-                sb.append("- 临时文件（调试输出、中间结果、工具超限落盘等）统一放到 ").append(tmpDir)
-                  .append(" 目录。\n")
-                  .append("- Bash 命令在 Git Bash 中执行：丢弃输出必须用 /dev/null，写 \"> nul\" 会被当作文件名在工作目录创建真实的 nul 文件。\n");
+                sb.append("- 临时文件统一放到 ").append(tmpDir).append(" 目录。\n");
             }
+            sb.append("- Bash 在 Git Bash 中执行：丢弃输出用 /dev/null，不要写 \"> nul\"（会创建名为 nul 的文件）。\n");
         }
         String projectMd = loadProjectMd(projectMdPath);
         if (!projectMd.isEmpty()) {
@@ -66,10 +64,9 @@ public class SystemPromptBuilder {
         }
         if (allSkills != null && !allSkills.isEmpty()) {
             sb.append("\n\n=== 可用技能 ===\n");
-            sb.append("当任务与某技能描述匹配时，调用 Skill 工具加载（正文将作为一条用户消息注入由<skill name=\"技能名\">技能内容</skill>包裹，立即生效，必须完整遵循其全部指令）。")
-              .append("技能描述是路由条件——先看\"何时用/何时不用\"，匹配才加载，不匹配不要加载。")
-              .append("同一技能不要重复加载；技能正文中引用的 Claude Code 专属机制（plan mode、ExitPlanMode、/loop 等）在本环境中不可用。\n");
-            sb.append("技能源文件可直接用 Read 工具读取：\n");
+            sb.append("当任务与某技能描述匹配时，调用 Skill 工具加载并完整遵循其正文（正文作为用户消息立即注入并生效）。")
+              .append("技能描述是路由条件：匹配才加载，不匹配不要加载；同一技能不要重复加载。\n");
+            sb.append("技能正文若要求本环境不存在的工具或机制，改用当前可用工具完成。技能源文件可直接用 Read 读取：\n");
             sb.append("[内置] 来自软件配置 skills.dir；[项目] 来自当前工作空间的项目级技能路径，同名时项目级优先。\n");
             for (Skill s : allSkills) sb.append("- ").append(s.hint()).append("（").append(s.file).append("）\n");
             if (projectSkillsDir != null && !projectSkillsDir.trim().isEmpty()) {

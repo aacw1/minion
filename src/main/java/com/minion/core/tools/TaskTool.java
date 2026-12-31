@@ -15,7 +15,7 @@ public class TaskTool implements Tool {
 
     @Override
     public String description() {
-        return "把独立子任务委派给子 agent（同轮可并行）；子 agent 不能再派发任务、询问用户或加载技能。"
+        return "把独立子任务委派给子 agent（同轮可并行）；子 agent 不能再派发任务、询问用户、加载技能或修改任务清单。"
                 + "报告自动落盘并返回正文（超 8000 字符截断）与完整路径——不要重复落盘，细节用 Read 读取。";
     }
 

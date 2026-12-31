@@ -33,16 +33,8 @@ public class DocxWriteTool extends DocxTool {
 
     @Override
     public String description() {
-        return "用 Markdown 新建或覆盖 Word 文档（.docx）。path 为目标文件；markdown 为正文；"
-                + "title 可选（居中 22pt 标题）；fontSize 默认 11、lineSpacing 默认 1.5、"
-                + "firstLineIndent 默认 true（正文首行缩进 2 字符）。"
-                + "支持 # 标题、段落、**粗体**、*斜体*、~~删除线~~、`行内代码`、[链接](url)、"
-                + "无序/有序列表（可嵌套）、GFM 表格、围栏代码块、> 引用、--- 分隔线、"
-                + "单独一行 <!-- pagebreak --> 分页；图片以 [图片：alt] 占位。"
-                + "自动排版 A4、宋体/Times New Roman、两端对齐、1.5 倍行距；表格带边框和表头底色。"
-                + "只支持 .docx（不写 .doc/.docm）。"
-                + "生成后可直接用 DocxRead 回读。上限：" + DocxSupport.MAX_MARKDOWN_CHARS
-                + " 字符、" + DocxSupport.MAX_BLOCKS + " 个块。";
+        return "用 Markdown 新建或覆盖 .docx；默认排版 A4、宋体/Times New Roman、1.5 倍行距，"
+                + "支持的语法见 markdown 字段。";
     }
 
     @Override
@@ -51,8 +43,11 @@ public class DocxWriteTool extends DocxTool {
         schema.addProperty("type", "object");
         schema.addProperty("description", "用 Markdown 新建或覆盖 .docx");
         JsonObject props = new JsonObject();
-        props.add("path", stringProp("必填：目标 .docx 路径（相对路径以会话当前目录为基准，也可用绝对路径；已存在则覆盖）"));
-        props.add("markdown", stringProp("Markdown 正文（支持标题/列表/表格/粗斜体/代码块/引用/分隔线/分页标记）"));
+        props.add("path", stringProp("必填：目标 .docx 路径（相对或绝对路径均可；已存在则覆盖；只支持 .docx）"));
+        props.add("markdown", stringProp("Markdown 正文：支持 # 标题、段落、**粗体**、*斜体*、~~删除线~~、`行内代码`、"
+                + "[链接](url)、无序/有序列表（可嵌套）、GFM 表格、围栏代码块、> 引用、--- 分隔线、"
+                + "单独一行 <!-- pagebreak --> 分页；图片以 [图片：alt] 占位。上限 "
+                + DocxSupport.MAX_MARKDOWN_CHARS + " 字符、" + DocxSupport.MAX_BLOCKS + " 个块"));
         props.add("title", stringProp("可选文档标题（居中 22pt 黑体）"));
         props.add("fontSize", numberProp("正文字号（pt），默认 11，范围 "
                 + (int) MIN_FONT_SIZE + "-" + (int) MAX_FONT_SIZE));

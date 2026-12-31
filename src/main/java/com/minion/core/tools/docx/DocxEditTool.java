@@ -34,14 +34,7 @@ public class DocxEditTool extends DocxTool {
 
     @Override
     public String description() {
-        return "修改已有 Word 文档（.docx）并就地保存。path 为文件；"
-                + "replace 数组 [{find, replace, all, matchCase}] 做文本查找替换"
-                + "（find 必填；replace 可为空串表示删除；all 默认 true；matchCase 默认 true；"
-                + "支持正文段落与表格单元格，跨 run 匹配尽量保留格式）；"
-                + "tableCells 数组 [{table, row, col, text}] 按 1-based 表格/行/列改单元格"
-                + "（只支持正文顶层表格；text 可为空串清空）；"
-                + "appendMarkdown 把一段 Markdown 追加到文末（语法同 DocxWrite）。"
-                + "至少提供一项操作。只支持 .docx，不支持 .doc/.docm。";
+        return "修改已有 .docx：文本替换、改表格单元格或追加 Markdown；至少提供一项操作。";
     }
 
     @Override
@@ -50,10 +43,10 @@ public class DocxEditTool extends DocxTool {
         schema.addProperty("type", "object");
         schema.addProperty("description", "修改已有 .docx 并保存");
         JsonObject props = new JsonObject();
-        props.add("path", stringProp("必填：已存在的 .docx 路径（相对路径以会话当前目录为基准，也可用绝对路径）"));
+        props.add("path", stringProp("必填：已存在的 .docx 路径（相对或绝对路径均可；不支持 .doc/.docm）"));
         props.add("replace", replaceSchema());
         props.add("tableCells", tableCellsSchema());
-        props.add("appendMarkdown", stringProp("追加到文末的 Markdown（可选；语法同 DocxWrite）"));
+        props.add("appendMarkdown", stringProp("追加到文末的 Markdown（可选；语法同 DocxWrite：标题/列表/表格/代码块等）"));
         schema.add("properties", props);
         JsonArray required = new JsonArray();
         required.add("path");
@@ -64,7 +57,8 @@ public class DocxEditTool extends DocxTool {
     private static JsonObject replaceSchema() {
         JsonObject arr = new JsonObject();
         arr.addProperty("type", "array");
-        arr.addProperty("description", "文本替换列表；每项 {find, replace, all, matchCase}");
+        arr.addProperty("description", "文本替换列表；每项 {find, replace, all, matchCase}；"
+                + "支持正文段落与表格单元格，跨 run 匹配尽量保留格式");
         JsonObject item = new JsonObject();
         item.addProperty("type", "object");
         JsonObject p = new JsonObject();
@@ -83,7 +77,7 @@ public class DocxEditTool extends DocxTool {
     private static JsonObject tableCellsSchema() {
         JsonObject arr = new JsonObject();
         arr.addProperty("type", "array");
-        arr.addProperty("description", "表格单元格更新列表；1-based 表格/行/列");
+        arr.addProperty("description", "表格单元格更新列表；1-based 表格/行/列；只支持正文顶层表格");
         JsonObject item = new JsonObject();
         item.addProperty("type", "object");
         JsonObject p = new JsonObject();

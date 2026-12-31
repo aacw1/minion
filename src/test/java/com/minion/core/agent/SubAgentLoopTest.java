@@ -1278,6 +1278,7 @@ public class SubAgentLoopTest {
                 props.getAsJsonObject("description").get("description").getAsString().contains("完整"));
         assertFalse("不得再宣称子 agent 有完整工具集", tool.description().contains("完整工具集"));
         assertTrue(tool.description().contains("不能再派发任务"));
+        assertTrue("子代理同样不能修改主会话任务清单", tool.description().contains("修改任务清单"));
         assertTrue(tool.description().contains("8000"));
     }
 

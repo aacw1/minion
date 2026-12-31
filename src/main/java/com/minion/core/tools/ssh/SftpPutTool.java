@@ -21,19 +21,18 @@ public class SftpPutTool extends SshTool {
     public String description() {
         SshConnection c = current();
         if (c == null) {
-            return "上传本地文件到 ssh 当前连接的远端（当前未选择连接，调用会返回提示，请在 设置 → 工具 → ssh 中选择）。"
-                    + "localPath 本地文件路径；remotePath 远端目标路径。会覆盖同名远端文件。";
+            return "上传本地文件到 ssh 当前连接的远端（当前未选择 ssh 连接）。";
         }
-        return "上传本地文件到 ssh 当前连接（" + c.label() + "）的远端。"
-                + "localPath 相对会话目录解析，也可用绝对路径；remotePath 为远端目标路径"
-                + "（若远端目录不存在会失败，可先 SshExec mkdir -p）。"
-                + "可能覆盖同名远端文件。";
+        return "上传本地文件到 ssh 当前连接（" + c.label() + "）的远端。";
     }
 
     @Override
     public JsonObject schema() {
         return SchemaGenerator.objectSchema("SFTP 上传本地文件到远端",
-                new String[]{"localPath", "remotePath"}, new String[]{"localPath", "remotePath"});
+                new String[][]{
+                        {"localPath", "本地文件路径（相对会话当前目录解析，也可用绝对路径）"},
+                        {"remotePath", "远端目标路径（目录不存在会失败，可先用 SshExec 执行 mkdir -p；可能覆盖同名远端文件）"}},
+                new String[]{"localPath", "remotePath"});
     }
 
     @Override

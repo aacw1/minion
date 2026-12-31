@@ -18,17 +18,16 @@ public class SftpRmTool extends SshTool {
     public String description() {
         SshConnection c = current();
         if (c == null) {
-            return "删除 ssh 当前连接远端的文件或空目录（当前未选择连接，调用会返回提示，请在 设置 → 工具 → ssh 中选择）。"
-                    + "参数 path 为远端路径。只删文件/空目录，不递归；递归删除用 SshExec 执行 rm -rf。";
+            return "删除 ssh 当前连接的远端文件或空目录（当前未选择 ssh 连接）。";
         }
-        return "删除 ssh 当前连接（" + c.label() + "）远端的文件或空目录（删除不可恢复）。"
-                + "path 为远端路径；不递归——目录非空会失败并提示，请改用 SshExec 执行 rm -rf 递归删除。";
+        return "删除 ssh 当前连接（" + c.label() + "）的远端文件或空目录（不可恢复）。";
     }
 
     @Override
     public JsonObject schema() {
         return SchemaGenerator.objectSchema("SFTP 删除远端文件或空目录",
-                new String[]{"path"}, new String[]{"path"});
+                new String[][]{{"path", "远端路径（仅文件或空目录；非空目录会失败，递归删除用 SshExec 执行 rm -rf）"}},
+                new String[]{"path"});
     }
 
     @Override

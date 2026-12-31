@@ -24,13 +24,11 @@ public class SshExecTool extends SshTool {
     public String description() {
         SshConnection c = current();
         if (c == null) {
-            return "在 ssh 当前连接上执行命令（当前未选择连接，调用会返回提示，请在 设置 → 工具 → ssh 中选择）。"
-                    + "参数 command 为要执行的命令，如 ls -la /var/log；timeoutSeconds 可选（默认 120）。";
+            return "在 ssh 当前连接上执行远程命令（当前未选择 ssh 连接）。";
         }
         return "在 ssh 当前连接（" + c.label() + "）上执行远程命令并返回输出。"
                 + "command 原样交给远端 shell（需要登录 shell 环境时用 bash -lc '...' 包裹）；"
-                + "timeoutSeconds 可选，默认 120，超时断开连接（远端可能残留进程）。"
-                + "输出超长自动截断并落盘。";
+                + "超时断开连接（远端可能残留进程），输出超长自动截断并落盘。";
     }
 
     @Override

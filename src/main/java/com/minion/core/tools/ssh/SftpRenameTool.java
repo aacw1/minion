@@ -18,17 +18,18 @@ public class SftpRenameTool extends SshTool {
     public String description() {
         SshConnection c = current();
         if (c == null) {
-            return "在 ssh 当前连接远端改名或移动文件/目录（当前未选择连接，调用会返回提示，请在 设置 → 工具 → ssh 中选择）。"
-                    + "srcPath 原路径；dstPath 目标路径。";
+            return "在 ssh 当前连接的远端改名或移动文件/目录（当前未选择 ssh 连接）。";
         }
-        return "在 ssh 当前连接（" + c.label() + "）远端改名/移动（同一服务器内）。"
-                + "srcPath 为原路径，dstPath 为目标路径；目标已存在时直接拒绝，不覆盖远端文件。";
+        return "在 ssh 当前连接（" + c.label() + "）的远端改名或移动（同一服务器内）。";
     }
 
     @Override
     public JsonObject schema() {
         return SchemaGenerator.objectSchema("SFTP 远端改名或移动",
-                new String[]{"srcPath", "dstPath"}, new String[]{"srcPath", "dstPath"});
+                new String[][]{
+                        {"srcPath", "原路径"},
+                        {"dstPath", "目标路径（已存在时拒绝，不覆盖远端文件）"}},
+                new String[]{"srcPath", "dstPath"});
     }
 
     @Override
