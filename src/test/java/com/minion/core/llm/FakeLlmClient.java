@@ -91,7 +91,7 @@ public class FakeLlmClient implements LlmClient {
         turns.add(new ScriptedTurn(toolCalls, content, thinking));
     }
 
-    /** 同一轮响应既有正文又有工具调用（例如 最终答复 + FinishTurn）：先 onContent 再 onFinish(toolCalls) */
+    /** 同一轮响应既有正文又有工具调用：先 onContent 再 onFinish(toolCalls) */
     public void addTurnWithContentAndTools(List<ToolCall> toolCalls, String content) {
         ScriptedTurn t = new ScriptedTurn(toolCalls, content);
         t.streamContentWithTools = true;
@@ -116,7 +116,7 @@ public class FakeLlmClient implements LlmClient {
         turns.add(new ScriptedTurn(null, null, null, error, true));
     }
 
-    /** 脚本化"已吐字后断流"：回调增量后抛异常（验证零增量闸门拦截长重试/快速重试） */
+    /** 脚本化"已吐字后断流"：回调增量后抛异常（验证失败尝试不提交、原请求可重试） */
     public void addTurnPartialThenThrow(String delta, LlmException error) {
         turns.add(new ScriptedTurn(null, null, null, error, true, delta));
     }

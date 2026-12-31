@@ -13,17 +13,17 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * 内置工具顶层描述预算：权限/确认提示移除、TodoWrite 与 FinishTurn 文案压缩后，
+ * 内置工具顶层描述预算：权限/确认提示移除、TodoWrite 文案压缩后，
  * 维持简洁顶层描述，细节放字段说明/错误结果。
  * 其它新增/修改仍应尽量压缩描述，把细节放字段说明/错误结果。
  * 详细约束放字段说明/错误结果，不要重新把长清单塞回顶层描述。
  */
 public class ToolDescriptionBudgetTest {
 
-    private static final int BASELINE_CHARS = 1019;
+    private static final int BASELINE_CHARS = 938;
     private static final String[] BUILTINS = {
             "Read", "Write", "Edit", "Glob", "Grep", "Bash",
-            "task", "Skill", "TodoWrite", "AskUserQuestion", "FinishTurn"
+            "task", "Skill", "TodoWrite", "AskUserQuestion"
     };
 
     @Rule
@@ -39,7 +39,6 @@ public class ToolDescriptionBudgetTest {
         registry.register(new GlobTool(ws));
         registry.register(new GrepTool(ws));
         registry.register(new BashTool(ws));
-        registry.register(new FinishTurnTool());
         AgentLoop loop = new AgentLoop(new FakeLlmClient(), registry,
                 new SystemPromptBuilder(tmp.getRoot().getAbsolutePath() + "/project.md"),
                 new RecordingUi(), null, ws,

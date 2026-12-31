@@ -668,10 +668,9 @@ public class AgentLoopTest {
         assertEquals(2, ui.errors.size());
     }
 
-    /** 流式中途网络失败（已吐半截）：零增量闸门拦住长重试与快速重试——
-     *  半截不入历史、不重发（防 ChatView 重复输出），一次性报错结束本轮 */
+    /** 流式中途网络失败（已吐半截）：原请求自动重试，成功尝试单独提交，半截不入历史。 */
     @Test
-    public void networkFailure_midStreamPartialContent_notDuplicated() throws Exception {
+    public void networkFailure_midStreamPartialContent_retriesAndCommitsOnlyComplete() throws Exception {
         MidStreamFailLlm net = new MidStreamFailLlm();
         AgentLoop loop = new AgentLoop(net, registry,
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
@@ -679,14 +678,15 @@ public class AgentLoopTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.roundLimit = 10;
-        loop.retryPolicy = new RetryPolicy(10, 10, 60000); // 充裕墙钟：证明不重试是闸门所致而非耗尽
+        loop.retryPolicy = new RetryPolicy(10, 10, 60000);
         loop.runUserTurn("任务");
-        assertEquals("闸门下不得重发出第二条 assistant", 1, loop.messages().size());
-        assertEquals(Message.Role.USER, loop.messages().get(0).role);
-        assertEquals(1, net.calls);
-        assertTrue("不得出现『自动重试 1 次』", ui.warnings.isEmpty());
-        assertEquals(1, ui.errors.size());
-        assertTrue(ui.retryAttempts().isEmpty()); // 未进长重试
+        assertEquals("只提交重试成功的一条 assistant", 2, loop.messages().size());
+        assertEquals("完整回复", loop.messages().get(1).content);
+        assertEquals(2, net.calls);
+        assertEquals(1, ui.invalidAttempts.size());
+        assertTrue(ui.errors.isEmpty());
+        assertFalse(ui.retryAttempts().isEmpty());
+        assertTrue(ui.retryAttempts().get(ui.retryAttempts().size() - 1) == 0);
     }
 
     /** 每轮结构固定的脚本化网络错误客户端：轮起始请求（历史末尾为 user 消息）回一次工具调用，
@@ -720,7 +720,7 @@ public class AgentLoopTest {
         }
     }
 
-    /** 流式中途网络失败客户端：首次请求回调半截 content 后抛网络异常（验证零增量闸门拦截重发） */
+    /** 流式中途网络失败客户端：首次请求回调半截 content 后抛网络异常，重试成功。 */
     public static class MidStreamFailLlm implements LlmClient {
         public int calls = 0;
         public List<Message> lastRequest = new ArrayList<Message>();
@@ -1966,22 +1966,23 @@ public class AgentLoopTest {
         assertTrue("服务异常消耗的是长重试而非数据异常额度（无 1/2 警告）: " + ui.warnings, ui.warnings.isEmpty());
     }
 
-    /** 零增量闸门：已吐字后收到服务异常帧不重试，失败提示仍附原始报文 */
+    /** 已吐字后收到服务异常帧同样重试；失败尝试不提交，原始报文保留在重试进度中。 */
     @Test
-    public void serverResponse200_afterPartialOutput_gateBlocksRetryAndShowsRawPayload() {
+    public void serverResponse200_afterPartialOutput_retriesAndKeepsRawPayload() {
         String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
                 + "\"message\":\"当前模型服务拥挤，响应超时，请稍后再试!\",\"type\":\"server_error\"}}";
         llm.addTurnPartialThenThrow("已经吐出的半截正文", new LlmException(LlmException.Type.SERVER_ERROR,
                 "服务异常: 当前模型服务拥挤，响应超时，请稍后再试!", true, 0, raw));
+        llm.addTurn("重试后的完整回复");
         AgentLoop loop = newLoop();
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
         loop.runUserTurn("任务");
-        assertEquals(1, llm.requests.size());
-        assertTrue(ui.retryAttempts().isEmpty());
-        assertTrue(ui.warnings.isEmpty());
-        assertEquals(1, ui.errors.size());
-        assertTrue(ui.errors.get(0).contains("服务异常"));
-        assertTrue("失败提示应附原始报文: " + ui.errors.get(0), ui.errors.get(0).contains(raw));
+        assertEquals(2, llm.requests.size());
+        assertFalse(ui.retryAttempts().isEmpty());
+        assertEquals(1, ui.invalidAttempts.size());
+        assertTrue(ui.errors.isEmpty());
+        assertEquals(raw, ui.retryProgress.get(0).body);
+        assertEquals("重试后的完整回复", loop.messages().get(1).content);
     }
 
     /** 服务异常长重试不消耗也不重置数据异常 2 次额度 */
@@ -2097,29 +2098,41 @@ public class AgentLoopTest {
         assertTrue(ui.errors.get(0).contains("请检查设置中的 API 地址"));
     }
 
-    /** 零增量闸门：已吐字后断流 → 长重试与快速重试都不走，一次报错收场 */
+    /** 已吐字后断流也重试原请求：失败尝试不进历史，成功后才提交完整回复。 */
     @Test
-    public void partialOutputThenNetwork_noRetryAtAll() {
+    public void partialOutputThenNetwork_retriesSameRequestAndCommitsOnlySuccess() {
         llm.addTurnPartialThenThrow("已经吐出的半截正文",
                 new LlmException(LlmException.Type.NETWORK, "网络错误: Connection reset", true));
+        llm.addTurn("重试成功的完整答复");
         AgentLoop loop = newLoop();
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
         loop.runUserTurn("任务");
-        assertEquals(1, llm.requests.size());
-        assertTrue(ui.retryAttempts().isEmpty());
-        assertTrue("闸门下不得出现『自动重试 1 次』", ui.warnings.isEmpty());
-        assertEquals(1, ui.errors.size());
+        assertEquals(2, llm.requests.size());
+        assertFalse(ui.retryAttempts().isEmpty());
+        assertEquals(1, ui.invalidAttempts.size());
+        assertTrue(ui.errors.isEmpty());
+        assertEquals("失败尝试不得进入历史", 2, loop.messages().size());
+        assertEquals("重试成功的完整答复", loop.messages().get(1).content);
+        assertEquals("重试请求必须与首次请求完全一致",
+                llm.requests.get(0).messages.size(), llm.requests.get(1).messages.size());
+        for (int i = 0; i < llm.requests.get(0).messages.size(); i++) {
+            assertEquals(llm.requests.get(0).messages.get(i).content,
+                    llm.requests.get(1).messages.get(i).content);
+        }
     }
 
-    /** 闸门不影响 500 类：已吐字后 503 断流仍按零增量闸门拦住长重试（防重复输出优先） */
+    /** 已吐字后 503 同样重试原请求，不在界面留下被当成最终答复的半截正文。 */
     @Test
-    public void partialOutputThen503_gateBlocksLongRetry() {
+    public void partialOutputThen503_retriesSameRequest() {
         llm.addTurnPartialThenThrow("半截", LlmException.of(503, "unavailable"));
+        llm.addTurn("完整结果");
         AgentLoop loop = newLoop();
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
         loop.runUserTurn("任务");
-        assertEquals(1, llm.requests.size());
-        assertTrue(ui.warnings.isEmpty());
+        assertEquals(2, llm.requests.size());
+        assertTrue(ui.errors.isEmpty());
+        assertEquals(1, ui.invalidAttempts.size());
+        assertEquals("完整结果", loop.messages().get(1).content);
     }
 
     /** 429 → 网络超时混发：指示器标签随最近一次错误切换 */
@@ -2208,7 +2221,7 @@ public class AgentLoopTest {
         assertEquals("处理完成", loop.messages().get(3).content);
     }
 
-    /** 数据异常（无正文无思考无工具）→ 丢弃 + 自动继续重试（1/2），第二次成功 */
+    /** 数据异常（无正文无思考无工具）→ 丢弃 + 原请求重试，第二次成功；不追加“继续”。 */
     @Test
     public void emptyReply_autoContinueThenSucceeds() {
         llm.addTurn("");
@@ -2218,9 +2231,12 @@ public class AgentLoopTest {
         assertEquals(2, llm.requests.size()); // 首次 + 重试
         assertTrue("应有数据异常系统提示: " + ui.warnings,
                 ui.warnings.stream().anyMatch(w -> w.contains("模型回复数据异常") && w.contains("1/2")));
-        // 「继续」只进请求副本，不入历史、不显示为用户消息
+        // 重试请求与首次完全一致，不追加“继续”、不显示额外用户消息
         List<Message> retryReq = llm.requests.get(1).messages;
-        assertEquals("继续", retryReq.get(retryReq.size() - 1).content);
+        assertEquals(llm.requests.get(0).messages.size(), retryReq.size());
+        for (int i = 0; i < retryReq.size(); i++) {
+            assertEquals(llm.requests.get(0).messages.get(i).content, retryReq.get(i).content);
+        }
         assertEquals(1, ui.userMessages.size());
         assertEquals("好的", loop.messages().get(1).content);
         assertEquals("空回复不得入历史", 2, loop.messages().size());
@@ -2238,12 +2254,14 @@ public class AgentLoopTest {
         assertEquals(3, llm.requests.size()); // 首次 + 2 次继续重试
         assertTrue(ui.errors.stream().anyMatch(e -> e.contains("模型回复数据异常")));
         assertEquals(1, loop.messages().size()); // 只有 user
-        // 每次重试请求只带一条「继续」（不累加）
+        // 每次重试都与首次请求一致：不追加“继续”等任何提醒
         for (int i = 1; i < llm.requests.size(); i++) {
             List<Message> req = llm.requests.get(i).messages;
-            int continues = 0;
-            for (Message m : req) if ("继续".equals(m.content)) continues++;
-            assertEquals("第 " + i + " 次重试应只带一条「继续」", 1, continues);
+            assertEquals(llm.requests.get(0).messages.size(), req.size());
+            for (int j = 0; j < req.size(); j++) {
+                assertEquals("第 " + i + " 次重试不得改写请求消息",
+                        llm.requests.get(0).messages.get(j).content, req.get(j).content);
+            }
         }
     }
 
@@ -2328,10 +2346,13 @@ public class AgentLoopTest {
         assertEquals("灵豆达到限额", ui.errors.get(0));
         assertTrue("灵豆限额不得进入 5 秒长重试: " + ui.retryProgress, ui.retryProgress.isEmpty());
         assertEquals("空回复不得入历史", 1, loop.messages().size());
-        // 现有「继续」请求副本机制保持不变：第 2/3 次请求末尾仍是一条「继续」
+        // 重试原请求：不追加“继续”或额度提示
         for (int i = 1; i < llm.requests.size(); i++) {
             List<Message> req = llm.requests.get(i).messages;
-            assertEquals("继续", req.get(req.size() - 1).content);
+            assertEquals(llm.requests.get(0).messages.size(), req.size());
+            for (int j = 0; j < req.size(); j++) {
+                assertEquals(llm.requests.get(0).messages.get(j).content, req.get(j).content);
+            }
         }
         for (Message m : loop.messages()) assertNotEquals("继续", m.content);
     }

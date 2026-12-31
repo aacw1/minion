@@ -177,58 +177,15 @@ public class SessionControllerTest {
         assertEquals(EventList.Kind.USER_MESSAGE, evs.get(1).kind);
     }
 
-    /** 结束协议：nudge 消息不显示为用户输入，按 NUDGE 系统事件回放；中间纯正文不标最终回答，
-     *  只有最后一条才是 ANSWER_FINAL（否则重启后会把中途文字错误渲染成最终答案） */
+    /** 无效尝试用独立事件切断流式正文，重试回复另起一段，不进入会话历史。 */
     @Test
-    public void replayHistory_nudgeMarksIntermediateTextAsNotFinal() {
+    public void onAttemptInvalidated_emitsBoundaryEvent() {
         SessionController c = new SessionController();
-        List<Message> msgs = new ArrayList<Message>();
-        msgs.add(Message.user("改文件"));
-        msgs.add(Message.assistant("我先改一下"));
-        msgs.add(Message.nudge("[系统提示 1/3] 请继续"));
-        msgs.add(Message.assistant("完成了"));
-        c.replayHistory(msgs);
-        List<Ev> evs = c.eventList().snapshot();
-        assertEquals(5, evs.size());
-        assertEquals(EventList.Kind.USER_MESSAGE, evs.get(0).kind);
-        assertEquals(EventList.Kind.CONTENT, evs.get(1).kind);
-        assertEquals("我先改一下", evs.get(1).text);
-        assertEquals(EventList.Kind.NUDGE, evs.get(2).kind);
-        assertEquals("[系统提示 1/3] 请继续", evs.get(2).text);
-        assertEquals(EventList.Kind.CONTENT, evs.get(3).kind);
-        assertEquals("完成了", evs.get(3).text);
-        assertEquals(EventList.Kind.ANSWER_FINAL, evs.get(4).kind);
-        for (Ev e : evs) {
-            if (e.kind == EventList.Kind.ANSWER_FINAL) {
-                assertEquals("只有最终回答后才有 ANSWER_FINAL", 4, evs.indexOf(e));
-            }
-        }
-    }
-
-    /** nudge 是历史末尾（中断在续跑提示后）时，前一条纯正文也不能标成最终回答 */
-    @Test
-    public void replayHistory_trailingNudge_noAnswerFinalForIntermediateText() {
-        SessionController c = new SessionController();
-        List<Message> msgs = new ArrayList<Message>();
-        msgs.add(Message.user("改文件"));
-        msgs.add(Message.assistant("我接下来提交"));
-        msgs.add(Message.nudge("[系统提示 1/3] 请继续"));
-        c.replayHistory(msgs);
-        List<Ev> evs = c.eventList().snapshot();
-        assertEquals(3, evs.size());
-        assertEquals(EventList.Kind.NUDGE, evs.get(2).kind);
-        for (Ev e : evs) assertNotEquals(EventList.Kind.ANSWER_FINAL, e.kind);
-    }
-
-    /** 运行时 onNudge 走 NUDGE 事件，不混入 WARNING */
-    @Test
-    public void onNudge_emitsNudgeEvent() {
-        SessionController c = new SessionController();
-        c.onNudge("提示");
+        c.onAttemptInvalidated("模型回复无效，正在重新请求");
         List<Ev> evs = c.eventList().snapshot();
         assertEquals(1, evs.size());
-        assertEquals(EventList.Kind.NUDGE, evs.get(0).kind);
-        assertEquals("提示", evs.get(0).text);
+        assertEquals(EventList.Kind.ATTEMPT_INVALIDATED, evs.get(0).kind);
+        assertEquals("模型回复无效，正在重新请求", evs.get(0).text);
     }
 
     /** AskUserQuestion 回答显示（设计 2026-08-16）：回答经 USER_SUPPLEMENT 事件入流（【输入】段），

@@ -1,48 +1,42 @@
 package com.minion.core.agent;
 
 import com.google.gson.JsonObject;
-import com.google.gson.JsonElement;
 import com.minion.core.context.ContextManager;
 import com.minion.core.llm.LlmClient;
 import com.minion.core.llm.Message;
 import com.minion.core.llm.ToolCall;
 import com.minion.core.llm.Usage;
-import com.minion.core.tools.FinishTurnTool;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 /**
- * 共享回合引擎：压缩检查点 → 单次模型回合（长重试/零增量闸门/数据异常继续）→
+ * 共享回合引擎：压缩检查点 → 单次模型回合（长重试/异常尝试重试）→
  * 工具批次（取消/止损）→ 下一轮，直到无工具调用、被停止、轮数上限或错误。
  *
  * <p>主代理与子代理共用本类，宿主只提供固有差异：消息归属、请求组装、工具表、
- * UI 出口、用量记账、压缩文案风格、工具批次上下文与会话落盘钩子。
- * 子代理与主代理的剩余差异仅剩“工具白名单不含 task/AskUser/ Skill”、系统提示、
- * UI 事件通道与报告落盘，不再是两套回合实现。</p>
+ * UI 出口、用量记账、压缩文案风格、工具批次上下文与会话落盘钩子。</p>
  */
 final class TurnEngine {
 
-    /** 纯正文停轮后最多自动续跑的连续次数（不含首次停轮；真正执行过工具后清零） */
-    static final int MAX_NO_TOOL_NUDGES = 3;
-
     enum Status {
-        /** 本轮已结束，content 为最终正文 */
+        /** 本轮自然结束，content 为最终正文 */
         DONE,
+        /** 模型输出达到上限被截断；正文已保留，但不是自然完成 */
+        TRUNCATED,
         /** 达到工具轮数上限（文案由宿主输出） */
         ROUND_LIMIT,
         /** 失败（错误已由引擎/压缩检查点输出；errorMessage 供子代理拼返回文本） */
         ERROR,
         /** 被用户停止或线程中断 */
         INTERRUPTED,
-        /** 连续数据异常已用满 2 次（最终错误已由 ModelTurnRunner 输出） */
+        /** 连续空回复已用满重试，最终错误已由 ModelTurnRunner 输出 */
         ABNORMAL
     }
 
     static final class Outcome {
         final Status status;
-        /** DONE 时的最终正文 */
+        /** DONE/TRUNCATED 时的正文 */
         final String content;
         /** ERROR 时的展示文案（子代理拼「子代理失败: …」；主代理忽略，错误已输出） */
         final String errorMessage;
@@ -57,6 +51,7 @@ final class TurnEngine {
         }
 
         static Outcome done(String content) { return new Outcome(Status.DONE, content, null, null); }
+        static Outcome truncated(String content) { return new Outcome(Status.TRUNCATED, content, null, null); }
         static Outcome roundLimit() { return new Outcome(Status.ROUND_LIMIT, null, null, null); }
         static Outcome error(String message) { return new Outcome(Status.ERROR, null, message, null); }
         static Outcome interrupted() { return new Outcome(Status.INTERRUPTED, null, null, null); }
@@ -85,8 +80,6 @@ final class TurnEngine {
         void beforeRequest();
         /** 每轮工具结束（主：会话落盘；子：空） */
         void afterToolRound();
-        /** 纯正文停轮自动续跑 nudge 入历史后（主：会话落盘；子：空） */
-        default void afterNudge() { }
         /** 上下文关键节点变化（主：推送进度圈；子：空） */
         void messagesChanged();
         /** 请求失败且尚未吐出内容时，尝试清图降级（主：清图并返回 true；子：false） */
@@ -108,9 +101,6 @@ final class TurnEngine {
                 host.contextManager(), host.retryPolicy(), ui,
                 host::stopped, host.compressionStyle());
         int rounds = 0;
-        boolean finishEnabled = hasFinishTool(host.toolSchemas());
-        int noToolNudges = 0;
-        String lastAssistantText = "";
         while (!host.stopped()) {
             if (rounds >= host.roundLimit()) {
                 return Outcome.roundLimit(); // 文案由宿主输出（主：警告；子：失败返回）
@@ -142,76 +132,38 @@ final class TurnEngine {
                 if (!m.errorShown) ui.onError(errorText);
                 return Outcome.error(errorText);
             }
-            if (m.abnormalExhausted) return Outcome.abnormal(m.rawResponse); // 最终错误已由 ModelTurnRunner 输出
+            if (m.abnormalExhausted) return Outcome.abnormal(m.rawResponse);
 
-            // assistant 回复（含思考与工具调用）入历史——reasoningContent 回传硬性要求；
-            // 无正文且无工具调用的异常回复已被 ModelTurnRunner 丢弃，不会走到这里。
+            // assistant 回复（含思考与工具调用）入历史——reasoningContent 回传硬性要求。
             // 纯空白正文按空处理（避免空 assistant 回传导致 400）。
             boolean blankContent = m.content.trim().isEmpty();
             List<ToolCall> calls = m.toolCalls == null
                     ? Collections.<ToolCall>emptyList() : m.toolCalls;
-            if (finishEnabled) {
-                List<ToolCall> remaining = new ArrayList<ToolCall>();
-                boolean hasFinish = false;
-                for (ToolCall tc : calls) {
-                    if (tc != null && isFinishTurn(tc)) {
-                        hasFinish = true;
-                    } else if (tc != null) {
-                        remaining.add(tc);
-                    }
-                }
-                if (hasFinish && remaining.isEmpty()) {
-                    // 仅结束标记（无参数，不上屏、不进 tool_calls 历史、不执行、不占 nudge）
-                    if (!blankContent) {
-                        Message assistantMsg = Message.assistant(m.content);
-                        assistantMsg.reasoningContent = m.thinking.length() == 0 ? null : m.thinking;
-                        host.messages().add(assistantMsg);
-                        host.messagesChanged();
-                        if (host.stopped()) return Outcome.interrupted();
-                        return Outcome.done(m.content);
-                    }
-                    // 模型只补了结束标记（典型：上一条已是最终答复、被 nudge 后补标记）：
-                    // 复用本轮最近一条非空正文作最终答复，不重复写 assistant、不再 nudge。
+
+            if (m.truncated) {
+                // length 是显式截断：有正文才可入历史；仅思考不写空壳 assistant。绝不执行截断工具。
+                if (!blankContent) {
+                    Message assistantMsg = Message.assistant(m.content);
+                    assistantMsg.reasoningContent = m.thinking.length() == 0 ? null : m.thinking;
+                    host.messages().add(assistantMsg);
+                    host.messagesChanged();
                     if (host.stopped()) return Outcome.interrupted();
-                    return Outcome.done(lastAssistantText);
-                } else if (hasFinish) {
-                    // 与其它工具同批：忽略 FinishTurn，只执行真实工具（不提前结束）
-                    calls = remaining;
-                } else {
-                    calls = m.toolCalls == null
-                            ? Collections.<ToolCall>emptyList() : m.toolCalls;
                 }
+                return Outcome.truncated(blankContent ? "" : m.content);
             }
+
             if (!blankContent || !calls.isEmpty()) {
                 Message assistantMsg = Message.assistant(blankContent ? null : m.content);
                 assistantMsg.reasoningContent = m.thinking.length() == 0 ? null : m.thinking;
                 assistantMsg.toolCalls = calls;
                 host.messages().add(assistantMsg);
                 host.messagesChanged(); // 回复入历史：进度增长
-                if (!blankContent) lastAssistantText = m.content;
             }
 
             if (host.stopped()) return Outcome.interrupted();
-            if (calls.isEmpty()) {
-                if (!finishEnabled) return Outcome.done(m.content);
-                if (noToolNudges < MAX_NO_TOOL_NUDGES) {
-                    noToolNudges++;
-                    String nudge = nudgeText(noToolNudges, MAX_NO_TOOL_NUDGES);
-                    host.messages().add(Message.nudge(nudge));
-                    host.messagesChanged();
-                    ui.onNudge(nudge);
-                    host.beforeRequest();
-                    host.afterNudge();
-                    continue;
-                }
-                ui.onWarning("模型连续 " + MAX_NO_TOOL_NUDGES
-                        + " 次未给出有效结束（未调用工具或未调用 FinishTurn），已停止自动续跑；"
-                        + "可发送“继续”或切换模型");
-                return Outcome.done(blankContent ? lastAssistantText : m.content);
-            }
+            if (calls.isEmpty()) return Outcome.done(m.content);
 
             rounds++;
-            noToolNudges = 0; // 真正执行了工具（无论成败）：连续纯正文停轮计数清零
             int consecutive = host.consecutiveToolErrors();
             ToolBatch.Result tb = ToolBatch.run(calls, consecutive, host.toolBatchContext());
             host.setConsecutiveToolErrors(tb.consecutiveErrors);
@@ -227,33 +179,6 @@ final class TurnEngine {
             host.afterToolRound(); // 工具结果已入历史，每轮落盘一次（主代理；子代理空实现）
         }
         return Outcome.interrupted();
-    }
-
-    /** 工具表里是否可用 FinishTurn（生产始终注册；测试/自定义 registry 无它则退回旧行为） */
-    private static boolean hasFinishTool(List<JsonObject> schemas) {
-        if (schemas == null) return false;
-        for (JsonObject s : schemas) {
-            if (s == null || !s.has("function") || !s.get("function").isJsonObject()) continue;
-            JsonElement name = s.getAsJsonObject("function").get("name");
-            if (name != null && name.isJsonPrimitive()
-                    && FinishTurnTool.NAME.equalsIgnoreCase(name.getAsString())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isFinishTurn(ToolCall tc) {
-        return tc.name != null && FinishTurnTool.NAME.equalsIgnoreCase(tc.name.trim());
-    }
-
-    private static String nudgeText(int attempt, int max) {
-        return "【重要：必须执行】[系统提示 " + attempt + "/" + max + "] 你上一条回复没有调用任何工具，也没有调用 "
-                + FinishTurnTool.NAME + " 结束本轮。\n"
-                + "本轮工作未完成：必须立即调用所需工具执行下一步；禁止只输出计划、道歉、承诺或“接下来/让我/重新提交”之类的说明。"
-                + "即使刚发现参数遗漏或调用失败，也必须立即实际调用工具重试；未完成时禁止调用 " + FinishTurnTool.NAME + "。\n"
-                + "本轮工作已完成：必须调用 " + FinishTurnTool.NAME + "（无参数）结束本轮；最终答复写在正文中（不需要放进工具）。\n"
-                + "需要用户决策或补充信息：必须调用 AskUserQuestion，禁止只用文字提问。";
     }
 
     /** 中断时把已收到的流式内容补进历史；不含 toolCalls（切断的 tool_calls 流不可信）。

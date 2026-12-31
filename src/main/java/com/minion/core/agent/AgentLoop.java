@@ -675,6 +675,11 @@ public class AgentLoop {
         if (outcome != null && outcome.status == TurnEngine.Status.ROUND_LIMIT) {
             ui.onWarning("达到工具轮数上限(" + roundLimit + ")，已停止本轮");
         }
+        if (outcome != null && outcome.status == TurnEngine.Status.TRUNCATED) {
+            ui.onWarning(outcome.content != null && !outcome.content.trim().isEmpty()
+                    ? "模型输出达到上限，本轮回复已截断并保留已生成内容"
+                    : "模型输出达到上限，本轮没有生成可保留的正文");
+        }
         if (interrupted) {
             ui.onWarning("本轮已被中断");
         } else if (Thread.currentThread().isInterrupted()) {
@@ -764,7 +769,6 @@ public class AgentLoop {
             drainPendingSkillLoads();
         }
         @Override public void afterToolRound() { persistSession(); }
-        @Override public void afterNudge() { persistSession(); }
         @Override public void messagesChanged() { pushContextStats(); }
         @Override public boolean degradeImagesOnFailure() {
             return AgentLoop.this.degradeImagesOnFailure();

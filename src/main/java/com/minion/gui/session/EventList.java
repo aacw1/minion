@@ -24,9 +24,9 @@ public class EventList {
     public enum Kind {
         USER_MESSAGE, USER_SUPPLEMENT, THINKING, CONTENT, TOOL_CALL, TOOL_RESULT,
         SUB_AGENT_START, SUB_AGENT_DONE, STATS, SYSTEM, ERROR, WARNING,
-        /** 回合引擎自动续跑提示（模型只输出正文且未调用工具/FinishTurn）：显示为【系统】提示，
-         *  并作为流式回复的轮次边界（下一轮正文另起一段）。subAgentId 恒为 0。 */
-        NUDGE,
+        /** 一次模型响应无效（畸形/空/截断尝试），已丢弃并将原请求重试：显示为【系统】提示，
+         *  并切断失败尝试的流式正文，避免下一次重试拼到同一段。 */
+        ATTEMPT_INVALIDATED,
         /** 界面用标记：历史重放时紧跟在「最终回答」的 CONTENT 之后（有正文且无 toolCalls 的
          *  assistant 消息）；运行中由轮末 STATS 触发，不需要该事件。subAgentId 恒为 0。 */
         ANSWER_FINAL

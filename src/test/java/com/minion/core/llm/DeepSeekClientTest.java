@@ -776,9 +776,9 @@ public class DeepSeekClientTest {
         assertEquals("前", content.toString());
     }
 
-    /** P0-3：畸形帧（ping/截断 JSON/HTML）跳过，后续正常帧照常完成 */
+    /** 任一畸形帧即使出现在开头，也不能跳过坏帧继续接收后面的正常完成。 */
     @Test
-    public void streamChat_malformedFramesSkipped_thenCompletes() throws Exception {
+    public void streamChat_anyMalformedFrame_throwsMalformed() throws Exception {
         String sse = "data: ping\n\n"
                 + "data: {\"choices\":[\n\n"
                 + "data: <html>502 Bad Gateway</html>\n\n"
@@ -788,74 +788,83 @@ public class DeepSeekClientTest {
                 + "data: [DONE]\n\n";
         server.enqueue(new MockResponse()
                 .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
-        final StringBuilder content = new StringBuilder();
-        final List<Object> finishes = new ArrayList<Object>();
-        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
-                new StreamHandler() {
-                    @Override public void onContent(String delta) { content.append(delta); }
-                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { finishes.add(f); }
-                });
-        assertEquals("ok", content.toString());
-        assertEquals(1, finishes.size());
+        DeepSeekClient client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                            fail("畸形帧不得正常 onFinish");
+                        }
+                    });
+            fail("任一畸形帧应抛 MALFORMED_RESPONSE");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
+            assertTrue(e.retryable);
+        } finally {
+            client.close();
+        }
     }
 
-    /** P0-3：零输出 + 连续 5 个畸形帧 → 可重试的 MALFORMED_RESPONSE（交给长重试） */
+    /** 单个畸形帧就足够使整次响应无效，不再有“连续 5 个”阈值。 */
     @Test
-    public void streamChat_consecutiveMalformedFrames_noOutput_throwsMalformed() throws Exception {
-        StringBuilder sse = new StringBuilder();
-        for (int i = 0; i < DeepSeekClient.MAX_CONSECUTIVE_MALFORMED_FRAMES; i++) {
-            sse.append("data: ping\n\n");
-        }
+    public void streamChat_singleMalformedFrame_noOutput_throwsMalformed() throws Exception {
+        String sse = "data: ping\n\n";
         server.enqueue(new MockResponse()
                 .setHeader("Content-Type", "text/event-stream")
-                .setChunkedBody(sse.toString(), 1));
+                .setChunkedBody(sse, 1));
         DeepSeekClient client = newClient();
         try {
             client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
                     new StreamHandler() {
                         @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { }
                     });
-            fail("连续畸形帧应抛 MALFORMED_RESPONSE");
+            fail("畸形帧应抛 MALFORMED_RESPONSE");
         } catch (LlmException e) {
             assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
             assertTrue(e.retryable);
-            assertTrue(e.getMessage(), e.getMessage().contains("畸形 SSE 帧"));
+            assertTrue(e.getMessage(), e.getMessage().contains("非法 SSE 数据帧"));
         } finally {
             client.close();
         }
     }
 
-    /** P0-3：已收到正文后连续畸形帧 → 降级为正常完成，正文保留 */
+    /** 已收到正文后出现畸形帧：仍整次无效，不得降级成正常完成（正文可曾流式展示，由上层丢弃）。 */
     @Test
-    public void streamChat_malformedAfterContent_degradesToComplete() throws Exception {
+    public void streamChat_malformedAfterContent_throwsMalformed() throws Exception {
         StringBuilder sse = new StringBuilder("data: {\"choices\":[{\"delta\":{\"content\":\"正文\"}}]}\n\n");
-        for (int i = 0; i < DeepSeekClient.MAX_CONSECUTIVE_MALFORMED_FRAMES; i++) {
-            sse.append("data: ping\n\n");
-        }
+        sse.append("data: {\"choices\":[\n\n");
+        sse.append("data: {\"choices\":[{\"delta\":{\"content\":\"后文\"}}]}\n\n");
+        sse.append("data: [DONE]\n\n");
         server.enqueue(new MockResponse()
                 .setHeader("Content-Type", "text/event-stream")
                 .setChunkedBody(sse.toString(), 1));
         final StringBuilder content = new StringBuilder();
         final List<Object> finishes = new ArrayList<Object>();
-        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
-                new StreamHandler() {
-                    @Override public void onContent(String delta) { content.append(delta); }
-                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { finishes.add(f); }
-                });
+        DeepSeekClient client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onContent(String delta) { content.append(delta); }
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { finishes.add(f); }
+                    });
+            fail("已有正文也不能吞掉畸形帧后完成");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
+        } finally {
+            client.close();
+        }
         assertEquals("正文", content.toString());
-        assertEquals(1, finishes.size());
+        assertTrue("畸形后不得再按正常完成提交", finishes.isEmpty());
     }
 
-    /** P0-3：工具调用参数可能被截断时绝不降级完成（不返回半截 tool_calls），抛可重试异常 */
+    /** 工具调用参数半截后遇到畸形帧：本次无效，绝不返回半截 tool_calls。 */
     @Test
     public void streamChat_malformedAfterToolCalls_throwsMalformed() throws Exception {
         StringBuilder sse = new StringBuilder(
                 "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\","
                         + "\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"a\""
                         + "}}]}}]}\n\n");
-        for (int i = 0; i < DeepSeekClient.MAX_CONSECUTIVE_MALFORMED_FRAMES; i++) {
-            sse.append("data: ping\n\n");
-        }
+        sse.append("data: ping\n\n");
         server.enqueue(new MockResponse()
                 .setHeader("Content-Type", "text/event-stream")
                 .setChunkedBody(sse.toString(), 1));
@@ -868,6 +877,120 @@ public class DeepSeekClientTest {
             fail("工具调用参数可能被截断时必须抛 MALFORMED_RESPONSE");
         } catch (LlmException e) {
             assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
+        } finally {
+            client.close();
+        }
+    }
+
+    /** length 是显式截断结果：保留正文、丢弃全部工具调用、仍上报 usage，不伪装成正常 stop。 */
+    @Test
+    public void streamChat_length_returnsTruncatedTextWithoutToolCalls() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"半截正文\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\","
+                + "\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"a\"}}]}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}],"
+                + "\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":7}}\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        final String[] finish = new String[1];
+        final List<ToolCall> calls = new ArrayList<ToolCall>();
+        final Usage[] used = new Usage[1];
+        final StringBuilder content = new StringBuilder();
+        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                new StreamHandler() {
+                    @Override public void onContent(String delta) { content.append(delta); }
+                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                        finish[0] = f;
+                        used[0] = u;
+                        calls.addAll(tcs);
+                    }
+                });
+        assertEquals("半截正文", content.toString());
+        assertEquals("length", finish[0]);
+        assertTrue("截断的工具调用不得交给执行层", calls.isEmpty());
+        assertEquals(7, used[0].outputTokens);
+    }
+
+    /** 未知 finish_reason 是协议异常，不按正常正文接受。 */
+    @Test
+    public void streamChat_unknownFinishReason_throwsMalformed() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"正文\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"weird\"}]}\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        DeepSeekClient client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                            fail("未知 finish_reason 不得正常 onFinish");
+                        }
+                    });
+            fail("应抛 MALFORMED_RESPONSE");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
+            assertTrue(e.retryable);
+        } finally {
+            client.close();
+        }
+    }
+
+    /** 合法 JSON 但字段类型错误（choices/content）同样整次无效，不能静默当空增量跳过。 */
+    @Test
+    public void streamChat_wrongFieldTypes_throwMalformed() throws Exception {
+        String[] badFrames = {
+                "{\"choices\":\"bad\"}",
+                "{\"choices\":[{\"delta\":{\"content\":123}}]}",
+                "{\"choices\":[{\"delta\":{\"tool_calls\":{}}}]}",
+                "{\"choices\":[{\"delta\":{}}],\"usage\":\"bad\"}"
+        };
+        for (String bad : badFrames) {
+            String sse = "data: " + bad + "\n\n"
+                    + "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"
+                    + "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n"
+                    + "data: [DONE]\n\n";
+            server.enqueue(new MockResponse()
+                    .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+            DeepSeekClient client = newClient();
+            try {
+                client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                        new StreamHandler() {
+                            @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                                fail("字段类型畸形的帧不得被跳过: " + bad);
+                            }
+                        });
+                fail("应抛 MALFORMED_RESPONSE: " + bad);
+            } catch (LlmException e) {
+                assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
+            } finally {
+                client.close();
+            }
+        }
+    }
+
+    /** 声明的工具调用缺完整参数：按可重试协议异常处理，不能作为完整工具批次交给执行层。 */
+    @Test
+    public void streamChat_incompleteToolArguments_throwsMalformed() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\","
+                + "\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{\\\"path\\\":\\\"a\"}}]}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        DeepSeekClient client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                            fail("半截工具参数不得正常 onFinish");
+                        }
+                    });
+            fail("应抛 MALFORMED_RESPONSE");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
+            assertTrue(e.retryable);
         } finally {
             client.close();
         }

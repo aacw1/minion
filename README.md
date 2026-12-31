@@ -29,7 +29,7 @@ java -jar target/minion-0.1.0.jar
 
 | 文件 | 内容 |
 |---|---|
-| `config.properties` | `skills.dir`（默认 `./skills`）、`input.enterSends`、`boot.console`。基础设置保留技能目录与发送键；工作过程折叠、任务结束协议与空输出占位固定启用，不提供设置开关。 |
+| `config.properties` | `skills.dir`（默认 `./skills`）、`input.enterSends`、`boot.console`。基础设置保留技能目录与发送键；工作过程折叠与空输出占位固定启用，不提供设置开关。 |
 | `workspace.json` | 工作空间：名称、`workDir`、可选 `projectMd`、可选 `projectSkillsDir`。`workDir` 必须是已存在文件夹；从配置加载时缺失/非法 `workDir` 回退 jarDir，相对路径按 jarDir 解析。 |
 | `model.json` | 多模型配置：`url`、`apiKey`、`agileUserId`（云桌面编号）、`modelName`、`provider`、`thinking`、`reasoningEffort`、`maxContextTokens` 等；至少保留一个模型。 |
 | `mcp.json` | MCP 服务器：名称/传输/命令/参数/环境变量/URL/请求头/启用开关。 |
@@ -59,7 +59,7 @@ java -jar target/minion-0.1.0.jar
 - 运行中可追加“运行中补充”（带图/文字），不中断当前流程；发送按钮在运行中变为停止或补充状态。
 - 停止只改变停止标志并取消当前请求；空输入按发送键只提示，不终止；停止后 0.5 秒内重复点击停止会防抖忽略。
 - AskUserQuestion：等待回答时输入框进入回答模式，问题卡固定为消息区最后一条；提问挂起即提前落盘，关闭软件不丢；重启后仍进入回答模式，答案作为配对 TOOL 消息回传续跑。用户主动停止仍清理半轮。
-- **本轮结束协议（固定启用）**：模型在本轮答复写完后必须调用内置 `FinishTurn`（无参数；最终答复始终写在普通正文）。只输出正文、未调用 `FinishTurn` 时，自动追加带 `nudge` 标记的系统提示并继续，**连续最多 3 次**；执行过真实工具后计数清零，用尽后保留最后正文、收尾并警告。只补 `FinishTurn`、没有新正文时，立即结束并复用本轮最近一条非空 assistant 正文，不重复写历史、不再追问。nudge 写入会话历史但显示为【系统】提示、不污染会话预览，重启回放为 `NUDGE` 事件。空正文/仅思考仍走数据异常重试。该协议没有配置开关，也不存在关闭回退分支。
+- **自然停轮与无效回复重试**：合法完整、没有工具调用的 assistant 正文直接结束本轮，不要求 `FinishTurn`，也不会自动追加 nudge 或“继续”。SSE 任一畸形/非法字段帧、缺失终止信号、空回复或半截工具参数都会使整次尝试无效：不写历史、不执行工具、不向模型追加任何消息，原请求在既有重试预算内重发。失败尝试在界面以系统提示与重试回复分开；历史只保留成功提交的响应。`finish_reason=length` 单独标为输出截断，保留正文但不按自然完成（子代理失败）；`content_filter` 为内容拒绝。空回复最多重试 2 次，同样不追加“继续”。旧版结束协议会话不提供迁移、清洗或回放兼容，升级后请使用新会话。
 
 ### 消息区与滚动
 
@@ -75,7 +75,7 @@ java -jar target/minion-0.1.0.jar
 
 - 正文底部左侧 Dock：当前会话运行中显示旋转齿轮、状态文案与已用时（每秒刷新，按会话独立起点）；压缩中显示“上下文压缩中...”，长重试中显示重试进度（可点击复制完整错误），停止请求后显示“正在停止...”。
 - AskUserQuestion 等待回答期间隐藏运行指示器；切会话时指示器立即切换归属。
-- 网络/网关错误按类别进入长重试（5秒或30秒间隔，墙钟12分钟），失败/取消后保留明确错误。首 token 超时 240 秒独立看门狗，后续流读取空闲超时 300 秒；`[DONE]`/finish/错误帧缺失与输出截断会按不完整可重试错误处理；畸形帧已有正文时保留“主动降级正常完成”的旧兼容行为。
+- 网络/网关错误及无效响应按类别进入长重试（5秒或30秒间隔，墙钟12分钟），失败/取消后保留明确错误。首 token 超时 240 秒独立看门狗，后续流读取空闲超时 300 秒；`[DONE]`/finish/错误帧缺失、畸形帧、非法字段、未知 `finish_reason` 与半截工具参数都不会被当成正常正文。失败尝试不进入会话历史或工具执行。
 
 ## 核心执行模型
 
@@ -88,9 +88,9 @@ java -jar target/minion-0.1.0.jar
 
 ## 工具一览
 
-### 内置工具（11 个）
+### 内置工具（10 个）
 
-`Read`、`Write`、`Edit`、`Glob`、`Grep`、`Bash`、`Task`、`Skill`、`TodoWrite`、`AskUserQuestion`、`FinishTurn`（本轮结束控制工具，固定注册）。
+`Read`、`Write`、`Edit`、`Glob`、`Grep`、`Bash`、`Task`、`Skill`、`TodoWrite`、`AskUserQuestion`。
 
 - **完全授权与路径范围**：产品不再询问任何操作确认，也不再以工作区为边界拦截本地路径。`Read`/`Write`/`Edit`/`Glob`/`Grep`、Excel/Word、SSH 本地路径以及 `Bash` 纯 `cd` 均可使用任意本地路径；旧 `confirm.*` / `paths.*.allowOutside` / `agent.finishProtocol.*` / `agent.emptyOutput.*` 配置键不再读取。`AskUserQuestion` 仅用于任务歧义与决策。非权限类保护仍保留（SQL 只读校验、Excel 公式 DDE/外部引用防护、格式/编码限制、Read 64MB 上限、SFTP 下载/改名不覆盖已有目标等）。
 

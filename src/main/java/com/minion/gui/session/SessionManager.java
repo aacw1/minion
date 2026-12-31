@@ -26,7 +26,6 @@ import com.minion.core.skills.SkillSet;
 import com.minion.core.storage.SessionStore;
 import com.minion.core.tools.BashTool;
 import com.minion.core.tools.EditTool;
-import com.minion.core.tools.FinishTurnTool;
 import com.minion.core.tools.GlobTool;
 import com.minion.core.tools.GrepTool;
 import com.minion.core.tools.ReadTool;
@@ -402,7 +401,6 @@ public class SessionManager {
         registry.register(new GlobTool(workspace));
         registry.register(new GrepTool(workspace, tmpDir));
         registry.register(new BashTool(workspace, tmpDirOf(sessionId)));
-        registry.register(new FinishTurnTool());
         // 可插拔工具：无条件注册并打插件标签，可见性交给 gate 在 schemas()/get() 时判定
         // （拉模式——改开关无需遍历会话，AgentLoop 下一轮 registry.schemas() 自动生效）
         if (plugins != null) {

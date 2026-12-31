@@ -44,7 +44,7 @@ com.minion
 - **SessionManager** 是 GUI 会话协调层：持有 `Config`、`WorkspaceManager`、`ModelManager`、workspace 上下文表（`Workspace`/`SessionStore`/工具目录）、会话 `SessionHandle` 和监听器。
 - **SessionHandle**：`session` 数据、`AgentLoop`、`SessionController(EventList)`、一个单线程 `pool`（会话工作线程）、独立 `LlmClient`。`running`/`askPending`/`failed`/`unreadDone`/压缩/重试状态是会话级 volatile 状态，UI 只读这些状态渲染。
 - **事件**：后台线程回调 `AgentUi` → `SessionController` 写入 `EventList`（带 `callId`、`toolOk`、`subAgentId`）；FX 侧 `ChatView` 分帧重放/消费并推进游标。历史重放将 TOOL 的 `toolOk` 保留：true→success、false→error、null→unknown。子代理的 THINKING/CONTENT/普通 TOOL_CALL/TOOL_RESULT 不写入 `EventList`（只进活动面板内存日志），主事件流仅保留 `SUB_AGENT_START`/`SUB_AGENT_DONE`、WARNING 和子代理 AskUserQuestion 调用；否则流式 chunk 会占满 `EventList` 5000 条上限、挤掉主会话事件，切回重建视图时正文空白。子代理完成时 `onSubAgentDone(no, report, summary)` 把未截断报告送到活动面板，`summary` 仍带落盘路径进消息区/回传主代理；失败由独立 `onSubAgentFailed` 标记终态，不能从 `onSubAgentNotice` 文案关键词推断。
-- **本轮结束协议（固定启用）**：模型在本轮答复写完后调用无参数 `FinishTurn` 结束本轮（最终答复始终在普通正文；只补标记时复用本轮最近一条非空 assistant 正文，不重复写历史）。纯正文停轮由 `TurnEngine` 追加 nudge 并继续，连续最多 3 次（执行真实工具后清零）。nudge 是带本地 `nudge=true` 标记的 USER 消息（API 原样发送、`toApiJson` 不输出标记），写入历史并落盘，但界面显示为【系统】提示、会话预览跳过、重启回放为 `NUDGE` 事件；`ChatView` 把 `NUDGE` 作为流式轮次边界，`SessionController` 对紧跟 nudge 的中间正文不发 `ANSWER_FINAL`。生产环境始终注册 `FinishTurn`，无配置开关或关闭回退分支。
+- **自然停轮与无效尝试**：`TurnEngine` 在模型返回合法完整且没有工具调用的 assistant 回复时直接自然完成；不存在结束工具或自动续跑消息。`ModelTurnRunner` 将临时尝试与已提交消息分开：畸形帧、缺终止信号、空回复、瞬时断流等失败尝试不进入历史、不执行工具，先发 `ATTEMPT_INVALIDATED` 切断失败的流式段，再以完全相同的请求重试（历史不追加“继续”/提醒）。`ChatView` 把 `ATTEMPT_INVALIDATED` 作为流式轮次边界，仅成功尝试可成为最终回答；`finish_reason=length` 单独记为 `TRUNCATED`，保留正文但不作为自然成功；子代理只有 `DONE` 才算成功。
 - **工具线程**：`AgentLoop.pool` 是每个会话的工具池（默认 4 线程）；同批工具可并行提交，但结果按调用顺序进入历史。取消/停止由 `interrupt()` 置 stopped、取消 LLM 或活跃 future；`ToolBatch` 有取消窗口二次检查；`activeTools` 在 Callable finally 中真实计数，新用户回合最多等 5 秒让忽略中断的旧工具退出，超时以错误拒绝本轮。
 - **MCP 连接线程**：`McpManager.ensureConnectedAsync` 后台连接；`epochs` 使旧连接/断开后的迟到回调失效；普通 stdio 写帧进入唯一 `mcp-stdio-writer` 线程和 256 有界队列，初始化通知由 `notifyExecutor` 同步直写；状态变化通知 Settings 面板。
 - **后台恢复/关闭**：`SessionManager.restoreAllSessionsAsync` 在后台恢复历史，`restoreCompleted` 供 UI 区分“正在恢复”与真实空态；关闭时先停止运行中会话并等待工具池清理，再回收 MCP/临时资源。
@@ -55,10 +55,10 @@ com.minion
 1. `InputView.onSend` 取得文本/图片（`InputChip` 图片），交给 `SessionManager.send` / `CommandDispatcher`（斜杠命令本地执行，不发模型）。
 2. `SessionManager.runTurnTask` 在会话单线程设置 `running`、`lastActivityAt`，调用 `AgentLoop.runUserTurn`。用户消息、挂起补充、技能加载先整理入 `Session.messages`。
 3. `TurnEngine`（主/子共用）循环：
-   - `ModelTurnRunner` 用 `SystemPromptBuilder` + 历史 + `ToolRegistry.schemas` 构造请求，`DeepSeekClient.streamChat` 消费 SSE（`DeepSeekClient` 记录 `[DONE]`/finish/error 标志，识别截断）。
+   - `ModelTurnRunner` 用 `SystemPromptBuilder` + 历史 + `ToolRegistry.schemas` 构造请求，`DeepSeekClient.streamChat` 消费 SSE 并校验每个数据帧、终止信号、finish 原因、工具调用结构/完整 JSON 参数；任一畸形使整次尝试无效并抛可重试的 `MALFORMED_RESPONSE`。
    - 流式增量通过 `AgentUi` 发到 `EventList`；`ChatView` 在 FX 合并队列刷新段，主代理最终回答在轮末转 `MarkdownAnswerView`。
    - 若模型返回工具调用：`ToolBatch` 并行执行 → `ToolOutputGate` 限制入历史长度、超长落盘 → 写 `Message.toolResult` 并持久化 `toolOk` → 交回模型继续。
-   - 本轮结束时：仅 `FinishTurn`（无参数）直接 `DONE`，不写 tool_calls/工具结果；同条有正文则用当条正文，只补标记则复用本轮最近一条非空正文，不重复写历史。与其它工具同批时忽略 `FinishTurn`、只执行真实工具；非空纯正文停轮追加 nudge 继续（最多连续 3 次），用尽后警告收尾。空正文/仅思考仍由 `ModelTurnRunner` 丢弃并自动重试 2 次，不占 nudge 次数。
+   - 本轮结束时：合法回复无工具调用即提交 assistant 正文并 `DONE`；有工具调用则执行并继续。`ModelTurnRunner` 对空回复/仅思考丢弃后原请求重试最多 2 次；超时、断流、服务异常或畸形响应走既有长重试，即使已经流式显示过部分正文也丢弃该尝试并从空累积器重试。`length` 保留正文、丢弃截断的工具调用并返回 `TRUNCATED`；`content_filter` 为拒绝错误；子代理不得把截断/畸形/空结果报成功。
    - `ContextManager` 估算/校准 token，按阈值压缩或触发硬闸；`ToolBatch` 连续失败注入止损提醒。
 4. 轮末输出统计行（`STATS`）、持久化会话、刷新 `SessionHandle` 状态；`MainWindow` 更新状态图形（运行中 spinner、完成绿点/失败红点/提问黄点）、页签标题。出错时 `SessionController.onError` 标 `failed` 并在聊天区显示错误横幅。
 5. 用户停止：`SessionManager.stop` 设置停止标志并调用 `AgentLoop.interrupt`；已提交的工具 future 取消；未提交/取消的调用补充错误结果，半轮历史清洗；手动 `/compact` 在停止后重新运行不受旧停止标志影响。
@@ -85,7 +85,7 @@ com.minion
 - `ModelConfig.agileUserId` 存在每个模型的 `model.json` 条目中（旧条目缺失为 null，按未配置处理）；`SessionManager.newLlm` 把它传入 `DeepSeekClient`，统一请求构造在值非空时加 `agile-user-id` 请求头（主代理/子代理/压缩请求共用，deepseek/qwen 均发送），留空不发；模型修改/激活经 `applyModelChanged` 换新客户端后下一轮生效。
 - `WorkspaceManager.load` 跳过空名坏项；缺失/非法/相对 `workDir` 按 jarDir 兜底；`WorkspacePaths.resolve` 相对项目目录解析 `projectMd/projectSkillsDir`，修复 CWD 漂移。
 - **授权与路径**：确认弹层、危险命令判定与工作区路径守卫已全部移除；`Tool` 不再有高危声明，工具调用不弹确认。设置只保留技能目录、发送键、模型/MCP/工具管理。Read/Write/Edit/Glob/Grep、Excel/Word、SSH 本地路径和 Bash 纯 `cd` 均可访问任意本地路径；非权限类安全/正确性限制仍保留（SQL 只读校验、Excel 公式 DDE/外部引用防护、格式/编码限制、Read 64MB 上限、SFTP 下载/改名不覆盖已有目标等）。
-- **工具注册**：`SessionManager.newRegistry` 注册 Read/Write/Edit/Glob/Grep/Bash、固定的 `FinishTurn` 与可插拔工具（经 `ToolPluginManager.gate` 按 `tools.json` 启用，拉模式过滤）；`AgentLoop` 构造器注册 Task/Skill/TodoWrite/AskUserQuestion；MCP 工具由 McpManager 连接成功后接入。`ToolRegistry` 的 register/get/all/schemas/contains 同步。
+- **工具注册**：`SessionManager.newRegistry` 注册 Read/Write/Edit/Glob/Grep/Bash 与可插拔工具（经 `ToolPluginManager.gate` 按 `tools.json` 启用，拉模式过滤）；`AgentLoop` 构造器注册 Task/Skill/TodoWrite/AskUserQuestion；MCP 工具由 McpManager 连接成功后接入。`ToolRegistry` 的 register/get/all/schemas/contains 同步。
 - **内置工具边界**：`AtomicFiles` 唯一临时文件原子替换/失败普通替换校验；`PathLocks` 256 stripe，Windows 路径小写归一；Read 64MB 上限；ToolOutputGate 30k/Read 100k；Bash 超时与 locale 探测；Glob/Grep 预算。
 - **插件**：Excel 公式纯计算函数白名单 + 200k 单元格写入预检；Docx 原子写与长度上限；数据库 SQL 守卫拒绝多语句、SELECT INTO、EXPLAIN PLAN/ANALYZE 等，setReadOnly 失败拒绝，危险 JDBC URL 属性拒绝，结果/CLOB/BLOB 限长；SSH/SFTP `.part` 临时下载、拒绝覆盖已有目标，host key 不校验且凭据明文（不属已修范围）。
 - **MCP**：`McpManager` 管理 `McpServer.State` 与工具表；`AjMcpClient` 封装库客户端，`MinionStdioTransport` 自研 stdio 传输，SSE/Streamable HTTP 用库；连接/重连/状态通过 Settings 列表呈现。

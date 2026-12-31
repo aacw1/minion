@@ -635,9 +635,8 @@ public class ChatView extends VBox {
             case WARNING:
                 append(tagOf(id, "【系统】"), "log-warn", e.text, StreamKind.NONE, id);
                 break;
-            case NUDGE:
-                // 未调工具的纯正文停轮已被判为中途回复：上一段正文在轮次边界处定稿，
-                // nudge 作为【系统】提示保留（不折叠），下一轮模型输出另起新段
+            case ATTEMPT_INVALIDATED:
+                // 本次流式输出已被判为无效并丢弃：边界处定稿为过程文字，重试回复另起新段
                 append(tagOf(id, "【系统】"), "log-warn", e.text, StreamKind.NONE, id);
                 break;
             case ANSWER_FINAL:
@@ -1389,7 +1388,7 @@ public class ChatView extends VBox {
             return kind == EventList.Kind.USER_MESSAGE
                     || kind == EventList.Kind.USER_SUPPLEMENT
                     || kind == EventList.Kind.TOOL_CALL
-                    || kind == EventList.Kind.NUDGE;
+                    || kind == EventList.Kind.ATTEMPT_INVALIDATED;
         }
 
         void onThinking(String delta) { thinking.append(delta); }

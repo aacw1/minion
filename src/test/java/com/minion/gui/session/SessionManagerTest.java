@@ -569,7 +569,7 @@ public class SessionManagerTest {
 
         m.applyModelChanged(); // 换模型：旧客户端登记待回收，新客户端接管
         FakeLlmClient fresh = m.created.get(1); // 新裸客户端（h.llm 是其 scoped 包装）
-        addFinishTurn(fresh, "完成"); // 无脚本时 FakeLlmClient 取 turns.get(-1) 越界，须先出牌
+        addFinalAnswer(fresh, "完成"); // 无脚本时 FakeLlmClient 取 turns.get(-1) 越界，须先出牌
         assertEquals(0, old1.closeCount); // 换模型不立即关闭（可能 in-flight）
 
         final CountDownLatch idle = new CountDownLatch(1);
@@ -635,7 +635,7 @@ public class SessionManagerTest {
         SpyManager m = new SpyManager(config, jar, ws, models);
         SessionHandle h = m.createSession(null);
         FakeLlmClient llm = m.created.get(0);
-        addFinishTurn(llm, "完成");
+        addFinalAnswer(llm, "完成");
         final List<Boolean> staleAtTurnStart = new ArrayList<Boolean>(); // running=true 通知时的停止态快照
         final CountDownLatch idle = new CountDownLatch(1);
         m.addListener(new SessionManager.Listener() {
@@ -692,8 +692,8 @@ public class SessionManagerTest {
         SessionHandle a = m.createSession(null);
         SessionHandle b = m.createSession(null);
         FakeLlmClient llm = m.created.get(0);
-        addFinishTurn(llm, "完成");
-        addFinishTurn(llm, "完成第二轮");
+        addFinalAnswer(llm, "完成");
+        addFinalAnswer(llm, "完成第二轮");
         final List<Long> startsAtNotify = new ArrayList<Long>();
         m.addListener(new SessionManager.Listener() {
             @Override public void onSessionTitleChanged(SessionHandle h) { }
@@ -790,7 +790,7 @@ public class SessionManagerTest {
         SpyManager m = new SpyManager(config, jar, ws, models);
         SessionHandle h = m.createSession(null);
         FakeLlmClient llm = m.created.get(0);
-        addFinishTurn(llm, "看到了");
+        addFinalAnswer(llm, "看到了");
         ImagePart img = new ImagePart();
         img.mime = "image/png"; img.base64 = "QUJD"; img.name = "截图.png";
         final CountDownLatch idle = new CountDownLatch(1);
@@ -862,7 +862,7 @@ public class SessionManagerTest {
         q.name = "AskUserQuestion";
         q.arguments = "{\"question\":\"选哪个？\"}";
         llm.addTurnWithTools(java.util.Collections.singletonList(q), null);
-        addFinishTurn(llm, "按你的选择执行");
+        addFinalAnswer(llm, "按你的选择执行");
         m.send(h, "帮我选一下");
         assertTrue("AskUserQuestion 未挂起", askStarted.await(5, TimeUnit.SECONDS));
         assertTrue(h.askPending);
@@ -930,7 +930,7 @@ public class SessionManagerTest {
         assertTrue("恢复事件流应包含提问记录", askEvent);
 
         FakeLlmClient llm = m.created.get(0);
-        addFinishTurn(llm, "按方案B执行");
+        addFinalAnswer(llm, "按方案B执行");
         m.sendAnswer(h, "方案B");
         long deadline = System.currentTimeMillis() + 5000;
         while (System.currentTimeMillis() < deadline) {
@@ -1379,14 +1379,9 @@ public class SessionManagerTest {
         assertFalse("等待回合结束超时", h.running);
     }
 
-    /** 生产工具表默认启用 FinishTurn：收尾脚本必须带上有效结束工具（正文 + FinishTurn），
-     *  否则会被结束协议判为纯正文停轮而自动续跑（测试请求数/通知次数会漂移）。 */
-    private static void addFinishTurn(FakeLlmClient llm, String finalText) {
-        com.minion.core.llm.ToolCall finish = new com.minion.core.llm.ToolCall();
-        finish.id = "finish-" + System.nanoTime();
-        finish.name = "FinishTurn";
-        finish.arguments = "{}";
-        llm.addTurnWithContentAndTools(java.util.Collections.singletonList(finish), finalText);
+    /** 自然停轮脚本：最终正文不再需要结束工具。 */
+    private static void addFinalAnswer(FakeLlmClient llm, String finalText) {
+        llm.addTurn(finalText);
     }
 
     /** 2026-12-24：主会话请求带 session-id=会话 UUID；多轮一致；换模型 UUID 不变 */
@@ -1403,19 +1398,19 @@ public class SessionManagerTest {
         assertEquals(36, uuid.length());
 
         FakeLlmClient first = m.created.get(0);
-        addFinishTurn(first, "你好");
+        addFinalAnswer(first, "你好");
         m.send(h, "第一轮");
         awaitRequests(h, first, 1);
         assertEquals("主会话请求带 session-id=会话 UUID", uuid, first.requests.get(0).sessionId);
 
-        addFinishTurn(first, "第二轮回复");
+        addFinalAnswer(first, "第二轮回复");
         m.send(h, "第二轮");
         awaitRequests(h, first, 2);
         assertEquals("同一会话多轮请求 session-id 不变", uuid, first.requests.get(1).sessionId);
 
         m.applyModelChanged();
         FakeLlmClient next = m.created.get(1);
-        addFinishTurn(next, "换模型后的回复");
+        addFinalAnswer(next, "换模型后的回复");
         m.send(h, "第三轮");
         awaitRequests(h, next, 1);
         assertEquals("换模型后仍用同一会话 UUID", uuid, next.requests.get(0).sessionId);
@@ -1453,7 +1448,7 @@ public class SessionManagerTest {
         SessionHandle h = m.sessions().get(0);
         assertNull("旧会话没有 UUID 就保持 null", h.session.sessionUuid);
         FakeLlmClient llm = m.created.get(0);
-        addFinishTurn(llm, "回复");
+        addFinalAnswer(llm, "回复");
         m.send(h, "新消息");
         awaitRequests(h, llm, 1);
         assertNull("旧会话请求不得发送 session-id 头", llm.requests.get(0).sessionId);
@@ -1493,7 +1488,7 @@ public class SessionManagerTest {
         assertEquals("fixed-uuid-restore", h.session.sessionUuid);
         assertEquals(2, h.session.subAgentSeq);
         FakeLlmClient llm = m.created.get(0);
-        addFinishTurn(llm, "子代理3完成");
+        addFinalAnswer(llm, "子代理3完成");
         JsonObject args = new JsonObject();
         args.addProperty("description", "任务三");
         h.loop.runSubAgent(args);

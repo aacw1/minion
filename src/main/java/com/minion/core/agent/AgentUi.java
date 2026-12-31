@@ -33,9 +33,9 @@ public interface AgentUi {
     default void onStatsLine(String line) { }
     default void onError(String message) { }
     default void onWarning(String message) { }
-    /** 回合引擎自动续跑：模型只输出正文、未调工具也未有效结束，已追加 nudge 并继续本轮。
-     *  与普通 warning 的区别：界面必须把它当新一轮回复边界处理，且显示为【系统】内部提示。 */
-    default void onNudge(String message) { onWarning(message); }
+    /** 本次模型响应无效（畸形、截断尝试、空回复等），将被丢弃并原请求重试；
+     *  界面必须切断上一条失败的流式输出，不能把它当成最终答复。 */
+    default void onAttemptInvalidated(String message) { onWarning(message); }
     /** 运行中用户补充（UI 事件在点击时发一次；历史注入不再发） */
     default void onUserSupplement(String text) { }
     /** AskUserQuestion 工具开始挂起等待回答 */

@@ -37,10 +37,6 @@ public class DeepSeekClient implements LlmClient {
      *  （公司内网到首条消息常超过 60s，2026-12-18 由 60s 调整为 240s，其余超时不变） */
     private static final long DEFAULT_FIRST_TOKEN_TIMEOUT_MS = 240_000L;
 
-    /** 连续畸形 SSE 帧阈值：网关/代理插入心跳、半截 JSON、HTML 错误页时跳过；
-     *  连续达到该值才升级为可重试异常（零输出）或降级为正常完成（已有正文/思考） */
-    static final int MAX_CONSECUTIVE_MALFORMED_FRAMES = 5;
-
     /** 首增量（首个非空 delta）超时阈值：超时即抛 TIMEOUT 交调用方长重试。
      *  包级可见供单测改小；与 CONNECT/READ_TIMEOUT 同风格，硬编码不进 config.properties */
     long firstTokenTimeoutMs = DEFAULT_FIRST_TOKEN_TIMEOUT_MS;
@@ -210,7 +206,6 @@ public class DeepSeekClient implements LlmClient {
                            String sessionId) throws LlmException {
         List<ToolCall> acc = new ArrayList<ToolCall>();
         StringBuilder content = new StringBuilder();
-        StringBuilder thinkingSb = new StringBuilder();
         Usage usage = null;
         String finish = "stop";
         boolean sawDone = false;
@@ -235,7 +230,6 @@ public class DeepSeekClient implements LlmClient {
             }
             BufferedSource source = response.body().source();
             String line;
-            int malformedFrames = 0; // 连续畸形帧计数（有效帧即清零）
             while ((line = source.readUtf8Line()) != null) {
                 // 诊断用：逐行回调原始响应体（含非 data: 行/畸形帧），供「模型回复数据异常」提示附带报文
                 handler.onRawResponseLine(line);
@@ -263,61 +257,70 @@ public class DeepSeekClient implements LlmClient {
                                         "服务异常: " + serverError.message, true, 0, data);
                             }
                         }
-                        malformedFrames = 0;
                         continue;
                     }
-                    JsonArray choices = chunk.has("choices") && chunk.get("choices").isJsonArray()
-                            ? chunk.getAsJsonArray("choices") : null;
+                    JsonElement choicesEl = chunk.get("choices");
+                    if (choicesEl != null && !choicesEl.isJsonNull() && !choicesEl.isJsonArray()) {
+                        throw new IllegalArgumentException("choices 不是数组");
+                    }
+                    JsonArray choices = choicesEl != null && choicesEl.isJsonArray()
+                            ? choicesEl.getAsJsonArray() : null;
                     if (choices != null && choices.size() > 0) {
+                        if (!choices.get(0).isJsonObject()) {
+                            throw new IllegalArgumentException("choices[0] 不是对象");
+                        }
                         JsonObject choice = choices.get(0).getAsJsonObject();
-                        JsonObject delta = choice.has("delta") && choice.get("delta").isJsonObject()
-                                ? choice.getAsJsonObject("delta") : null;
+                        JsonElement deltaEl = choice.get("delta");
+                        if (deltaEl != null && !deltaEl.isJsonNull() && !deltaEl.isJsonObject()) {
+                            throw new IllegalArgumentException("delta 不是对象");
+                        }
+                        JsonObject delta = deltaEl != null && deltaEl.isJsonObject()
+                                ? deltaEl.getAsJsonObject() : null;
                         if (delta != null) {
                             // 空字符串增量不转发：qwen 流式每 chunk 的 delta 同时携带 content 与
                             // reasoning_content 字段（另一个为空字符串，非 null）——若空串也回调，
                             // ChatView 每正文 chunk 追加一段，界面表现为"同一段回复不停重复"
-                            if (delta.has("reasoning_content") && !delta.get("reasoning_content").isJsonNull()) {
-                                String d = delta.get("reasoning_content").getAsString();
+                            String reasoning = stringField(delta, "reasoning_content");
+                            if (reasoning != null) {
+                                String d = reasoning;
                                 if (!d.isEmpty()) {
                                     watchdog.cancel(false); // 首个有效增量到达：计时职责交回 READ_TIMEOUT
-                                    thinkingSb.append(d);
                                     handler.onThinking(d);
                                 }
                             }
-                            if (delta.has("content") && !delta.get("content").isJsonNull()) {
-                                String d = delta.get("content").getAsString();
+                            String text = stringField(delta, "content");
+                            if (text != null) {
+                                String d = text;
                                 if (!d.isEmpty()) {
                                     watchdog.cancel(false);
                                     content.append(d);
                                     handler.onContent(d);
                                 }
                             }
-                            if (delta.has("tool_calls") && delta.get("tool_calls").isJsonArray()) {
+                            JsonElement toolCallsEl = delta.get("tool_calls");
+                            if (toolCallsEl != null && !toolCallsEl.isJsonNull() && !toolCallsEl.isJsonArray()) {
+                                throw new IllegalArgumentException("tool_calls 不是数组");
+                            }
+                            if (toolCallsEl != null && toolCallsEl.isJsonArray()) {
                                 watchdog.cancel(false); // 工具调用增量同样是"模型已产出"的信号
-                                accumulateToolCalls(delta.getAsJsonArray("tool_calls"), acc);
+                                accumulateToolCalls(toolCallsEl.getAsJsonArray(), acc);
                             }
                         }
-                        if (choice.has("finish_reason") && !choice.get("finish_reason").isJsonNull()) {
-                            finish = choice.get("finish_reason").getAsString();
+                        String finishValue = stringField(choice, "finish_reason");
+                        if (finishValue != null) {
+                            finish = finishValue;
                             sawFinish = true;
                         }
                     }
-                    if (chunk.has("usage") && chunk.get("usage").isJsonObject()
-                            && !chunk.get("usage").isJsonNull()) {
-                        usage = Usage.fromJson(chunk.getAsJsonObject("usage"));
+                    JsonElement usageEl = chunk.get("usage");
+                    if (usageEl != null && !usageEl.isJsonNull()) {
+                        if (!usageEl.isJsonObject()) throw new IllegalArgumentException("usage 不是对象");
+                        usage = Usage.fromJson(usageEl.getAsJsonObject());
                     }
-                    malformedFrames = 0;
                 } catch (RuntimeException e) {
-                    // 畸形帧（data: ping / 截断 JSON / HTML 错误页 / 结构不符）：跳过，不杀整条流。
-                    // 连续多个才升级：已吐正文/思考且无工具调用 → 降级为正常完成；
-                    // 零输出或工具参数可能被截断 → 抛可重试异常（绝不执行截断的 tool_calls）
-                    malformedFrames++;
-                    if (escalateMalformedFrame(malformedFrames, content, thinkingSb, acc)) {
-                        // 已有正文且无工具调用的降级完成是主动收尾（P0-3），不是缺终止信号的截断。
-                        sawDone = true;
-                        break;
-                    }
-                    continue;
+                    // 任一数据帧结构非法都使整次响应无效：不能跳过坏帧继续接收后面的 [DONE]，
+                    // 更不能把已经收到的半段正文降级成正常完成。交 ModelTurnRunner 整次重试。
+                    throw malformedFrame(e);
                 }
             }
         } catch (IOException e) {
@@ -345,9 +348,21 @@ public class DeepSeekClient implements LlmClient {
             throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
                     "响应数据异常（流在 [DONE]/finish_reason 之前中止，回复可能不完整）", true);
         }
-        if ("length".equals(finish) || "content_filter".equals(finish)) {
+        if (sawFinish && !"stop".equals(finish) && !"length".equals(finish)
+                && !"content_filter".equals(finish) && !"tool_calls".equals(finish)
+                && !"function_call".equals(finish)) {
             throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
-                    "模型回复不完整（finish_reason=" + finish + "），本轮已停止，可重试或缩小任务", true);
+                    "响应数据异常（未知 finish_reason=" + finish + "）", true);
+        }
+        if ("function_call".equals(finish)) finish = "tool_calls";
+        if ("length".equals(finish) || "content_filter".equals(finish)) {
+            // 截断/拒绝是明确的异常终止结果，不能执行可能被截断的工具调用；
+            // 正文交给上层做显式截断/拒绝处理，不再伪装成普通 stop 或通用网络坏帧。
+            acc.clear();
+            if (usage == null) usage = Usage.estimate(messages, content.toString());
+            handler.onUsage(usage);
+            handler.onFinish(finish, usage, acc);
+            return;
         }
         if (usage == null) {
             usage = Usage.estimate(messages, content.toString());
@@ -359,27 +374,60 @@ public class DeepSeekClient implements LlmClient {
             finish = "tool_calls";
         }
         if (finish.equals("tool_calls") && acc.isEmpty()) {
-            throw new LlmException(LlmException.Type.BAD_REQUEST,
-                    "模型声明工具调用但未返回工具参数", false);
+            throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
+                    "模型声明工具调用但未返回完整工具参数", true);
         }
+        if ("tool_calls".equals(finish)) validateToolCalls(acc);
         handler.onUsage(usage);
         handler.onFinish(finish, usage, acc);
     }
 
-    /** 连续畸形帧升级：返回 true 表示已收到正文/思考且无工具调用，调用方按 [DONE] 语义降级完成；
-     *  否则达到阈值时抛可重试异常（零输出，或工具参数可能被截断——绝不返回半截 tool_calls）。 */
-    private boolean escalateMalformedFrame(int count, StringBuilder content, StringBuilder thinking,
-                                           List<ToolCall> acc) throws LlmException {
-        if (count < MAX_CONSECUTIVE_MALFORMED_FRAMES) return false;
-        if ((content.length() > 0 || thinking.length() > 0) && acc.isEmpty()) return true;
-        throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
-                "响应数据异常（连续 " + count + " 个畸形 SSE 帧）", true);
+    /** 单个畸形/非法 SSE data 帧即整次响应无效；已有正文也不能降级保存。 */
+    private static LlmException malformedFrame(RuntimeException e) {
+        String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        if (detail.length() > 160) detail = detail.substring(0, 160) + "…";
+        return new LlmException(LlmException.Type.MALFORMED_RESPONSE,
+                "响应数据异常（非法 SSE 数据帧: " + detail + "）", true);
+    }
+
+    /** 完整工具调用必须有 id、名称和合法 JSON 对象参数；空 arguments 按无参对象归一。 */
+    private static void validateToolCalls(List<ToolCall> calls) throws LlmException {
+        for (ToolCall tc : calls) {
+            if (tc == null || tc.id == null || tc.id.trim().isEmpty()
+                    || tc.name == null || tc.name.trim().isEmpty()) {
+                throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
+                        "响应数据异常（工具调用缺少 id/name）", true);
+            }
+            String args = tc.arguments == null ? "" : tc.arguments.trim();
+            if (args.isEmpty()) {
+                tc.arguments = "{}";
+                continue;
+            }
+            try {
+                JsonElement parsed = JsonParser.parseString(args);
+                if (parsed == null || !parsed.isJsonObject()) throw new IllegalStateException("not object");
+            } catch (RuntimeException e) {
+                throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
+                        "响应数据异常（工具调用参数不是完整 JSON 对象）", true);
+            }
+        }
     }
 
     private void accumulateToolCalls(JsonArray deltas, List<ToolCall> acc) {
         for (int i = 0; i < deltas.size(); i++) {
+            if (!deltas.get(i).isJsonObject()) {
+                throw new IllegalArgumentException("tool_calls 元素不是对象");
+            }
             JsonObject d = deltas.get(i).getAsJsonObject();
-            int index = d.has("index") ? d.get("index").getAsInt() : 0;
+            int index = 0;
+            JsonElement indexEl = d.get("index");
+            if (indexEl != null && !indexEl.isJsonNull()) {
+                if (!indexEl.isJsonPrimitive() || !indexEl.getAsJsonPrimitive().isNumber()) {
+                    throw new IllegalArgumentException("tool_calls index 不是数字");
+                }
+                index = indexEl.getAsInt();
+                if (index < 0 || index > 4096) throw new IllegalArgumentException("tool_calls index 越界");
+            }
             while (acc.size() <= index) {
                 ToolCall tc = new ToolCall();
                 tc.id = "";
@@ -387,17 +435,32 @@ public class DeepSeekClient implements LlmClient {
                 acc.add(tc);
             }
             ToolCall tc = acc.get(index);
-            if (d.has("id") && !d.get("id").isJsonNull()) tc.id = d.get("id").getAsString();
-            if (d.has("type") && !d.get("type").isJsonNull()) tc.type = d.get("type").getAsString();
-            if (d.has("function") && d.get("function").isJsonObject()) {
-                JsonObject fn = d.getAsJsonObject("function");
-                if (fn.has("name") && !fn.get("name").isJsonNull()) tc.name = fn.get("name").getAsString();
-                if (fn.has("arguments") && !fn.get("arguments").isJsonNull()) {
-                    tc.arguments = tc.arguments == null ? "" : tc.arguments
-                            + fn.get("arguments").getAsString();
-                }
+            String id = stringField(d, "id");
+            if (id != null) tc.id = id;
+            String type = stringField(d, "type");
+            if (type != null) tc.type = type;
+            JsonElement fnEl = d.get("function");
+            if (fnEl != null && !fnEl.isJsonNull() && !fnEl.isJsonObject()) {
+                throw new IllegalArgumentException("function 不是对象");
+            }
+            if (fnEl != null && fnEl.isJsonObject()) {
+                JsonObject fn = fnEl.getAsJsonObject();
+                String name = stringField(fn, "name");
+                if (name != null) tc.name = name;
+                String args = stringField(fn, "arguments");
+                if (args != null) tc.arguments = tc.arguments == null ? "" : tc.arguments + args;
             }
         }
+    }
+
+    /** 字段缺省/null 返回 null；存在且非字符串则是畸形帧，不能靠 getAsString 静默转成文字。 */
+    private static String stringField(JsonObject o, String name) {
+        JsonElement e = o.get(name);
+        if (e == null || e.isJsonNull()) return null;
+        if (!e.isJsonPrimitive() || !e.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException(name + " 不是字符串");
+        }
+        return e.getAsString();
     }
 
     @Override
@@ -410,6 +473,7 @@ public class DeepSeekClient implements LlmClient {
             throws LlmException {
         final StringBuilder out = new StringBuilder();
         final LlmException[] err = new LlmException[1];
+        final String[] finishReason = new String[1];
         List<Message> all = new ArrayList<Message>();
         all.add(Message.system(systemPrompt));
         all.addAll(messages);
@@ -417,11 +481,17 @@ public class DeepSeekClient implements LlmClient {
             @Override
             public void onContent(String delta) { out.append(delta); }
             @Override
-            public void onFinish(String finishReason, Usage usage, List<ToolCall> toolCalls) { }
+            public void onFinish(String finish, Usage usage, List<ToolCall> toolCalls) {
+                finishReason[0] = finish;
+            }
             @Override
             public void onError(LlmException e) { err[0] = e; }
         }, sessionId);
         if (err[0] != null) throw err[0];
+        if ("length".equals(finishReason[0]) || "content_filter".equals(finishReason[0])) {
+            throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
+                    "模型回复不完整（finish_reason=" + finishReason[0] + "）", true);
+        }
         return out.toString();
     }
 

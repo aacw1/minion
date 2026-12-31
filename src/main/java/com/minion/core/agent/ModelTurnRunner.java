@@ -14,12 +14,12 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 
 /**
- * 单次模型回合：流式 + 瞬时错误长重试 + 零增量闸门 + 回复数据异常自动继续。
+ * 单次模型回合：流式 + 瞬时错误长重试 + 无效尝试原请求重试。
  * 主代理与子代理共用一份实现，从根上消除“重试/空回复策略改一处漏一处”的漂移。
  *
  * <p>异常判定：正文为空白（含纯空白）且无工具调用，无论有没有思考，均视为数据异常：
- * 丢弃该回复（不写历史），界面给系统提示，并在请求副本末尾临时追加一条 {@code user("继续")}
- * 后重试，最多连续 {@link #MAX_ABNORMAL_REPLIES} 次。计数只存在于本次调用内：
+ * 丢弃该回复（不写历史），界面给系统提示，并以完全相同的请求重试，最多连续
+ * {@link #MAX_ABNORMAL_REPLIES} 次（不追加“继续”等任何模型可见内容）。计数只存在于本次调用内：
  * 收到有效回复即结束；限流/超时等瞬时错误走长重试，不计数也不重置。</p>
  *
  * <p>HTTP 200 响应里的服务端 error 载荷（灵豆限额：code=RateLimitError 且 message 含
@@ -56,6 +56,8 @@ final class ModelTurnRunner {
         boolean errorShown;
         /** 连续数据异常已用满 2 次，最终错误已通过 ui.onError 输出 */
         boolean abnormalExhausted;
+        /** 模型输出达到上限（finish_reason=length）：正文已保留，但本轮不是自然完成 */
+        boolean truncated;
         /** 最近一次尝试收到的灵豆限额标记（null=非限额）；复用数据异常 2 次流程，仅替换文案 */
         String quotaMessage;
         /** 最近一次请求收到的原始响应报文（逐行原样拼接，无正文异常时换行附在提示后） */
@@ -117,22 +119,45 @@ final class ModelTurnRunner {
             }
         }
 
-        boolean noOutput() {
-            return content.length() == 0 && thinking.length() == 0;
+        boolean hasVisibleOutput() {
+            return content.length() > 0 || thinking.length() > 0;
+        }
+
+        /** 丢弃本次失败尝试的全部累积状态，重试必须从空累积器开始。 */
+        void resetAttempt() {
+            content.setLength(0);
+            thinking.setLength(0);
+            toolCalls = null;
+            finish = null;
+            callbackError = null;
+            quotaMessage = null;
+            rawResponse = new StringBuilder();
         }
     }
 
     static Outcome run(LlmClient llm, List<Message> baseRequest, List<JsonObject> tools,
                        RetryPolicy policy, AgentUi ui, BooleanSupplier stopped) {
         Outcome out = new Outcome();
-        List<Message> current = baseRequest;
         int abnormal = 0;
         while (true) {
             if (stopped.getAsBoolean()) {
                 out.interrupted = true;
                 return out;
             }
-            if (!attempt(llm, current, tools, policy, ui, stopped, out)) return out;
+            if (!attempt(llm, baseRequest, tools, policy, ui, stopped, out)) return out;
+            if ("length".equals(out.finish)) {
+                out.truncated = true;
+                out.toolCalls = Collections.emptyList(); // 截断的调用一律不执行
+                return out;
+            }
+            if ("content_filter".equals(out.finish)) {
+                String text = "模型拒绝回答（finish_reason=content_filter），本轮未提交该回复";
+                ui.onAttemptInvalidated(text);
+                out.error = new LlmException(LlmException.Type.OTHER, text, false);
+                out.errorShown = true;
+                out.errorDisplay = text;
+                return out;
+            }
             boolean blank = out.content.trim().isEmpty() && out.toolCalls.isEmpty();
             if (!blank) return out;
             if (abnormal >= MAX_ABNORMAL_REPLIES) {
@@ -153,14 +178,12 @@ final class ModelTurnRunner {
             }
             abnormal++;
             if (out.quotaMessage != null) {
-                ui.onWarning(out.quotaMessage);
+                ui.onAttemptInvalidated(out.quotaMessage);
             } else {
-                ui.onWarning(withRawResponse("模型回复数据异常（" + blankReason(out) + "），已丢弃该回复并自动继续重试（"
+                ui.onAttemptInvalidated(withRawResponse("模型回复数据异常（" + blankReason(out) + "），已丢弃该回复并自动继续重试（"
                         + abnormal + "/" + MAX_ABNORMAL_REPLIES + "）", out.rawResponse));
             }
-            // 每次重建请求副本，只追加一条「继续」，不累加；session 历史/落盘/气泡都不出现
-            current = new ArrayList<Message>(baseRequest);
-            current.add(Message.user("继续"));
+            // 重试与首次请求逐字一致：不追加 user("继续") 或任何提醒。
         }
     }
 
@@ -186,7 +209,7 @@ final class ModelTurnRunner {
         return e.type == LlmException.Type.SERVER_ERROR ? withRawResponse(text, e.body) : text;
     }
 
-    /** 执行一次请求（含瞬时错误长重试/快速重试）；返回 false 时 out 已设置 interrupted 或 error。 */
+    /** 执行一次请求（含瞬时错误长重试）；返回 false 时 out 已设置 interrupted 或 error。 */
     private static boolean attempt(LlmClient llm, List<Message> request, List<JsonObject> tools,
                                    RetryPolicy policy, AgentUi ui, BooleanSupplier stopped, Outcome out) {
         out.content = "";
@@ -201,7 +224,6 @@ final class ModelTurnRunner {
 
         Acc acc = new Acc();
         StreamHandler handler = acc.handler(ui, out.usages);
-        int quickRetries = 0;
         while (true) {
             try {
                 llm.streamChat(request, tools, handler);
@@ -212,29 +234,17 @@ final class ModelTurnRunner {
                     out.interrupted = true;
                     return false;
                 }
-                if (RetryPolicy.isTransient(e) && acc.noOutput()) {
+                if (RetryPolicy.isTransient(e)) {
+                    if (acc.hasVisibleOutput()) {
+                        ui.onAttemptInvalidated("模型回复无效或不完整，正在重新请求");
+                    }
+                    acc.resetAttempt();
                     if (!longRetry(llm, request, tools, policy, ui, stopped, out, acc, e)) return false;
                     break;
                 }
-                if (e.retryable && quickRetries < 1 && acc.noOutput()) {
-                    // 兜底：可重试但未归类错误（现主流错误均已被长重试覆盖，此分支实际不可达）
-                    quickRetries++;
-                    ui.onWarning("请求失败（" + e.getMessage() + "），自动重试 1 次");
-                    try {
-                        // 退避与旧实现一致：429 限流 2s，其余（网络/超时）0.5s
-                        if (!Interruptible.sleep(
-                                e.type == LlmException.Type.RATE_LIMIT ? 2000 : 500, stopped)) {
-                            copy(acc, out);
-                            out.interrupted = true;
-                            return false;
-                        }
-                    } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        copy(acc, out);
-                        out.interrupted = true;
-                        return false;
-                    }
-                    continue;
+                if (acc.hasVisibleOutput()) {
+                    ui.onAttemptInvalidated("模型回复无效或不完整，本次回复已丢弃");
+                    acc.resetAttempt();
                 }
                 copy(acc, out);
                 out.error = e;
@@ -254,7 +264,8 @@ final class ModelTurnRunner {
 
     /**
      * 瞬时错误长重试：按最近一次错误类别等待（429/超时/网络 5s、500 类/空响应/数据异常 30s），
-     * 墙钟总时长 12 分钟；零增量闸门由调用方保证（已吐字不进入）。
+     * 墙钟总时长 12 分钟。已显示的部分输出也允许重试：失败尝试先切断展示并清空累积器，
+     * 不进入历史、不拼接进下一次回复。
      * 返回 true 表示重试成功，false 时 out 已设置 interrupted / error（含已输出文案的 errorShown）。
      */
     private static boolean longRetry(LlmClient llm, List<Message> request, List<JsonObject> tools,
@@ -286,6 +297,10 @@ final class ModelTurnRunner {
                     String summary = RetryProgress.tag(last) + " 重试了 " + attempts + " 次，持续 "
                             + (elapsed / 60000) + " 分钟仍失败，已停止重试";
                     summary = withServerPayload(summary, last);
+                    if (acc.hasVisibleOutput()) {
+                        ui.onAttemptInvalidated("模型回复无效或不完整，已停止重试");
+                        acc.resetAttempt();
+                    }
                     ui.onError(summary);
                     copy(acc, out);
                     out.error = last;
@@ -302,7 +317,11 @@ final class ModelTurnRunner {
                         out.interrupted = true;
                         return false;
                     }
-                    if (!RetryPolicy.isTransient(re) || !acc.noOutput()) {
+                    if (!RetryPolicy.isTransient(re)) {
+                        if (acc.hasVisibleOutput()) {
+                            ui.onAttemptInvalidated("模型回复无效或不完整，本次回复已丢弃");
+                            acc.resetAttempt();
+                        }
                         String text = "请求失败: " + re.getMessage();
                         text = withServerPayload(text, re);
                         ui.onError(text);
@@ -312,6 +331,10 @@ final class ModelTurnRunner {
                         out.errorShown = true;
                         return false;
                     }
+                    if (acc.hasVisibleOutput()) {
+                        ui.onAttemptInvalidated("模型回复无效或不完整，正在重新请求");
+                    }
+                    acc.resetAttempt();
                     last = re; // 仍可重试：指示器标签/等待时长随最近一次失败更新
                 }
             }

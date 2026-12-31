@@ -605,9 +605,9 @@ public class SubAgentLoopTest {
                 && ui.thinking.isEmpty() && ui.contentParts.isEmpty());
     }
 
-    /** 子 agent 零增量闸门：已吐字后网络掉断 → 不重试 */
+    /** 子 agent 已吐字后网络断流：重试原请求，失败尝试不作为报告提交。 */
     @Test
-    public void subAgent_partialOutputThenNetwork_noRetry() throws Exception {
+    public void subAgent_partialOutputThenNetwork_retriesSameRequest() throws Exception {
         com.minion.core.config.Config config = Config.load(tmp.getRoot().toPath());
         FakeLlmClient llm = new FakeLlmClient();
         ToolRegistry registry = new ToolRegistry();
@@ -616,16 +616,23 @@ public class SubAgentLoopTest {
 
         llm.addTurnPartialThenThrow("半截正文",
                 new LlmException(LlmException.Type.NETWORK, "网络错误: Connection reset", true));
+        llm.addTurn("子任务完整结果");
 
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下",
                 tmp.getRoot().getPath(), llm, registry, ui);
         sub.retryPolicy = new RetryPolicy(10, 10, 60000);
-        sub.run();
-        assertEquals(1, llm.requests.size());
-        assertTrue(ui.subNotices.stream().noneMatch(n -> n.contains("自动重试")));
-        assertEquals(1, ui.subNotices.size());
+        String result = sub.run();
+        assertEquals("子任务完整结果", result);
+        assertEquals(2, llm.requests.size());
+        assertTrue(ui.subNotices.stream().anyMatch(n -> n.contains("模型回复无效或不完整")));
         assertTrue("已吐出的半截正文须走子代理正文通道: " + ui.subDeltas,
                 ui.subDeltas.contains("半截正文"));
+        assertEquals("只有成功重试的结果进入报告", Collections.singletonList("0:子任务完整结果"), ui.subDones);
+        assertEquals(llm.requests.get(0).messages.size(), llm.requests.get(1).messages.size());
+        for (int i = 0; i < llm.requests.get(0).messages.size(); i++) {
+            assertEquals(llm.requests.get(0).messages.get(i).content,
+                    llm.requests.get(1).messages.get(i).content);
+        }
         assertTrue("主通道零调用", ui.errors.isEmpty() && ui.retryProgress.isEmpty()
                 && ui.thinking.isEmpty() && ui.contentParts.isEmpty());
     }
@@ -995,7 +1002,7 @@ public class SubAgentLoopTest {
         SubAgentLoop sub = new SubAgentLoop("主系统提示", "调研一下", tmp.getRoot().getPath(),
                 llm, registry, ui, null, 1);
         // 子代理压缩器：同参数 + 子代理定制指令。max=240（阈值 165.6、保留区预算 0.2001×max = 48）：
-        // 含 FinishTurn 的 system + 任务提示词 + 12 轮小消息已超阈值；压后保留区组更少，能降到阈值下。
+        // system + 任务提示词 + 12 轮小消息已超阈值；压后保留区组更少，能降到阈值下。
         sub.contextManager = new com.minion.core.context.ContextManager(
                 240, llm, 0, com.minion.core.context.ContextManager.SUB_AGENT_COMPRESS_SYSTEM);
         for (int i = 0; i < 12; i++) { // 12 组历史（保底 4 组：12 组中至少 8 组可压）
@@ -1321,7 +1328,7 @@ public class SubAgentLoopTest {
         assertTrue("工具应执行: " + ui.subToolCalls, ui.subToolCalls.contains("1:example"));
     }
 
-    /** 仅有思考 → 与主代理一致：丢弃 + 自动继续，第二次有效回复成功；「继续」不落历史 */
+    /** 仅有思考 → 与主代理一致：丢弃 + 原请求重试，第二次有效回复成功；不追加“继续”。 */
     @Test
     public void subAgent_thinkingOnly_autoContinuesThenSucceeds() {
         Config config = Config.load(tmp.getRoot().toPath());
@@ -1340,7 +1347,11 @@ public class SubAgentLoopTest {
         assertTrue("应提示模型回复数据异常: " + ui.subNotices,
                 ui.subNotices.stream().anyMatch(n -> n.contains("模型回复数据异常")));
         List<Message> retry = llm.requests.get(1).messages;
-        assertEquals("继续", retry.get(retry.size() - 1).content);
+        assertEquals(llm.requests.get(0).messages.size(), retry.size());
+        for (int i = 0; i < retry.size(); i++) {
+            assertEquals("原请求重试，不追加“继续”",
+                    llm.requests.get(0).messages.get(i).content, retry.get(i).content);
+        }
         for (Message m : sub.messages()) {
             assertNotEquals("「继续」不得写入子代理历史", "继续", m.content);
             if (m.role == Message.Role.ASSISTANT) {

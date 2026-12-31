@@ -23,11 +23,6 @@ public class SystemPromptBuilder {
           + "4.多步骤任务用 TodoWrite 维护清单：每次提交完整 items，完成项设 done=true；简单单步任务不用。\n"
           + "5.工具执行成功但无输出时，返回「输出内容为空」表示成功、无输出内容，不要视为失败或重复调用。\n";
 
-    private static final String FINISH_RULE =
-            "\n【重要：必须执行】轮次结束规则：轮次完成后，必须在输出最终答复的同一条回复中调用 FinishTurn 标记结束；如果是需要提问澄清，则必须调用 AskUserQuestion 进行提问"
-                    + "只要是轮次结束，两个工具(FinishTurn、AskUserQuestion)必须调用其中一个。未调用 FinishTurn 的纯正文会被判定为未结束并自动回复一条提醒要求继续。"
-                    + "任务未完成、还要继续调用工具时，禁止调用 FinishTurn。\n";
-
     private final String projectMdPath;
     /** 初始工作目录（可空=不注入） */
     private final String workDir;
@@ -55,7 +50,6 @@ public class SystemPromptBuilder {
 
     public String build(List<Skill> allSkills) {
         StringBuilder sb = new StringBuilder(RULES);
-        sb.append(FINISH_RULE);
         if (workDir != null && !workDir.trim().isEmpty()) {
             sb.append("\n=== 当前工作目录 ===\n")
               .append("工作目录: ").append(workDir).append("\n")

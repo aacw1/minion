@@ -7,7 +7,6 @@ import com.minion.core.llm.Message;
 import com.minion.core.llm.Usage;
 import com.minion.core.llm.UsageTracker;
 import com.minion.core.tools.OutputDump;
-import com.minion.core.tools.FinishTurnTool;
 import com.minion.core.tools.ToolRegistry;
 import com.minion.core.tools.ToolResult;
 
@@ -18,14 +17,13 @@ import java.util.concurrent.Future;
 import java.util.function.BooleanSupplier;
 
 /** 子 agent：独立消息数组 + 主工具集（无 task/AskUserQuestion/Skill/TodoWrite），返回最终文本。
- *  与主循环共用 {@link ModelTurnRunner}（长重试/零增量闸门/数据异常继续）、
+ *  与主循环共用 {@link ModelTurnRunner}（长重试/无效尝试重试/空回复重试）、
  *  {@link ToolBatch}（工具执行/取消/止损）与 {@link CompressionCheckpoint}（压缩/硬闸），
  *  机制层不再有第二套实现；差异仅剩系统提示、消息归属、UI 出口、工具白名单与报告落盘。 */
 public class SubAgentLoop {
 
     private static final String SUB_SYSTEM_SUFFIX =
-            "\n\n你是一个子 agent。只负责完成上述任务，完成后用最终文本总结结果（不要客套）；"
-                    + "最终报告写在正文中，并按系统规则调用 " + FinishTurnTool.NAME + " 结束本轮。";
+            "\n\n你是一个子 agent。只负责完成上述任务，完成后用最终文本总结结果（不要客套）。";
 
     /** 报告返回上限（字符）：超长报告只把头部返回主代理，完整内容落盘（硬编码常量，不进配置） */
     static final int REPORT_MAX_CHARS = 8000;
@@ -147,6 +145,12 @@ public class SubAgentLoop {
         }
         if (out.status == TurnEngine.Status.ROUND_LIMIT) {
             String msg = "子代理失败: 达到工具轮数上限(" + roundLimit + ")";
+            ui.onSubAgentNotice(no, msg);
+            ui.onSubAgentFailed(no, msg);
+            return new Result(false, msg);
+        }
+        if (out.status == TurnEngine.Status.TRUNCATED) {
+            String msg = "子代理失败: 模型输出达到上限，回复被截断";
             ui.onSubAgentNotice(no, msg);
             ui.onSubAgentFailed(no, msg);
             return new Result(false, msg);

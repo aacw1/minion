@@ -6,7 +6,7 @@
 
 - `com.minion.Boot/Main` 只做自举与装配；`gui/` 负责 JavaFX 界面和会话协调；`core/` 不依赖 `gui/`（经接口回调）。
 - 新工具 → `core/tools`（内置）或 `core/tools/{db,excel,docx,ssh,plugin}` 可插拔；模型/SSE → `core/llm`；会话持久化 → `core/storage`；配置 → `core/config`。
-- 工具注册：`SessionManager.newRegistry` 注册文件/命令、固定的 `FinishTurn` 与可插拔工具，`AgentLoop` 构造器注册 Task/Skill/TodoWrite/AskUserQuestion；MCP 连接成功后由 `McpManager` 动态接入。
+- 工具注册：`SessionManager.newRegistry` 注册文件/命令与可插拔工具，`AgentLoop` 构造器注册 Task/Skill/TodoWrite/AskUserQuestion；MCP 连接成功后由 `McpManager` 动态接入。不要再注册结束工具或向会话追加自动续跑消息：合法无工具调用的正文就是自然停轮。
 - 工具统一实现 `Tool`（name/description/schema/execute），通过 `SchemaGenerator` 生成 typed schema。确认/危险命令/越界授权机制已删除，不要再把确认弹窗、`isHighRisk` 或路径守卫接回工具调用链。
 
 ## 2. JDK 8、依赖与代码风格

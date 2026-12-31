@@ -150,17 +150,10 @@ public class SessionController implements AgentUi {
             Message m = messages.get(i);
             if (m == null || m.role == null) continue;
             if (m.role == Message.Role.USER) {
-                if (m.nudge) {
-                    // 结束协议的自动续跑提示：不显示成用户输入，按系统提示回放；
-                    // 同时作为流式边界，避免中途正文与最终答复在重放时串成一段
-                    events.add(new EventList.Ev(EventList.Kind.NUDGE,
-                            m.content == null ? "" : m.content, null));
-                } else {
-                    // 带图消息事件文本拼图片占位（聊天区不渲染图片本体）
-                    events.add(new EventList.Ev(m.supplement
-                            ? EventList.Kind.USER_SUPPLEMENT : EventList.Kind.USER_MESSAGE,
-                            ImagePart.displayText(m.images, m.content), null));
-                }
+                // 带图消息事件文本拼图片占位（聊天区不渲染图片本体）
+                events.add(new EventList.Ev(m.supplement
+                        ? EventList.Kind.USER_SUPPLEMENT : EventList.Kind.USER_MESSAGE,
+                        ImagePart.displayText(m.images, m.content), null));
             } else if (m.role == Message.Role.ASSISTANT) {
                 if (m.content != null && !m.content.trim().isEmpty()) {
                     // 思考内容先于正文重演：ChatView 的【思考】段只由 THINKING 事件驱动，
@@ -172,8 +165,7 @@ public class SessionController implements AgentUi {
                     // 历史没有 STATS 事件：有正文且无工具调用的 assistant 消息即最终回答，
                     // 追加界面标记让 ChatView 在重放时同样渲染 Markdown（中断残文同此口径，
                     // 与运行中轮末 STATS 的「仍活跃主代理 REPLY」一致，不持久化完成状态）。
-                    if ((m.toolCalls == null || m.toolCalls.isEmpty())
-                            && !followedByNudge(messages, i)) {
+                    if (m.toolCalls == null || m.toolCalls.isEmpty()) {
                         events.add(new EventList.Ev(EventList.Kind.ANSWER_FINAL, null, null));
                     }
                 }
@@ -206,14 +198,6 @@ public class SessionController implements AgentUi {
                         0, m.toolCallId, m.toolOk));
             }
         }
-    }
-
-    /** 该 assistant 正文之后紧跟 nudge（内部续跑提示）→ 它是未完成的中途正文，不是最终回答 */
-    private static boolean followedByNudge(List<Message> messages, int index) {
-        return index + 1 < messages.size()
-                && messages.get(index + 1) != null
-                && messages.get(index + 1).role == Message.Role.USER
-                && messages.get(index + 1).nudge;
     }
 
     @Override public void onUserMessage(String text) {
@@ -377,8 +361,8 @@ public class SessionController implements AgentUi {
     @Override public void onWarning(String message) {
         events.add(new EventList.Ev(EventList.Kind.WARNING, message, null));
     }
-    @Override public void onNudge(String message) {
-        events.add(new EventList.Ev(EventList.Kind.NUDGE, message, null));
+    @Override public void onAttemptInvalidated(String message) {
+        events.add(new EventList.Ev(EventList.Kind.ATTEMPT_INVALIDATED, message, null));
     }
     @Override public void onUserSupplement(String text) {
         events.add(new EventList.Ev(EventList.Kind.USER_SUPPLEMENT, text, null));
