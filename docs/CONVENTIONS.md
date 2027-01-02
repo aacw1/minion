@@ -28,7 +28,7 @@
 
 ## 4. 模型/工具/存储契约（防回归）
 
-- DeepSeek/千问：历史 assistant 的 `reasoningContent` 原样回传；`tool_call.id` 与 TOOL `toolCallId` 完整配对；assistant 消息必须有 content 或 toolCalls；异常/中断/轮数上限要 `scrubHalfTurn` 清洗不配对半轮；AskUserQuestion 挂起时按恢复语义保留特例。
+- DeepSeek/千问：历史 assistant 的 `reasoningContent` 原样回传；`tool_call.id` 与 TOOL `toolCallId` 完整配对；assistant 消息必须有 content 或 toolCalls；异常/中断要 `scrubHalfTurn` 清洗不配对半轮；AskUserQuestion 挂起时按恢复语义保留特例。
 - 工具调用与结果事件要带唯一 `callId`；`Message.toolOk` 持久化成败，历史 `toolOk==null` 显示未知而非成功；不能回退到仅靠名字配对。
 - 修复畸形 tool arguments 后写回历史，保持模型看到的参数与执行/重放一致。历史工具结果入上下文前必须经 `ToolOutputGate` 限长与落盘。
 - 上下文压缩的 usage 校准只用非估算 usage；压后仍 ≥95% 要硬闸不发送；手动 `/compact` 要能在停止后执行。

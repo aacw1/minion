@@ -40,7 +40,6 @@ public class NaturalTurnProtocolTest {
                 new SystemPromptBuilder(tmp.getRoot().getPath() + "/project.md"),
                 ui, null, new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
         return loop;
     }
 

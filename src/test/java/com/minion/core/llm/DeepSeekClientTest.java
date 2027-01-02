@@ -1055,9 +1055,9 @@ public class DeepSeekClientTest {
         assertEquals(1, finishes.size());
     }
 
-    /** 已吐正文后收到 error 帧：正文保留、流正常完成（不在客户端丢弃已输出内容） */
+    /** 已吐正文后收到 error 帧：正文已流式显示无法撤回，但客户端必须上报 error 并以空工具列表收尾。 */
     @Test
-    public void streamChat_contentThenQuotaFrame_keepsContent() throws Exception {
+    public void streamChat_contentThenQuotaFrame_reportsErrorAndEmptyTools() throws Exception {
         String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"部分\"}}]}\n\n"
                 + "data: {\"error\":{\"code\":\"RateLimitError\",\"message\":\"灵豆达到限额\"}}\n\n"
                 + "data: [DONE]\n\n";
@@ -1065,13 +1065,148 @@ public class DeepSeekClientTest {
                 .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
         final StringBuilder content = new StringBuilder();
         final List<String> finishes = new ArrayList<String>();
+        final List<ToolCall> finishedTools = new ArrayList<ToolCall>();
+        final String[] got = new String[2];
         newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
                 new StreamHandler() {
+                    @Override public void onServerError(String code, String message) {
+                        got[0] = code;
+                        got[1] = message;
+                    }
                     @Override public void onContent(String delta) { content.append(delta); }
-                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) { finishes.add(f); }
+                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                        finishes.add(f);
+                        finishedTools.addAll(tcs);
+                    }
                 });
+        assertEquals("RateLimitError", got[0]);
+        assertEquals("灵豆达到限额", got[1]);
         assertEquals("部分", content.toString());
         assertEquals(1, finishes.size());
+        assertEquals("stop", finishes.get(0));
+        assertTrue("error 帧后不得把工具调用交给上层", finishedTools.isEmpty());
+    }
+
+    /** 已吐正文后收到非关键词 error 帧：停止读取后续帧，上报服务器错误，空工具列表收尾；是否重试由 ModelTurnRunner 决定。 */
+    @Test
+    public void streamChat_contentThenNonKeywordErrorFrame_reportsErrorAndEmptyTools() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"部分\"}}]}\n\n"
+                + "data: {\"error\":{\"code\":\"ServiceUnavailable\",\"message\":\"backend overloaded\"}}\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        final StringBuilder content = new StringBuilder();
+        final List<String> finishes = new ArrayList<String>();
+        final List<ToolCall> finishedTools = new ArrayList<ToolCall>();
+        final List<String> rawLines = new ArrayList<String>();
+        final String[] got = new String[2];
+        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                new StreamHandler() {
+                    @Override public void onRawResponseLine(String line) { rawLines.add(line); }
+                    @Override public void onServerError(String code, String message) {
+                        got[0] = code;
+                        got[1] = message;
+                    }
+                    @Override public void onContent(String delta) { content.append(delta); }
+                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                        finishes.add(f);
+                        finishedTools.addAll(tcs);
+                    }
+                });
+        assertEquals("ServiceUnavailable", got[0]);
+        assertEquals("backend overloaded", got[1]);
+        assertEquals("部分", content.toString());
+        assertEquals(1, finishes.size());
+        assertEquals("stop", finishes.get(0));
+        assertTrue(finishedTools.isEmpty());
+        assertTrue("error 帧后不应继续读取 [DONE] 等后续帧",
+                rawLines.stream().noneMatch(line -> line.contains("[DONE]")));
+    }
+
+    /** 已吐正文后收到命中四关键词的 error 帧：仍抛 SERVER_ERROR（长重试），不再正常 onFinish。 */
+    @Test
+    public void streamChat_contentThenKeywordErrorFrame_throwsServerErrorWithRawBody() throws Exception {
+        String raw = "{\"error\":{\"code\":\"ServiceUnavailableError\","
+                + "\"message\":\"AI服务内部异常###500 INTERNAL_SERVER_ERROR\",\"type\":\"server_error\"}}";
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"部分\"}}]}\n\n"
+                + "data: " + raw + "\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        final boolean[] finishCalled = {false};
+        final StringBuilder content = new StringBuilder();
+        DeepSeekClient client = newClient();
+        try {
+            client.streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                    new StreamHandler() {
+                        @Override public void onContent(String delta) { content.append(delta); }
+                        @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                            finishCalled[0] = true;
+                        }
+                    });
+            fail("已吐正文后命中关键词仍应抛 SERVER_ERROR");
+        } catch (LlmException e) {
+            assertEquals(LlmException.Type.SERVER_ERROR, e.type);
+            assertTrue(e.retryable);
+            assertEquals(raw, e.body);
+        } finally {
+            client.close();
+        }
+        assertEquals("部分", content.toString());
+        assertFalse("命中抛错后不得再正常 onFinish", finishCalled[0]);
+    }
+
+    /** 工具调用增量后收到 error 帧：不进入工具参数校验，onFinish 只拿到空工具列表。 */
+    @Test
+    public void streamChat_toolCallsThenErrorFrame_finishesWithEmptyToolList() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\","
+                + "\"type\":\"function\",\"function\":{\"name\":\"Read\",\"arguments\":\"{}\"}}]}}]}\n\n"
+                + "data: {\"error\":{\"code\":\"ServiceUnavailable\",\"message\":\"backend overloaded\"}}\n\n"
+                + "data: [DONE]\n\n";
+        server.enqueue(new MockResponse()
+                .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+        final List<ToolCall> finishedTools = new ArrayList<ToolCall>();
+        final List<String> finishes = new ArrayList<String>();
+        final String[] got = new String[1];
+        newClient().streamChat(Collections.<Message>singletonList(Message.user("hi")), null,
+                new StreamHandler() {
+                    @Override public void onServerError(String code, String message) { got[0] = message; }
+                    @Override public void onFinish(String f, Usage u, List<ToolCall> tcs) {
+                        finishes.add(f);
+                        finishedTools.addAll(tcs);
+                    }
+                });
+        assertEquals("backend overloaded", got[0]);
+        assertEquals(1, finishes.size());
+        assertEquals("stop", finishes.get(0));
+        assertTrue("error 帧前的工具调用不得交给上层", finishedTools.isEmpty());
+    }
+
+    /** completeChat 同样不能把 error 帧后的部分正文当成功摘要。 */
+    @Test
+    public void completeChat_contentThenNonKeywordOrQuotaErrorFrame_throwsRetryableMalformed() throws Exception {
+        String[] errors = {
+                "{\"error\":{\"code\":\"ServiceUnavailable\",\"message\":\"backend overloaded\"}}",
+                "{\"error\":{\"code\":\"RateLimitError\",\"message\":\"灵豆达到限额\"}}"
+        };
+        for (String error : errors) {
+            String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"部分摘要\"}}]}\n\n"
+                    + "data: " + error + "\n\n"
+                    + "data: [DONE]\n\n";
+            server.enqueue(new MockResponse()
+                    .setHeader("Content-Type", "text/event-stream").setChunkedBody(sse, 1));
+            DeepSeekClient client = newClient();
+            try {
+                client.completeChat(Collections.<Message>singletonList(Message.user("压缩")), "system");
+                fail("error 帧后不得返回部分摘要");
+            } catch (LlmException e) {
+                assertEquals(LlmException.Type.MALFORMED_RESPONSE, e.type);
+                assertTrue(e.retryable);
+                assertTrue(e.getMessage(), e.getMessage().contains("已丢弃部分摘要"));
+            } finally {
+                client.close();
+            }
+        }
     }
 
     /** 按确认边界：429 形态维持原限流分类（灵豆识别只针对 HTTP 200 的 error 载荷） */

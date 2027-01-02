@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * 共享回合引擎：压缩检查点 → 单次模型回合（长重试/异常尝试重试）→
- * 工具批次（取消/止损）→ 下一轮，直到无工具调用、被停止、轮数上限或错误。
+ * 工具批次（取消/止损）→ 下一轮，直到无工具调用、被停止或错误。
  *
  * <p>主代理与子代理共用本类，宿主只提供固有差异：消息归属、请求组装、工具表、
  * UI 出口、用量记账、压缩文案风格、工具批次上下文与会话落盘钩子。</p>
@@ -24,8 +24,6 @@ final class TurnEngine {
         DONE,
         /** 模型输出达到上限被截断；正文已保留，但不是自然完成 */
         TRUNCATED,
-        /** 达到工具轮数上限（文案由宿主输出） */
-        ROUND_LIMIT,
         /** 失败（错误已由引擎/压缩检查点输出；errorMessage 供子代理拼返回文本） */
         ERROR,
         /** 被用户停止或线程中断 */
@@ -52,7 +50,6 @@ final class TurnEngine {
 
         static Outcome done(String content) { return new Outcome(Status.DONE, content, null, null); }
         static Outcome truncated(String content) { return new Outcome(Status.TRUNCATED, content, null, null); }
-        static Outcome roundLimit() { return new Outcome(Status.ROUND_LIMIT, null, null, null); }
         static Outcome error(String message) { return new Outcome(Status.ERROR, null, message, null); }
         static Outcome interrupted() { return new Outcome(Status.INTERRUPTED, null, null, null); }
         static Outcome abnormal(String rawResponse) { return new Outcome(Status.ABNORMAL, null, null, rawResponse); }
@@ -69,7 +66,6 @@ final class TurnEngine {
         AgentUi ui();
         ContextManager contextManager();
         RetryPolicy retryPolicy();
-        int roundLimit();
         int stuckThreshold();
         boolean stopped();
         int consecutiveToolErrors();
@@ -100,11 +96,7 @@ final class TurnEngine {
                 host::messages, host::replaceMessages,
                 host.contextManager(), host.retryPolicy(), ui,
                 host::stopped, host.compressionStyle());
-        int rounds = 0;
         while (!host.stopped()) {
-            if (rounds >= host.roundLimit()) {
-                return Outcome.roundLimit(); // 文案由宿主输出（主：警告；子：失败返回）
-            }
             CompressionCheckpoint.Result cp = compression.check();
             if (cp.stop == CompressionCheckpoint.Stop.INTERRUPTED) return Outcome.interrupted();
             if (cp.stop == CompressionCheckpoint.Stop.FAILED) {
@@ -163,7 +155,6 @@ final class TurnEngine {
             if (host.stopped()) return Outcome.interrupted();
             if (calls.isEmpty()) return Outcome.done(m.content);
 
-            rounds++;
             int consecutive = host.consecutiveToolErrors();
             ToolBatch.Result tb = ToolBatch.run(calls, consecutive, host.toolBatchContext());
             host.setConsecutiveToolErrors(tb.consecutiveErrors);

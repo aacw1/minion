@@ -39,9 +39,11 @@ public class FakeLlmClient implements LlmClient {
         public final String partialContent;
         /** 非 null：覆盖 onFinish 的 finishReason（null = 按旧规则 tool_calls/stop） */
         public String finishReason;
-        /** 非 null：先回调 onServerError（模拟 HTTP 200 error 载荷），再按正常空回复收尾 */
+        /** 非 null：error 载荷；默认先回调 onServerError，serverErrorAfterContent=true 时先输出 content */
         public String serverErrorCode;
         public String serverErrorMessage;
+        /** true：先流式回调 content，再回调 onServerError，最后按空工具列表/stop 收尾（模拟已吐正文后收到 error 帧） */
+        public boolean serverErrorAfterContent;
         /** true 且有工具调用时也先流式回调 content（真实响应允许正文与 tool_calls 同轮） */
         public boolean streamContentWithTools;
 
@@ -129,6 +131,15 @@ public class FakeLlmClient implements LlmClient {
         turns.add(t);
     }
 
+    /** 模拟 HTTP 200 流已输出正文后收到 error 帧：与 DeepSeekClient 的收口一致（stop + 空工具列表） */
+    public void addTurnWithContentThenServerError(String content, String code, String message) {
+        ScriptedTurn t = new ScriptedTurn(null, content);
+        t.serverErrorCode = code;
+        t.serverErrorMessage = message;
+        t.serverErrorAfterContent = true;
+        turns.add(t);
+    }
+
     @Override
     public void streamChat(List<Message> messages, List<JsonObject> tools, StreamHandler handler)
             throws LlmException {
@@ -150,7 +161,7 @@ public class FakeLlmClient implements LlmClient {
             handler.onError(turn.error);
             return;
         }
-        if (turn.serverErrorCode != null) {
+        if (turn.serverErrorCode != null && !turn.serverErrorAfterContent) {
             handler.onServerError(turn.serverErrorCode, turn.serverErrorMessage);
         }
         Usage u = new Usage();
@@ -158,6 +169,12 @@ public class FakeLlmClient implements LlmClient {
         u.outputTokens = 5;
         // thinking 先于 content/tool_calls 回调（与 DeepSeek SSE 顺序一致）
         if (turn.thinking != null) handler.onThinking(turn.thinking);
+        if (turn.serverErrorAfterContent) {
+            if (turn.content != null && !turn.content.isEmpty()) handler.onContent(turn.content);
+            handler.onServerError(turn.serverErrorCode, turn.serverErrorMessage);
+            handler.onFinish("stop", u, new ArrayList<ToolCall>());
+            return;
+        }
         String finishReason = turn.finishReason != null ? turn.finishReason
                 : (turn.toolCalls != null && !turn.toolCalls.isEmpty() ? "tool_calls" : "stop");
         if (turn.toolCalls != null && !turn.toolCalls.isEmpty()) {

@@ -22,9 +22,10 @@ import java.util.function.BooleanSupplier;
  * {@link #MAX_ABNORMAL_REPLIES} 次（不追加“继续”等任何模型可见内容）。计数只存在于本次调用内：
  * 收到有效回复即结束；限流/超时等瞬时错误走长重试，不计数也不重置。</p>
  *
- * <p>HTTP 200 响应里的服务端 error 载荷（灵豆限额：code=RateLimitError 且 message 含
- * 「灵豆达到限额」）由客户端经 {@link StreamHandler#onServerError} 上报；本类仍复用同一套
- * 2 次继续重试，只把提示/最终错误文案换成 {@link #QUOTA_TEXT}（不进入 5 秒长重试）。</p>
+ * <p>HTTP 200 响应里的服务端 error 载荷经 {@link StreamHandler#onServerError} 上报；任何 error
+ * 帧都使本次尝试无效（即使已收到正文/工具调用也不得提交）。灵豆限额（code=RateLimitError 且 message
+ * 含「灵豆达到限额」）复用同一套 2 次继续重试，只把提示/最终错误文案换成 {@link #QUOTA_TEXT}；
+ * 其余非关键词 error 帧同样走数据异常 2 次立即继续，不进入长重试。</p>
  *
  * <p>HTTP 200 error 帧的 message 命中约定四关键词时，客户端抛 {@code SERVER_ERROR}；
  * 本类按瞬时错误走 LONG 长重试（30 秒/次、墙钟 12 分钟），不占数据异常 2 次额度，
@@ -56,6 +57,8 @@ final class ModelTurnRunner {
         boolean errorShown;
         /** 连续数据异常已用满 2 次，最终错误已通过 ui.onError 输出 */
         boolean abnormalExhausted;
+        /** 本次流收到过 HTTP 200 error 帧：整次尝试无效，已收到的正文/工具调用都不得提交 */
+        boolean serverErrorFrame;
         /** 模型输出达到上限（finish_reason=length）：正文已保留，但本轮不是自然完成 */
         boolean truncated;
         /** 最近一次尝试收到的灵豆限额标记（null=非限额）；复用数据异常 2 次流程，仅替换文案 */
@@ -74,11 +77,14 @@ final class ModelTurnRunner {
         boolean inRetry;
         /** 本次流上报的灵豆限额标记（每次新建 handler 时清空，不把上一次流的标记带进重试） */
         String quotaMessage;
+        /** 本次流是否收到过 HTTP 200 error 帧（任何 error 帧都使尝试无效；与是否有正文无关） */
+        boolean serverErrorFrame;
         /** 本次流的原始响应报文（每次新建 handler 时换新，不把上一次流的报文带进重试） */
         StringBuilder rawResponse = new StringBuilder();
 
         StreamHandler handler(AgentUi ui, List<Usage> usages) {
             quotaMessage = null;
+            serverErrorFrame = false;
             rawResponse = new StringBuilder();
             return new StreamHandler() {
                 @Override public void onRawResponseLine(String line) {
@@ -105,6 +111,8 @@ final class ModelTurnRunner {
                     callbackError = e;
                 }
                 @Override public void onServerError(String code, String message) {
+                    // 任何 error 帧都意味着本次响应无效：即使此前已输出正文/工具调用，也不能当正常结束。
+                    serverErrorFrame = true;
                     // 灵豆限额：只在文案层标记；重试次数/等待策略仍由外层异常与数据异常分支决定
                     if (LlmException.isQuotaError(code, message)) quotaMessage = QUOTA_TEXT;
                 }
@@ -131,6 +139,7 @@ final class ModelTurnRunner {
             finish = null;
             callbackError = null;
             quotaMessage = null;
+            serverErrorFrame = false;
             rawResponse = new StringBuilder();
         }
     }
@@ -145,12 +154,13 @@ final class ModelTurnRunner {
                 return out;
             }
             if (!attempt(llm, baseRequest, tools, policy, ui, stopped, out)) return out;
-            if ("length".equals(out.finish)) {
+            // error 帧优先级高于 length/content_filter/普通正文：整次尝试无效，统一走下方数据异常分支。
+            if (!out.serverErrorFrame && "length".equals(out.finish)) {
                 out.truncated = true;
                 out.toolCalls = Collections.emptyList(); // 截断的调用一律不执行
                 return out;
             }
-            if ("content_filter".equals(out.finish)) {
+            if (!out.serverErrorFrame && "content_filter".equals(out.finish)) {
                 String text = "模型拒绝回答（finish_reason=content_filter），本轮未提交该回复";
                 ui.onAttemptInvalidated(text);
                 out.error = new LlmException(LlmException.Type.OTHER, text, false);
@@ -159,7 +169,7 @@ final class ModelTurnRunner {
                 return out;
             }
             boolean blank = out.content.trim().isEmpty() && out.toolCalls.isEmpty();
-            if (!blank) return out;
+            if (!out.serverErrorFrame && !blank) return out;
             if (abnormal >= MAX_ABNORMAL_REPLIES) {
                 if (out.quotaMessage != null) {
                     // 灵豆限额：沿用同一套「连续 2 次」流程，只把提示从数据异常改为额度文案；
@@ -171,7 +181,7 @@ final class ModelTurnRunner {
                     return out;
                 }
                 ui.onError(withRawResponse("模型回复数据异常：连续 " + MAX_ABNORMAL_REPLIES
-                        + " 次自动重试仍无正文输出，本轮已停止（可重试、切换模型或关闭思考模式）",
+                        + " 次自动重试仍未得到有效回复，本轮已停止（可重试、切换模型或关闭思考模式）",
                         out.rawResponse));
                 out.abnormalExhausted = true;
                 return out;
@@ -188,6 +198,7 @@ final class ModelTurnRunner {
     }
 
     private static String blankReason(Outcome out) {
+        if (out.serverErrorFrame) return "服务端返回 error 帧";
         String reason = out.thinking.trim().isEmpty() ? "无正文、无思考" : "仅有思考、正文为空";
         return out.finish == null ? reason : reason + "，finish=" + out.finish;
     }
@@ -220,6 +231,7 @@ final class ModelTurnRunner {
         out.errorDisplay = null;
         out.errorShown = false;
         out.quotaMessage = null;
+        out.serverErrorFrame = false;
         out.rawResponse = "";
 
         Acc acc = new Acc();
@@ -353,6 +365,7 @@ final class ModelTurnRunner {
         out.toolCalls = acc.toolCalls == null ? Collections.<ToolCall>emptyList() : acc.toolCalls;
         out.finish = acc.finish;
         out.quotaMessage = acc.quotaMessage;
+        out.serverErrorFrame = acc.serverErrorFrame;
         out.rawResponse = acc.rawResponse.toString();
     }
 }

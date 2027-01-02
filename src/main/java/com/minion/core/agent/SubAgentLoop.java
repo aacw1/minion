@@ -62,8 +62,6 @@ public class SubAgentLoop {
     public RetryPolicy retryPolicy = RetryPolicy.transientErrors();
     /** 上下文压缩器（AgentLoop 派发时注入：与主代理同参数同策略；null=不压缩） */
     public ContextManager contextManager;
-    /** 轮数上限（AgentLoop 派发时与主代理同值；P2-3 起子代理不再无上限） */
-    public int roundLimit = AgentLoop.DEFAULT_ROUND_LIMIT;
     /** 连续工具失败止损阈值（与主代理同值） */
     public int stuckThreshold = ToolBatch.STUCK_THRESHOLD;
 
@@ -143,12 +141,6 @@ public class SubAgentLoop {
             ui.onSubAgentFailed(no, msg);
             return new Result(false, msg);
         }
-        if (out.status == TurnEngine.Status.ROUND_LIMIT) {
-            String msg = "子代理失败: 达到工具轮数上限(" + roundLimit + ")";
-            ui.onSubAgentNotice(no, msg);
-            ui.onSubAgentFailed(no, msg);
-            return new Result(false, msg);
-        }
         if (out.status == TurnEngine.Status.TRUNCATED) {
             String msg = "子代理失败: 模型输出达到上限，回复被截断";
             ui.onSubAgentNotice(no, msg);
@@ -157,7 +149,7 @@ public class SubAgentLoop {
         }
         if (out.status == TurnEngine.Status.ABNORMAL) {
             String msg = ModelTurnRunner.withRawResponse("子代理失败: 模型回复数据异常（连续 "
-                    + ModelTurnRunner.MAX_ABNORMAL_REPLIES + " 次无正文输出）", out.rawResponse);
+                    + ModelTurnRunner.MAX_ABNORMAL_REPLIES + " 次未得到有效回复）", out.rawResponse);
             ui.onSubAgentNotice(no, msg);
             ui.onSubAgentFailed(no, msg);
             return new Result(false, msg);
@@ -221,7 +213,6 @@ public class SubAgentLoop {
         @Override public AgentUi ui() { return subUi; }
         @Override public ContextManager contextManager() { return contextManager; }
         @Override public RetryPolicy retryPolicy() { return retryPolicy; }
-        @Override public int roundLimit() { return roundLimit; }
         @Override public int stuckThreshold() { return stuckThreshold; }
         @Override public boolean stopped() { return stoppedSignal.getAsBoolean(); }
         @Override public int consecutiveToolErrors() { return consecutiveToolErrors; }

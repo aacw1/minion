@@ -28,8 +28,6 @@ import java.util.concurrent.TimeUnit;
 /** 主 agent 循环：请求 → 工具执行 → 回传，直到模型不再调用工具。 */
 public class AgentLoop {
 
-    public static final int DEFAULT_ROUND_LIMIT = 1000;
-
     private volatile LlmClient llm;
     private final ToolRegistry registry;
     /** 工具注册表（供 MCP 连接完成后的补注册：SessionManager 经会话句柄访问） */
@@ -64,7 +62,6 @@ public class AgentLoop {
     private volatile String sessionTmpDir;
 
 
-    public int roundLimit = DEFAULT_ROUND_LIMIT;
     /** 瞬时错误长重试策略（429/超时/网络 5s、500 类 30s；墙钟总时长 12 分钟；测试可覆写小参数） */
     public RetryPolicy retryPolicy = RetryPolicy.transientErrors();
     /** 连续失败工具计数（成功即清零；注入提醒后重置） */
@@ -125,7 +122,6 @@ public class AgentLoop {
             SubAgentLoop sub = new SubAgentLoop(buildSystemPrompt(), desc, workspace.workDir(),
                     subLlm, registry, ui, sessionTmpDir, no, session.usage);
             sub.contextManager = buildSubContextManager(subLlm); // 子代理压缩接线（同用子代理 session-id）
-            sub.roundLimit = roundLimit; // 与主代理同一预算（P2-3：子代理不再无上限）
             sub.stuckThreshold = ToolBatch.STUCK_THRESHOLD; // 与其他止损同阈值
             SubAgentLoop.Result r = sub.runDetailed();
             return new SubAgentOutcome(r.ok, r.text);
@@ -672,9 +668,6 @@ public class AgentLoop {
         } catch (Exception e) {
             ui.onError(errorText("异常: ", e));
         }
-        if (outcome != null && outcome.status == TurnEngine.Status.ROUND_LIMIT) {
-            ui.onWarning("达到工具轮数上限(" + roundLimit + ")，已停止本轮");
-        }
         if (outcome != null && outcome.status == TurnEngine.Status.TRUNCATED) {
             ui.onWarning(outcome.content != null && !outcome.content.trim().isEmpty()
                     ? "模型输出达到上限，本轮回复已截断并保留已生成内容"
@@ -685,10 +678,10 @@ public class AgentLoop {
         } else if (Thread.currentThread().isInterrupted()) {
             ui.onWarning("已中断"); // 会话删除/退出收口：线程中断而非停止按钮
         }
-        // 所有退出路径统一清洗：正常结束/轮数上限/错误/中断/异常都不得留下未配对的 toolCalls
+        // 所有退出路径统一清洗：正常结束/错误/中断/异常都不得留下未配对的 toolCalls
         // （防回归：兜住未来新增的出口与异常路径；唯一例外是应用退出时的未回答提问，见方法注释）
         scrubHalfTurn(closing);
-        // 所有退出路径的兜底落盘：正常结束 / 轮数上限 / 错误 / 中断 / 异常
+        // 所有退出路径的兜底落盘：正常结束 / 错误 / 中断 / 异常
         persistSession();
         // 每轮结束统计行（置于 scrubHalfTurn/persistSession 之后：各退出路径的 ctx 估算是清洗半轮后的准确值）
         long elapsed = System.currentTimeMillis() - start;
@@ -747,7 +740,6 @@ public class AgentLoop {
         @Override public AgentUi ui() { return ui; }
         @Override public ContextManager contextManager() { return contextManager; }
         @Override public RetryPolicy retryPolicy() { return retryPolicy; }
-        @Override public int roundLimit() { return roundLimit; }
         @Override public int stuckThreshold() { return ToolBatch.STUCK_THRESHOLD; }
         @Override public boolean stopped() {
             return interrupted || Thread.currentThread().isInterrupted();

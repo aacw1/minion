@@ -239,7 +239,6 @@ public class SubAgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
         // 主 agent 出 task 调用牌 → 默认 runner 派发子 agent（子 agent 消费第 2 张牌）
         ToolCall tc = new ToolCall();
         tc.id = "t1";
@@ -294,7 +293,6 @@ public class SubAgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
 
         ToolCall tc = new ToolCall();
         tc.id = "s1";
@@ -477,7 +475,6 @@ public class SubAgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
         loop.setLlm(newLlm); // 模拟设置窗切换模型（SessionManager.applyModelChanged 同路径）
 
         ToolCall tc = new ToolCall();
@@ -925,7 +922,7 @@ public class SubAgentLoopTest {
         String result = sub.run();
 
         // 数据异常（空报告）自动继续 2 次仍空 → 失败返回；空报告不落盘
-        assertEquals("子代理失败: 模型回复数据异常（连续 2 次无正文输出）", result);
+        assertEquals("子代理失败: 模型回复数据异常（连续 2 次未得到有效回复）", result);
         assertTrue("空报告不得发 DONE: " + ui.subDones, ui.subDones.isEmpty());
         try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.list(reportDir)) {
             assertFalse("空报告不得落盘", s.findAny().isPresent());
@@ -958,6 +955,32 @@ public class SubAgentLoopTest {
         try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.list(reportDir)) {
             assertFalse("失败不得落盘报告", s.findAny().isPresent());
         }
+    }
+
+    /** 子代理正文后收到 error 帧：丢弃半截报告并走数据异常 2 次重试，第二次成功才返回。 */
+    @Test
+    public void contentThenNonKeywordErrorFrame_discardsPartialReportAndRetries() throws Exception {
+        Config config = Config.load(tmp.getRoot().toPath());
+        FakeLlmClient llm = new FakeLlmClient();
+        ToolRegistry registry = new ToolRegistry();
+        registry.register(new com.minion.core.tools.example.ExampleTool());
+        RecordingUi ui = new RecordingUi();
+        llm.addTurnWithContentThenServerError("半截报告", "ServiceUnavailable", "backend overloaded");
+        llm.addTurn("最终报告");
+
+        java.nio.file.Path reportDir = tmp.newFolder("content-error-session").toPath();
+        SubAgentLoop sub = new SubAgentLoop("主系统提示", "任务", tmp.getRoot().getPath(),
+                llm, registry, ui, reportDir.toString(), 2);
+        String result = sub.run();
+
+        assertTrue("应返回最终成功报告: " + result, result.startsWith("最终报告"));
+        assertFalse("失败尝试的半截报告不得混入返回: " + result, result.contains("半截报告"));
+        assertEquals("首次 + 1 次重试", 2, llm.requests.size());
+        assertTrue("应提示无效并重试: " + ui.subNotices,
+                ui.subNotices.stream().anyMatch(n -> n.contains("服务端返回 error 帧") && n.contains("1/2")));
+        assertEquals("只有最终成功报告进入 DONE", 1, ui.subDones.size());
+        assertEquals("完整报告应为最终回复", "2:最终报告", ui.subFullReports.get(0));
+        assertTrue(ui.subFails.isEmpty());
     }
 
     /** 中断路径不落盘：run 前已中断 → 中断文案、目录内无文件 */
@@ -1377,30 +1400,6 @@ public class SubAgentLoopTest {
         assertEquals("报告", sub.run());
         assertEquals(10, tracker.sessionInput());  // FakeLlmClient: inputTokens=10
         assertEquals(5, tracker.sessionOutput());  // FakeLlmClient: outputTokens=5
-    }
-
-    /** 子代理轮数上限：达到后明确失败并提示，不再无上限空转 */
-    @Test
-    public void subAgent_roundLimitStopsWithFailure() {
-        Config config = Config.load(tmp.getRoot().toPath());
-        FakeLlmClient llm = new FakeLlmClient();
-        ToolRegistry registry = new ToolRegistry();
-        registry.register(new com.minion.core.tools.example.ExampleTool());
-        RecordingUi ui = new RecordingUi();
-        ToolCall tc = new ToolCall();
-        tc.id = "s1";
-        tc.name = "example";
-        tc.arguments = "{\"text\":\"x\"}";
-        llm.addTurnWithTools(Collections.singletonList(tc), null);
-
-        SubAgentLoop sub = new SubAgentLoop("sys", "任务", tmp.getRoot().getPath(),
-                llm, registry, ui, null, 1);
-        sub.roundLimit = 1;
-        String r = sub.run();
-
-        assertTrue("应明确失败: " + r, r.contains("达到工具轮数上限(1)"));
-        assertEquals(1, ui.subToolCalls.size());
-        assertTrue(ui.subNotices.stream().anyMatch(n -> n.contains("达到工具轮数上限")));
     }
 
     /** 连续工具失败达到阈值 → 注入系统提醒并提示（与主代理同口径） */

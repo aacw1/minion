@@ -51,7 +51,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000); // 压缩失败重试的小参数（防真等）
-        loop.roundLimit = 10;
         seedHistory(loop);
         llm.addTurn("压缩后回复");
         loop.runUserTurn("触发压缩"); // 本轮 user 入历史后触发压缩
@@ -76,7 +75,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 20;
         // pinned 135k token（540000 字符）+ 4 组各 3k（12000 字符）= 147020 ∈ [138k,170k)：可压量 0 < 门槛 10k
         // 说明：原 480000 字符实测 120004 token，总量 132020 < 新阈值 138000，场景前提不成立，故加量到 540000。
         // 加本轮 user 15k 后 ≈162k 仍 < 危险区 170k（保住「暂缓」而非「危险区强制压」的前提）。
@@ -119,7 +117,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 25;
         // 每轮 1 个 example 工具，text 30000 字符 → 组 ≈ 15k token（arguments 7.5k + tool 结果 7.5k）；
         // 阈值 138k、保底 4 组（≈60k）：第 9 轮 ≈135k 未达阈值，第 10 轮 ≈150k 触发首压 → 压后 ≈60k，
         // 再攒约 6 轮（≈90k）又达阈值 → 20 轮共 ≥2 次（断言只要求 ≥2，不锁具体轮次）
@@ -161,7 +158,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 20;
         Message pin = Message.user(ascii(3200)); // 804 token（pinned 不入组，只抬总量）
         pin.pinned = true;
         loop.messages().add(pin);
@@ -195,7 +191,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 10;
         for (int i = 0; i < 6; i++) loop.messages().add(Message.user(ascii(100000)));
         assertTrue("场景前提：超阈值未进危险区",
                 cm.shouldCompress(loop.messages()) && cm.estimate(loop.messages()) < 170000);
@@ -230,7 +225,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 10;
         for (int i = 0; i < 6; i++) loop.messages().add(Message.user("G" + i + ascii(100000))); // 每组 ≈25k
         llm.addTurn("完成");
         loop.runUserTurn("继续");
@@ -266,7 +260,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 10;
         for (int i = 0; i < 3; i++) loop.messages().add(Message.user("H" + i + ascii(180000))); // 每组 ≈45k
         // 场景前提（自证）：+ 本轮 user 15k = 4 组 ≈150k ∈ [138k,170k)，保底 4 组占满 → 可压量 0
         List<Message> probe = new ArrayList<Message>(loop.messages());
@@ -320,7 +313,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 10;
         for (int i = 0; i < 3; i++) loop.messages().add(Message.user("D" + i + ascii(180000))); // 每组 ≈45k
         List<Message> probe = new ArrayList<Message>(loop.messages());
         probe.add(Message.user(DANGER_MARK + ascii(60000))); // +15k → 4 组 ≈150k ∈ [138k,170k)
@@ -367,7 +359,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 10;
         seedHistory(loop);              // 8 组 48 token（可压量 42 ≥ 门槛 2.5）
         // 场景前提：保底组（本轮 user 64 > 预算 10）超预算且已进危险区；seed 48 ≥ 危险区 42.5
         assertTrue("场景前提：保底组超预算且已进危险区",
@@ -415,7 +406,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 10;
         seedHistory(loop);
         // 场景前提（自证）：seed + 本轮 user 240 字符 = 48 + 64 = 112
         List<Message> probe = new ArrayList<Message>(loop.messages());
@@ -495,7 +485,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000); // 压缩失败重试的小参数（防真等）
-        loop.roundLimit = 10;
         seedHistory(loop);
         llm.addTurn("压缩后回复");
         loop.runUserTurn("触发压缩");
@@ -570,7 +559,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000); // 压缩失败重试的小参数（防真等）
-        loop.roundLimit = 10;
         seedHistory(loop);
         llm.addTurn("压缩后回复");
         loop.runUserTurn("触发压缩");
@@ -594,7 +582,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 10;
         seedHistory(loop); // 8 组（48 token）+ 本轮 user = 9 组，超阈值且可压缩
         llm.addTurn("压缩后回复"); // 压缩成功后仍发送本轮请求
         loop.runUserTurn("触发压缩");
@@ -623,7 +610,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 50); // 快速耗尽
-        loop.roundLimit = 10;
         seedHistory(loop);
         loop.runUserTurn("触发压缩"); // 压缩持续失败耗尽后中止，未发送请求
         assertTrue("压缩失败中止本轮：未发送请求", llm.requests.isEmpty());
@@ -649,7 +635,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 10;
         seedHistory(loop);
         loop.runUserTurn("触发压缩"); // 不可重试 → 立即失败中止
         assertTrue(ui.retryProgress.isEmpty());                 // 未进重试态
@@ -701,7 +686,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 5;
         Message pin = Message.user(ascii(3900)); // 975 + 4 开销 = 979 ≥ 950
         pin.pinned = true;
         loop.messages().add(pin);
@@ -735,7 +719,6 @@ public class AgentLoopCompactTest {
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
-        loop.roundLimit = 5;
         loop.messages().add(Message.user(ascii(800))); // 200 + 4 = 204
         llm.addTurn("完成");
 

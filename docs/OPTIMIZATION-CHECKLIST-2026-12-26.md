@@ -4,8 +4,8 @@
 
 ## 1. 当前基线
 
-- 源码：182 个主源码 Java 文件；测试：134 个测试类 / **1436 个用例**。
-- 验证（2026-12-31 最新）：`mvn -o test` → **134 suites / 1436 tests，0 failures、0 errors、0 skipped**；`mvn -o package -DskipTests` 成功。
+- 源码：182 个主源码 Java 文件；测试：129 个测试套件 / **1442 个用例**。
+- 验证（2027-01-02 最新）：`mvn -o test` → **129 suites / 1442 tests，0 failures、0 errors、0 skipped**；`mvn -o package -DskipTests` 成功。
 - 未做真实外网/数据库/MCP/SSH 集成、低端机 soak、完整读屏/色盲实测；下文已注明具体未覆盖点。
 
 ### 运行现场修复（2026-12-26）
@@ -32,7 +32,7 @@
 
 | 项 | 状态 | 当前实现摘要 |
 |---|---|---|
-| B-01 SSE 完整性 | 完成 | 记录 done/finish/error 帧；EOF 无终止信号、finish=length/content_filter 视为不完整可重试；保留“畸形帧后已有正文”的主动降级正常完成。 |
+| B-01 SSE 完整性 | 完成 | 任一畸形/非法字段帧使整次尝试无效；EOF 无终止信号、半截工具参数不得当正常完成；HTTP 200 error 帧（包括已收到正文/工具调用后）一律不提交、不执行工具：四关键词长重试，灵豆限额与其他 error 帧数据异常 2 次；`completeChat` 同样拒绝部分摘要；`length`/`content_filter` 单独处理；无工具调用自然停轮。 |
 | B-02 会话改名落盘 | 完成 | renameWorkspace 同步更新所有既有 loop.store，避免自动保存回旧目录；跨进程并发不在范围。 |
 | B-03 TodoList.replace 入参拷贝 | 完成 | 新增 TodoListTest。 |
 | B-04 会话草稿 | 部分 | InputView 按 sessionId 保存内存 Draft（文本/光标/chips/paste/placeholder），切换保存恢复、发送同步异常回滚；异步拒绝/提交中状态和重启持久化未做。 |
@@ -99,4 +99,4 @@
 
 - 新完成项在本文件对应表更新状态并写测试/提交，不再把已修条目留在“待办”；未完成项必须写清限制和下一动作。
 - 代码行为改变时同步 README（用户可见行为/限制）、ARCHITECTURE（结构/线程/存储）、CONVENTIONS（长期规则）；文档导航保持当前入口清晰。
-- 每次验证记录日期、命令与真实结果；本文基线最后更新：2026-12-31（移除 FinishTurn/nudge，畸形响应不再按普通正文提交，失败尝试原请求重试，截断单独归类）。
+- 每次验证记录日期、命令与真实结果；本文基线最后更新：2027-01-02（HTTP 200 error 帧不再误提交正文，上下文压缩 completeChat 同步识别；移除工具轮数 1000 上限；不改重试封顶、压缩单点失败与自然停轮）。

@@ -61,7 +61,6 @@ public class AgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10; // 测试用
         return loop;
     }
 
@@ -103,6 +102,31 @@ public class AgentLoopTest {
         assertEquals(1, ui.toolResults.size());
     }
 
+    /** 旧 1000 轮上限已删除：超过旧上限仍继续，直到模型自然结束。 */
+    @Test
+    public void toolRoundsBeyondOldLimit_continueUntilNaturalStop() {
+        final int rounds = 1001;
+        for (int i = 0; i < rounds; i++) {
+            ToolCall tc = new ToolCall();
+            tc.id = "r" + i;
+            tc.name = "example";
+            tc.arguments = "{\"text\":\"x\"}";
+            llm.addTurnWithTools(Collections.singletonList(tc), null);
+        }
+        llm.addTurn("全部完成");
+        AgentLoop loop = newLoop();
+        try {
+            loop.runUserTurn("长任务");
+        } finally {
+            loop.shutdown();
+        }
+        assertEquals(rounds + 1, llm.requests.size());
+        assertEquals(rounds, ui.toolCalls.size());
+        assertEquals("全部完成", loop.messages().get(loop.messages().size() - 1).content);
+        assertTrue(ui.errors.isEmpty());
+        assertTrue(ui.warnings.stream().noneMatch(w -> w.contains("工具轮数上限")));
+    }
+
     /** 成功空输出固定发送占位，不再受配置开关影响。 */
     @Test
     public void emptyToolSuccess_usesFixedPlaceholderInHistory() {
@@ -119,24 +143,6 @@ public class AgentLoopTest {
         assertEquals(4, msgs.size());
         assertEquals(Message.Role.TOOL, msgs.get(2).role);
         assertEquals("输出内容为空", msgs.get(2).content);
-    }
-
-    @Test
-    public void roundLimit_stopsLoop() {
-        for (int i = 0; i < 5; i++) {
-            ToolCall tc = new ToolCall();
-            tc.id = "c" + i;
-            tc.name = "example";
-            tc.arguments = "{\"text\":\"x\"}";
-            llm.addTurnWithTools(Collections.singletonList(tc), null);
-        }
-        AgentLoop loop = newLoop();
-        loop.roundLimit = 3;
-        loop.runUserTurn("循环");
-        assertTrue(ui.warnings.stream().anyMatch(w -> w.contains("工具轮数上限")));
-        // 1 user + 3 × (assistant工具调用 + tool结果)
-        assertEquals(7, loop.messages().size());
-        assertEquals(Message.Role.TOOL, loop.messages().get(loop.messages().size() - 1).role);
     }
 
     /** 入历史闸门：大工具结果（>30000 字符）入历史被截断 + 落盘 + 提示；落盘文件为全量 */
@@ -267,7 +273,6 @@ public class AgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
         Thread t = new Thread(() -> loop.runUserTurn("长任务"));
         t.start();
         assertTrue(blocking.entered.await(5, TimeUnit.SECONDS));
@@ -350,7 +355,6 @@ public class AgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
         Thread t = new Thread(() -> loop.runUserTurn("长任务"));
         t.start();
         assertTrue("streamChat 未进入", p.entered.await(5, TimeUnit.SECONDS));
@@ -394,7 +398,6 @@ public class AgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
         loop.runUserTurn("思考题");
         assertEquals(2, loop.messages().size());
         Message assistant = loop.messages().get(1);
@@ -465,7 +468,6 @@ public class AgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
         Thread t = new Thread(() -> loop.runUserTurn("长任务"));
         t.start();
         assertTrue("streamChat 未进入", p.entered.await(5, TimeUnit.SECONDS));
@@ -644,7 +646,6 @@ public class AgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
         // NETWORK 已纳入长重试：用短墙钟快速耗尽，避免用例跑 12 分钟。
         // 100ms 而非计划初稿的 25ms——Thread.sleep 精度下 25ms 每轮只够重试 1~2 次，断言偏脆
         loop.retryPolicy = new RetryPolicy(10, 10, 100);
@@ -677,7 +678,6 @@ public class AgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
         loop.retryPolicy = new RetryPolicy(10, 10, 60000);
         loop.runUserTurn("任务");
         assertEquals("只提交重试成功的一条 assistant", 2, loop.messages().size());
@@ -1329,7 +1329,6 @@ public class AgentLoopTest {
         }
         llm.addTurn("好的，我需要用户补充信息");
         AgentLoop loop = newLoop();
-        loop.roundLimit = 40;
         loop.runUserTurn("任务");
         assertEquals(1, stuckHints(loop.messages()));
         Message hint = loop.messages().stream().filter(m ->
@@ -1348,7 +1347,6 @@ public class AgentLoopTest {
         }
         llm.addTurn("结束");
         AgentLoop loop = newLoop();
-        loop.roundLimit = 40;
         loop.runUserTurn("任务");
         assertEquals(0, stuckHints(loop.messages()));
     }
@@ -1369,7 +1367,6 @@ public class AgentLoopTest {
         }
         llm.addTurn("结束");
         AgentLoop loop = newLoop();
-        loop.roundLimit = 60;
         loop.runUserTurn("任务");
         // 成功清零后仅 29 次连续失败，不注入
         assertEquals(0, stuckHints(loop.messages()));
@@ -1383,7 +1380,6 @@ public class AgentLoopTest {
         }
         llm.addTurn("结束");
         AgentLoop loop = newLoop();
-        loop.roundLimit = 70;
         loop.runUserTurn("任务");
         // 注入后计数重置：60 次失败 → 两次提醒
         assertEquals(2, stuckHints(loop.messages()));
@@ -1424,7 +1420,6 @@ public class AgentLoopTest {
                 ui, null,
                 new Workspace(tmp.getRoot().getPath()),
                 Session.create(tmp.getRoot().getPath(), "test-model"));
-        loop.roundLimit = 10;
         Thread t = new Thread(() -> loop.runUserTurn("长任务"));
         t.start();
         assertTrue(blocking.entered.await(5, TimeUnit.SECONDS));
@@ -2016,6 +2011,65 @@ public class AgentLoopTest {
         assertEquals(1, ui.warnings.size());
         assertTrue(ui.warnings.get(0).contains("模型回复数据异常"));
         assertEquals("好的", loop.messages().get(1).content);
+    }
+
+    /** error 帧前已吐正文：必须作废该尝试并走数据异常 2 次重试，不能把半截正文当最终答复。 */
+    @Test
+    public void contentThenNonKeywordErrorFrame_discardsContentAndRetries() {
+        llm.addTurnWithContentThenServerError("已完成一半，接下来", "ServiceUnavailable", "backend overloaded");
+        llm.addTurn("完整回复");
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("任务");
+
+        assertEquals("首次 + 1 次重试", 2, llm.requests.size());
+        assertTrue("不得进入长重试: " + ui.retryProgress, ui.retryProgress.isEmpty());
+        assertEquals(1, ui.invalidAttempts.size());
+        String warning = ui.invalidAttempts.get(0);
+        assertTrue("提示应说明失败原因: " + warning, warning.contains("服务端返回 error 帧"));
+        assertTrue("应提示数据异常重试 1/2: " + warning, warning.contains("1/2"));
+        assertTrue(ui.errors.isEmpty());
+        assertEquals("历史只能有 user 与成功回复", 2, loop.messages().size());
+        assertEquals("完整回复", loop.messages().get(1).content);
+        assertEquals("重试请求必须与首次完全一致",
+                llm.requests.get(0).messages.size(), llm.requests.get(1).messages.size());
+    }
+
+    /** 正文后连续 3 次（首次 + 2 次重试）非关键词 error 帧才报错；历史不出现任何半截正文。 */
+    @Test
+    public void contentThenNonKeywordErrorFrame_threeTimesStopsAsDataAnomaly() {
+        for (int i = 0; i < 3; i++) {
+            llm.addTurnWithContentThenServerError("半截" + i, "ServiceUnavailable", "backend overloaded");
+        }
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("任务");
+
+        assertEquals(3, llm.requests.size());
+        assertTrue("不得进入长重试: " + ui.retryProgress, ui.retryProgress.isEmpty());
+        assertEquals(2, ui.invalidAttempts.size());
+        assertEquals(1, ui.errors.size());
+        assertTrue("最终文案不应再说仍无正文输出: " + ui.errors.get(0),
+                ui.errors.get(0).contains("仍未得到有效回复"));
+        assertEquals("失败尝试不得进入历史", 1, loop.messages().size());
+        for (Message m : loop.messages()) {
+            assertNotEquals("继续", m.content);
+        }
+    }
+
+    /** 正文后收到灵豆限额帧：同样丢弃半截正文并走额度文案的 2 次重试。 */
+    @Test
+    public void contentThenQuotaFrame_discardsContentAndUsesQuotaText() {
+        llm.addTurnWithContentThenServerError("半截正文", "RateLimitError", "流量控制###灵豆达到限额，请稍后再试");
+        llm.addTurn("成功回复");
+        AgentLoop loop = newLoop();
+        loop.runUserTurn("任务");
+
+        assertEquals(2, llm.requests.size());
+        assertTrue("不得进入长重试: " + ui.retryProgress, ui.retryProgress.isEmpty());
+        assertEquals(1, ui.warnings.size());
+        assertEquals("灵豆达到限额", ui.warnings.get(0));
+        assertTrue(ui.errors.isEmpty());
+        assertEquals(2, loop.messages().size());
+        assertEquals("成功回复", loop.messages().get(1).content);
     }
 
     /** 等待时长按最近一次错误类别：429 → 短等待，500 → 长等待 */

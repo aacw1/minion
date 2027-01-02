@@ -60,7 +60,7 @@ com.minion
 ## 核心规则（必须保持）
 
 1. **JDK 8 + JavaFX 8**：不用 var、List.of、switch 表达式等 JDK9+ 语法；新依赖要 JDK8 字节码（≤52）且尽量轻，写进设计说明。
-2. **API 契约**：assistant 历史 `reasoningContent` 原样回传；`tool_call.id` ↔ `Message.toolCallId` 完整配对；assistant 消息必须有 content 或 toolCalls，半轮在异常/中断/轮数上限时清洗（AskUserQuestion 挂起保留特例）；修复畸形 tool arguments 后写回历史。
+2. **API 契约**：assistant 历史 `reasoningContent` 原样回传；`tool_call.id` ↔ `Message.toolCallId` 完整配对；assistant 消息必须有 content 或 toolCalls，半轮在异常/中断时清洗（AskUserQuestion 挂起保留特例）；修复畸形 tool arguments 后写回历史。
 3. **工具错误返回失败 `ToolResult`**，LLM/网络错误用 `LlmException`；UI 不抛未处理异常。工具结果入历史前必须走 `ToolOutputGate`。
 4. **并发**：工具结果按调用顺序入历史；`ToolRegistry`、取消 `inFlight`、`ToolBatch.activeTools`/ToolBatch 计数有并发不变量；`AtomicFiles`/`PathLocks` 不要绕过。新增共享状态必须说明线程归属；跨线程 UI 一律 `Platform.runLater`。
 5. **持久化**：`SessionStore` 是快照+JSONL 增量（每 20 条或消息前缀变化/压缩时重写快照），别直接写 `<id>.json`；图片外置 `.assets`；列表索引 `.meta`。写入前注意 Session 锁及 store 的 synchronized。

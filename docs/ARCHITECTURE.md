@@ -44,7 +44,7 @@ com.minion
 - **SessionManager** 是 GUI 会话协调层：持有 `Config`、`WorkspaceManager`、`ModelManager`、workspace 上下文表（`Workspace`/`SessionStore`/工具目录）、会话 `SessionHandle` 和监听器。
 - **SessionHandle**：`session` 数据、`AgentLoop`、`SessionController(EventList)`、一个单线程 `pool`（会话工作线程）、独立 `LlmClient`。`running`/`askPending`/`failed`/`unreadDone`/压缩/重试状态是会话级 volatile 状态，UI 只读这些状态渲染。
 - **事件**：后台线程回调 `AgentUi` → `SessionController` 写入 `EventList`（带 `callId`、`toolOk`、`subAgentId`）；FX 侧 `ChatView` 分帧重放/消费并推进游标。历史重放将 TOOL 的 `toolOk` 保留：true→success、false→error、null→unknown。子代理的 THINKING/CONTENT/普通 TOOL_CALL/TOOL_RESULT 不写入 `EventList`（只进活动面板内存日志），主事件流仅保留 `SUB_AGENT_START`/`SUB_AGENT_DONE`、WARNING 和子代理 AskUserQuestion 调用；否则流式 chunk 会占满 `EventList` 5000 条上限、挤掉主会话事件，切回重建视图时正文空白。子代理完成时 `onSubAgentDone(no, report, summary)` 把未截断报告送到活动面板，`summary` 仍带落盘路径进消息区/回传主代理；失败由独立 `onSubAgentFailed` 标记终态，不能从 `onSubAgentNotice` 文案关键词推断。
-- **自然停轮与无效尝试**：`TurnEngine` 在模型返回合法完整且没有工具调用的 assistant 回复时直接自然完成；不存在结束工具或自动续跑消息。`ModelTurnRunner` 将临时尝试与已提交消息分开：畸形帧、缺终止信号、空回复、瞬时断流等失败尝试不进入历史、不执行工具，先发 `ATTEMPT_INVALIDATED` 切断失败的流式段，再以完全相同的请求重试（历史不追加“继续”/提醒）。`ChatView` 把 `ATTEMPT_INVALIDATED` 作为流式轮次边界，仅成功尝试可成为最终回答；`finish_reason=length` 单独记为 `TRUNCATED`，保留正文但不作为自然成功；子代理只有 `DONE` 才算成功。
+- **自然停轮与无效尝试**：`TurnEngine` 在模型返回合法完整且没有工具调用的 assistant 回复时直接自然完成；不存在结束工具或自动续跑消息。`ModelTurnRunner` 将临时尝试与已提交消息分开：畸形帧、缺终止信号、HTTP 200 error 帧（即使此前已有正文/工具调用）、空回复、瞬时断流等失败尝试不进入历史、不执行工具，先发 `ATTEMPT_INVALIDATED` 切断失败的流式段，再以完全相同的请求重试（历史不追加“继续”/提醒）。命中四约定关键词的 error 帧走长重试；灵豆限额与其他 error 帧按数据异常/限额最多重试 2 次。`ChatView` 把 `ATTEMPT_INVALIDATED` 作为流式轮次边界，仅成功尝试可成为最终回答；`finish_reason=length` 单独记为 `TRUNCATED`，保留正文但不作为自然成功；子代理只有 `DONE` 才算成功。
 - **工具线程**：`AgentLoop.pool` 是每个会话的工具池（默认 4 线程）；同批工具可并行提交，但结果按调用顺序进入历史。取消/停止由 `interrupt()` 置 stopped、取消 LLM 或活跃 future；`ToolBatch` 有取消窗口二次检查；`activeTools` 在 Callable finally 中真实计数，新用户回合最多等 5 秒让忽略中断的旧工具退出，超时以错误拒绝本轮。
 - **MCP 连接线程**：`McpManager.ensureConnectedAsync` 后台连接；`epochs` 使旧连接/断开后的迟到回调失效；普通 stdio 写帧进入唯一 `mcp-stdio-writer` 线程和 256 有界队列，初始化通知由 `notifyExecutor` 同步直写；状态变化通知 Settings 面板。
 - **后台恢复/关闭**：`SessionManager.restoreAllSessionsAsync` 在后台恢复历史，`restoreCompleted` 供 UI 区分“正在恢复”与真实空态；关闭时先停止运行中会话并等待工具池清理，再回收 MCP/临时资源。
@@ -55,10 +55,10 @@ com.minion
 1. `InputView.onSend` 取得文本/图片（`InputChip` 图片），交给 `SessionManager.send` / `CommandDispatcher`（斜杠命令本地执行，不发模型）。
 2. `SessionManager.runTurnTask` 在会话单线程设置 `running`、`lastActivityAt`，调用 `AgentLoop.runUserTurn`。用户消息、挂起补充、技能加载先整理入 `Session.messages`。
 3. `TurnEngine`（主/子共用）循环：
-   - `ModelTurnRunner` 用 `SystemPromptBuilder` + 历史 + `ToolRegistry.schemas` 构造请求，`DeepSeekClient.streamChat` 消费 SSE 并校验每个数据帧、终止信号、finish 原因、工具调用结构/完整 JSON 参数；任一畸形使整次尝试无效并抛可重试的 `MALFORMED_RESPONSE`。
+   - `ModelTurnRunner` 用 `SystemPromptBuilder` + 历史 + `ToolRegistry.schemas` 构造请求，`DeepSeekClient.streamChat` 消费 SSE 并校验每个数据帧、终止信号、finish 原因、工具调用结构/完整 JSON 参数；任一畸形使整次尝试无效并抛可重试的 `MALFORMED_RESPONSE`。HTTP 200 error 帧也终止本次读取；客户端以空工具列表收尾并通知 `onServerError`，由 `ModelTurnRunner` 按 error 帧类别作废尝试并重试（`completeChat` 则抛可重试异常）。
    - 流式增量通过 `AgentUi` 发到 `EventList`；`ChatView` 在 FX 合并队列刷新段，主代理最终回答在轮末转 `MarkdownAnswerView`。
    - 若模型返回工具调用：`ToolBatch` 并行执行 → `ToolOutputGate` 限制入历史长度、超长落盘 → 写 `Message.toolResult` 并持久化 `toolOk` → 交回模型继续。
-   - 本轮结束时：合法回复无工具调用即提交 assistant 正文并 `DONE`；有工具调用则执行并继续。`ModelTurnRunner` 对空回复/仅思考丢弃后原请求重试最多 2 次；超时、断流、服务异常或畸形响应走既有长重试，即使已经流式显示过部分正文也丢弃该尝试并从空累积器重试。`length` 保留正文、丢弃截断的工具调用并返回 `TRUNCATED`；`content_filter` 为拒绝错误；子代理不得把截断/畸形/空结果报成功。
+   - 本轮结束时：合法回复无工具调用即提交 assistant 正文并 `DONE`；有工具调用则执行并继续。`ModelTurnRunner` 对空回复/仅思考、以及非关键词/非灵豆的 HTTP 200 error 帧丢弃后原请求重试最多 2 次（灵豆限额同样 2 次）；超时、断流、命中四约定关键词的服务异常或畸形响应走既有长重试，即使已经流式显示过部分正文也丢弃该尝试并从空累积器重试。`length` 保留正文、丢弃截断的工具调用并返回 `TRUNCATED`；`content_filter` 为拒绝错误；子代理不得把截断/畸形/空结果报成功。
    - `ContextManager` 估算/校准 token，按阈值压缩或触发硬闸；`ToolBatch` 连续失败注入止损提醒。
 4. 轮末输出统计行（`STATS`）、持久化会话、刷新 `SessionHandle` 状态；`MainWindow` 更新状态图形（运行中 spinner、完成绿点/失败红点/提问黄点）、页签标题。出错时 `SessionController.onError` 标 `failed` 并在聊天区显示错误横幅。
 5. 用户停止：`SessionManager.stop` 设置停止标志并调用 `AgentLoop.interrupt`；已提交的工具 future 取消；未提交/取消的调用补充错误结果，半轮历史清洗；手动 `/compact` 在停止后重新运行不受旧停止标志影响。

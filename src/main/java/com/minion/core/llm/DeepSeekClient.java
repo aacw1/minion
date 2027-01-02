@@ -13,6 +13,7 @@ import okio.BufferedSource;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,7 +27,8 @@ import java.util.concurrent.TimeUnit;
  *  <p>HTTP 200 响应里的 SSE error 事件（{@code event: error} 行 + 单行 {@code data:} JSON）
  *  会经 {@link StreamHandler#onServerError(String, String)} 上报（如灵豆限额）；
  *  {@code event:} 行本身跳过。若 error.message 字面包含四约定关键词之一，则抛
- *  {@link LlmException.Type#SERVER_ERROR} 交上层长重试；其余 error 帧保持原有“跳过”语义。</p> */
+ *  {@link LlmException.Type#SERVER_ERROR} 交上层长重试；其余 error 帧会终止本次读取并以空工具
+ *  列表收尾，由上层按“本次尝试无效”处理（数据异常 2 次或压缩长重试），不得当正常回复提交。</p> */
 public class DeepSeekClient implements LlmClient {
 
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
@@ -245,18 +247,23 @@ public class DeepSeekClient implements LlmClient {
                     // 整帧（解析 + 取值）一起容错：不仅 JSON 语法错误，choices/delta/content
                     // 结构畸形的合法 JSON 同样不得穿透成未受检异常
                     JsonObject chunk = JsonParser.parseString(data).getAsJsonObject();
-                    if (chunk.has("error")) {
+                    JsonElement errorEl = chunk.get("error");
+                    if (errorEl != null && !errorEl.isJsonNull()) {
                         sawErrorFrame = true;
                         // HTTP 200 内部错误帧：先按原逻辑上报（灵豆限额等识别不变）；
                         // error.message 命中四约定关键词时才升级为可重试服务异常（原始 data JSON 入 body）
                         ServerErrorPayload serverError = parseServerError(chunk);
-                        if (serverError != null) {
-                            handler.onServerError(serverError.code, serverError.message);
-                            if (LlmException.isRetryableServerMessage(serverError.message)) {
-                                throw new LlmException(LlmException.Type.SERVER_ERROR,
-                                        "服务异常: " + serverError.message, true, 0, data);
-                            }
+                        if (serverError == null) serverError = new ServerErrorPayload("", "");
+                        handler.onServerError(serverError.code, serverError.message);
+                        if (LlmException.isRetryableServerMessage(serverError.message)) {
+                            throw new LlmException(LlmException.Type.SERVER_ERROR,
+                                    "服务异常: " + serverError.message, true, 0, data);
                         }
+                        // 非关键词 error 帧：不再消费后续帧，整次尝试由上层判为无效；不能从坏流挑半截正文。
+                        break;
+                    }
+                    if (chunk.has("error")) {
+                        // error:null 不是错误帧：保持原有“跳过该帧”的语义，不置 sawErrorFrame。
                         continue;
                     }
                     JsonElement choicesEl = chunk.get("choices");
@@ -342,9 +349,17 @@ public class DeepSeekClient implements LlmClient {
             watchdog.cancel(false); // 幂等兜底（正常完成/异常路径都要摘掉定时任务）
             inFlightCalls.remove(call);
         }
-        // 没有任何终止信号就 EOF（网关断流、代理吞尾）不得默认当 stop；HTTP 200 的
-        // error 载荷由上层按数据异常/限额继续流程，不算普通截断。
-        if (!sawDone && !sawFinish && !sawErrorFrame) {
+        if (sawErrorFrame) {
+            // error 帧之后只做 StreamHandler 收口：跳过正常 finish/tool 校验，不把任何工具调用交给上层。
+            // 该 onFinish 不代表有效回复；ModelTurnRunner 依据 onServerError 设置的标记作废本次尝试，
+            // completeChat 依据同一回调抛异常，避免把部分摘要当成功。
+            if (usage == null) usage = Usage.estimate(messages, content.toString());
+            handler.onUsage(usage);
+            handler.onFinish("stop", usage, Collections.<ToolCall>emptyList());
+            return;
+        }
+        // 没有任何终止信号就 EOF（网关断流、代理吞尾）不得默认当 stop；error 帧已在上面单独收口。
+        if (!sawDone && !sawFinish) {
             throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
                     "响应数据异常（流在 [DONE]/finish_reason 之前中止，回复可能不完整）", true);
         }
@@ -474,6 +489,7 @@ public class DeepSeekClient implements LlmClient {
         final StringBuilder out = new StringBuilder();
         final LlmException[] err = new LlmException[1];
         final String[] finishReason = new String[1];
+        final boolean[] serverErrorFrame = new boolean[1];
         List<Message> all = new ArrayList<Message>();
         all.add(Message.system(systemPrompt));
         all.addAll(messages);
@@ -486,8 +502,14 @@ public class DeepSeekClient implements LlmClient {
             }
             @Override
             public void onError(LlmException e) { err[0] = e; }
+            @Override
+            public void onServerError(String code, String message) { serverErrorFrame[0] = true; }
         }, sessionId);
         if (err[0] != null) throw err[0];
+        if (serverErrorFrame[0]) {
+            throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
+                    "压缩模型回复数据异常（服务端返回 error 帧，已丢弃部分摘要）", true);
+        }
         if ("length".equals(finishReason[0]) || "content_filter".equals(finishReason[0])) {
             throw new LlmException(LlmException.Type.MALFORMED_RESPONSE,
                     "模型回复不完整（finish_reason=" + finishReason[0] + "）", true);
@@ -518,7 +540,8 @@ public class DeepSeekClient implements LlmClient {
         return false;
     }
 
-    /** 从 200 响应的 error 载荷提取 code/message；结构不符返回 null（保持原流程，静默忽略） */
+    /** 从 200 响应的 error 载荷提取 code/message；error:null 或解析异常返回 null。
+     *  调用方对非 null 的 error 字段一律上报（解析为 null 时以空 code/message 上报），不得静默忽略。 */
     private static ServerErrorPayload parseServerError(JsonObject chunk) {
         try {
             JsonElement errEl = chunk.get("error");
@@ -534,7 +557,7 @@ public class DeepSeekClient implements LlmClient {
             }
             return new ServerErrorPayload(code, message);
         } catch (RuntimeException ignored) {
-            // 错误载荷结构畸形：等同未识别，不改变原有空回复/长重试路径
+            // 错误载荷结构畸形：返回 null，由调用方以空 code/message 上报并同样按 error 帧判无效
             return null;
         }
     }
